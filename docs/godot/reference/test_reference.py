@@ -5,6 +5,7 @@ from pathlib import Path
 import sync_models as S
 R = Path(__file__).resolve().parent
 T = Path(tempfile.mkdtemp(prefix='flow-ref-'))
+os.environ['PYTHONIOENCODING'] = 'utf-8'      # 關卡會印中文；Windows 預設用 cp950 輸出，下面用 UTF-8 讀會當掉
 bad = []
 
 
