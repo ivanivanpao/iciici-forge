@@ -8,6 +8,8 @@
   "agent_timeout_sec": 1800,
   "max_diff_chars": 60000,
   "claude_bin": "claude",
+  "godot_bin": null,
+  "blender_bin": null,
   "model": null,
   "models": {
     "model_dev": null,

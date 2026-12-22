@@ -1,110 +1,182 @@
 #!/usr/bin/env python3
-"""
-模型關卡（模型工坊用，客觀檢查，不靠 AI 判斷）
+"""關卡 1A（模型檢查）：Blender 匯出 .glb → 放進乾淨的 Godot 檢視器量尺寸、截圖 → 對照 spec.json。
 
-對「單獨放在檢視器裡的一個模型」做：
-  1. 幾何統計：尺寸、包圍盒位置（驗證座標約定）、三角形數、材質數、有沒有 NaN
-  2. 對照模型規格 spec.json 的 checks，逐條判定過／不過
-  3. 依 spec.json 的 views 從各個角度截圖（給視覺審查者看）
-  4. 抓「偷偷載入外部素材」的請求（跟遊戲的瀏覽器關卡一樣）：模型只能用程式產生，不能從網路載入圖片、模型、音效或程式庫。
-     不在這裡擋，模型會帶著問題發布，到遊戲階段才被瀏覽器關卡擋下，而遊戲開發者不准改已發布的模型，只會卡住
-輸出 gate-result.json
+  python model_gate.py --source models/tower/build_model.py --spec models/tower/spec.json --out <輸出資料夾>
+  python model_gate.py --view <model.glb> --spec models/tower/spec.json      # 開視窗自己看：左鍵拖曳旋轉、滾輪縮放，關掉視窗就結束
+
+--source 是 .py（AI 寫的 build_model.py）或 .blend（人手動做的），走同一套檢查。
+輸出 <out>/model.glb、截圖、gate-result.json。全部通過回傳 0，沒過回傳 1。
 """
-import argparse, json, shlex, time
+import argparse, ast, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).parent))
+from godot_common import NO_CONSOLE, godot_bin, run_godot
+
+HERE = Path(__file__).resolve().parent
+BLENDER_TIMEOUT = 600
+
+# ---------- 建模腳本的靜態檢查（執行之前先看一遍原始碼）----------
+# 模型只能用程式產生：不讀寫檔案、不連網、不用外部素材、亂數要有固定種子。
+# 這是「白名單＋常見寫法」的檢查，刻意繞還是繞得過，所以協調器在檢查期間另外會比對並還原受保護的檔案。
+ALLOWED_IMPORTS = {'bpy', 'bmesh', 'mathutils', 'math', 'cmath', 'random', 'colorsys', 'itertools', 'functools', 'operator',
+                   'collections', 'dataclasses', 'typing', 'enum', '__future__'}
+BANNED_NAMES = {'open', 'exec', 'eval', 'compile', 'getattr', 'globals', 'vars', 'input', 'breakpoint'}
+BANNED_ATTRS = {'wm', 'script', 'file', 'libraries', 'handlers', 'timers', 'load', 'load_from_file', 'save', 'save_render', 'filepath', 'filepath_raw'}
+BANNED_ATTR_PREFIX = ('import_', 'export_')
 
 
-def check_spec(st, checks):
-    """回傳 (失敗清單, 通過清單)"""
+def source_violations(path):
+    """回傳違規清單（附行號）。語法錯誤不在這裡處理：交給 Blender 執行時報錯，訊息比較完整"""
+    try:
+        tree = ast.parse(Path(path).read_text('utf-8-sig'))
+    except (SyntaxError, ValueError):
+        return []
+    bad = []
+    put = lambda node, msg: bad.append(f'第 {node.lineno} 行：{msg}')
+    uses_random = seeded = False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                top = a.name.split('.')[0]
+                if top not in ALLOWED_IMPORTS:
+                    put(n, f'不能 import {a.name}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）')
+                uses_random |= top == 'random'
+        elif isinstance(n, ast.ImportFrom):
+            top = (n.module or '').split('.')[0]
+            if top in ('bpy', 'random'):
+                put(n, f'請寫 import {top}，不要用 from {n.module} import …（檢查程式才看得懂用了什麼）')
+            elif n.level or top not in ALLOWED_IMPORTS:
+                put(n, f'不能 import {n.module or "相對路徑"}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）')
+        elif isinstance(n, ast.Name) and (n.id in BANNED_NAMES or (n.id.startswith('__') and n.id != '__name__')):
+            put(n, f'不能用 {n.id}（建模腳本不可以讀寫檔案或動態執行程式）')
+        elif isinstance(n, ast.Attribute) and (n.attr in BANNED_ATTRS or n.attr.startswith(BANNED_ATTR_PREFIX) or n.attr.startswith('__')):
+            put(n, f'不能用 .{n.attr}（建模腳本不可以讀寫檔案、載入外部素材）')
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('seed', 'Random') \
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == 'random':
+            if n.args or n.keywords:
+                seeded = True
+            else:
+                put(n, f'random.{n.func.attr}() 要給固定的種子，例如 random.{n.func.attr}(1)')
+    if uses_random and not seeded:
+        bad.append('用了 random 卻沒有固定種子：請先 random.seed(數字)，每次做出來的模型才會一樣')
+    return bad
+
+
+# ---------- Blender ----------
+def blender_cmd():
+    """BLENDER 指向 blender 執行檔。BLENDER_PY 指向裝了 bpy 模組的 python（沒有完整 Blender 的測試環境用）"""
+    if os.environ.get('BLENDER_PY'):
+        return [os.environ['BLENDER_PY'], str(HERE / 'blender' / 'export_model.py'), '--']
+    exe = os.environ.get('BLENDER') or shutil.which('blender')
+    if not exe:
+        raise SystemExit('找不到 Blender：請設定環境變數 BLENDER')
+    return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / 'export_model.py'), '--']
+
+
+def export_glb(source, glb, log_file):
+    """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）"""
+    glb.unlink(missing_ok=True)
+    try:
+        r = subprocess.run(blender_cmd() + [str(Path(source).resolve()), str(glb)], capture_output=True, timeout=BLENDER_TIMEOUT, stdin=subprocess.DEVNULL, **NO_CONSOLE)
+        log, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
+    except subprocess.TimeoutExpired as e:
+        log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
+    log_file.write_text(log, 'utf-8')
+    if rc == 124:
+        return [f'Blender 逾時（{BLENDER_TIMEOUT} 秒），已強制結束']
+    if rc or 'MODEL_OK' not in log or not glb.exists():
+        lines = [l for l in log.splitlines() if l.startswith('MODEL_FAIL') or 'Error' in l]
+        return ['Blender 匯出失敗：' + l[:400] for l in lines] or ['Blender 匯出失敗，看 blender.log']
+    return []
+
+
+# ---------- Godot 檢視器 ----------
+class Lab:
+    """檢視器專案的一次性副本：每次用全新的，不會殘留上一個模型的匯入快取。用 with 開，結束自動刪掉"""
+    def __init__(self, glb):
+        self.glb = glb
+
+    def __enter__(self):
+        self.dir = Path(tempfile.mkdtemp(prefix='flow-lab-'))
+        shutil.copytree(HERE / 'godot_lab', self.dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot', 'incoming'))
+        (self.dir / 'incoming').mkdir()
+        shutil.copy(self.glb, self.dir / 'incoming' / 'model.glb')
+        return self.dir
+
+    def __exit__(self, *_):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def view(glb, spec, viewport):
+    """開檢視器視窗給人看，等到視窗關掉。回傳錯誤清單"""
+    with Lab(glb) as lab:
+        imp = run_godot(lab, ['--import'], lab / 'import.log')
+        if not imp['ok']:
+            return imp['errors']
+        r = subprocess.run([godot_bin(), '--path', str(lab), '--resolution', viewport, '--', f'--spec={Path(spec).resolve()}'],
+                           capture_output=True, stdin=subprocess.DEVNULL, **NO_CONSOLE)
+        return [] if r.returncode == 0 else [f'檢視器結束時回傳碼 {r.returncode}：' + (r.stdout + r.stderr).decode('utf-8', 'replace')[-800:]]
+
+
+def check_spec(st, spec):
+    checks, c = spec.get('checks', {}), spec['contract']
     bad, good = [], []
-
-    def rng(label, vals, ranges):
-        for ax, v, r in zip('xyz', vals, ranges):
-            if r is None:
-                continue
-            ok = r[0] <= v <= r[1]
-            (good if ok else bad).append(f'{label}.{ax} = {v}（要求 {r[0]} ~ {r[1]}）')
-
-    if 'size' in checks: rng('尺寸', st['size'], checks['size'])
-    if 'bbox_min' in checks: rng('包圍盒最小角', st['bbox_min'], checks['bbox_min'])
-    if 'bbox_max' in checks: rng('包圍盒最大角', st['bbox_max'], checks['bbox_max'])
-    if 'max_triangles' in checks:
-        (good if st['triangles'] <= checks['max_triangles'] else bad).append(f"三角形數 {st['triangles']}（上限 {checks['max_triangles']}）")
-    if 'max_materials' in checks:
-        (good if st['materials'] <= checks['max_materials'] else bad).append(f"材質數 {st['materials']}（上限 {checks['max_materials']}）")
-    if 'max_meshes' in checks:
-        (good if st['meshes'] <= checks['max_meshes'] else bad).append(f"網格數 {st['meshes']}（上限 {checks['max_meshes']}）")
-    (good if st['nan_meshes'] == 0 else bad).append(f"含 NaN 頂點的網格數 {st['nan_meshes']}（必須是 0）")
-    for k, v in (checks.get('meta_equals') or {}).items():
-        have = (st.get('meta') or {}).get(k)
-        (good if have == v else bad).append(f'meta.{k} = {have}（要求 {v}）')
+    put = lambda ok, msg: (good if ok else bad).append(msg)
+    tol = c.get('tolerance', 0.05)                               # 程式是照接合規格寫的，模型一定要對得上
+    for key in ('bbox_min', 'bbox_max'):
+        for ax, v, want in zip('xyz', st[key], c[key]):
+            put(abs(v - want) <= tol, f'接合規格 {key}.{ax} = {v}（要求 {want} ± {tol}）')
+    if c.get('collision'):
+        put(st['collision_shapes'] > 0, f"碰撞形狀數 {st['collision_shapes']}（接合規格要求有碰撞）")
+    for key, label in (('size', '尺寸'), ('bbox_min', '包圍盒最小角'), ('bbox_max', '包圍盒最大角')):
+        for ax, v, r in zip('xyz', st[key], checks.get(key) or []):
+            if r is not None:
+                put(r[0] <= v <= r[1], f'{label}.{ax} = {v}（要求 {r[0]} ~ {r[1]}）')
+    for key, stat, label in (('max_triangles', 'triangles', '三角形數'), ('max_materials', 'materials', '材質數'), ('max_meshes', 'meshes', '網格數')):
+        if key in checks:
+            put(st[stat] <= checks[key], f'{label} {st[stat]}（上限 {checks[key]}）')
+    put(st['nan_meshes'] == 0, f"含無效頂點的網格數 {st['nan_meshes']}（必須是 0）")
     return bad, good
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--html', required=True, help='build_lab.mjs 產生的檢視器 HTML')
-    ap.add_argument('--spec', required=True, help='models/<名稱>/spec.json')
-    ap.add_argument('--out', required=True)
-    ap.add_argument('--headed', action='store_true')
-    ap.add_argument('--browser-args', default='')
-    ap.add_argument('--viewport', default='900x700')
+    ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
+    ap.add_argument('--viewport', default='900x700'); ap.add_argument('--view', metavar='GLB')
     a = ap.parse_args()
-
+    if a.view:
+        errors = view(a.view, a.spec, a.viewport)
+        print('\n'.join(errors))
+        return 1 if errors else 0
+    if not a.source or not a.out:
+        ap.error('要給 --source 和 --out（或用 --view 開檢視器）')
+    out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
+    for old in ('gate-result.json', 'model.glb', 'lab.json'):    # 不能讀到上一次的結果
+        (out / old).unlink(missing_ok=True)
     spec = json.loads(Path(a.spec).read_text('utf-8'))
-    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    w, h = [int(v) for v in a.viewport.lower().split('x')]
-    res = {'ok': True, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'gpu': None, 'violations': []}
+    res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
 
-    # WebGPU 需要：channel='chromium'（完整版 Chromium 的新版無頭模式，能用到真的顯示卡）＋ --enable-unsafe-webgpu。
-    # 預設的「無頭精簡版」只能拿到 SwiftShader 軟體模擬，Three.js 的繪圖管線會建立失敗，截圖只剩背景色。
-    args = shlex.split(a.browser_args)
-    if '--enable-unsafe-webgpu' not in args:
-        args.append('--enable-unsafe-webgpu')
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=not a.headed, channel='chromium', args=args)
-        page = browser.new_page(viewport={'width': w, 'height': h})
-        page.on('pageerror', lambda e: res['errors'].append(f'頁面錯誤: {e}'[:400]))
-        page.on('console', lambda m: res['errors'].append('console 錯誤: ' + m.text[:300]) if m.type == 'error' and 'GPU stall' not in m.text and 'GL Driver' not in m.text else None)
-        def on_request(r):
-            u = r.url
-            if not u.startswith(('file:', 'data:', 'blob:', 'about:')):     # 檢視器本身是單一 HTML 檔，任何網路請求都是模型發出的
-                res['violations'].append('載入了外部資源：' + u[:200])
-        page.on('request', on_request)
-        page.goto(Path(a.html).resolve().as_uri())
-        page.add_style_tag(content='#info{display:none !important}')   # 截圖不要有說明框，避免干擾判斷
-        try:
-            # 就緒或明確失敗都會結束等待；失敗原因由檢視器寫在 __lab.error
-            page.wait_for_function('window.__lab && (window.__lab.ready || window.__lab.error)', timeout=60000)
-        except Exception:
-            res['errors'].append('檢視器沒有在時間內就緒（模型 build() 可能丟出例外）')
-        lab = page.evaluate('window.__lab ? {ready: !!window.__lab.ready, error: window.__lab.error || null, backend: window.__lab.backend || null, adapter: window.__lab.adapter || null} : null')
-        if lab and lab['error']:
-            res['errors'].append('檢視器錯誤：' + lab['error'][:400])
-        elif lab and lab['ready'] and lab['backend'] != 'webgpu':
-            res['errors'].append(f"繪圖後端不是 WebGPU（實際：{lab['backend']}）")
-        if lab and lab['ready'] and lab['backend'] == 'webgpu':
-            res['gpu'] = lab['adapter']
-            st = page.evaluate('window.__lab.stats()')
-            res['stats'] = st
-            res['failed_checks'], res['passed_checks'] = check_spec(st, spec.get('checks', {}))
-            for v in spec.get('views', []):
-                try:
-                    page.evaluate('(v) => window.__lab.setView(v)', v)
-                    # 不固定等幾秒，改成等瀏覽器實際畫完 3 幀（換好鏡頭的畫面真的畫出來了）才截圖
-                    page.evaluate("(n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); })", 3)
-                    path = out / (v['name'] + '.png')
-                    page.screenshot(path=str(path))
-                    res['shots'].append({'name': v['name'], 'file': path.name, 'describe': v.get('describe', '')})
-                except Exception as e:
-                    res['errors'].append(f"截圖 {v.get('name')} 失敗: {e}"[:300])
-        browser.close()
-
-    res['ok'] = not res['errors'] and not res['violations'] and not res['failed_checks'] and res['stats'] is not None
+    if Path(a.source).suffix == '.py':
+        res['violations'] = source_violations(a.source)          # 有違規就不執行，避免腳本真的去讀寫檔案或連網
+    if not res['violations']:
+        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log')
+        if not res['errors']:
+            with Lab(out / 'model.glb') as lab:
+                imp = run_godot(lab, ['--import'], out / 'import.log')
+                res['errors'] += imp['errors']
+                if imp['ok']:
+                    g = run_godot(lab, ['--resolution', a.viewport, '--', f'--spec={Path(a.spec).resolve()}', f'--out={out}'], out / 'lab.log', r'LAB_OK', window=True)
+                    res['errors'] += g['errors']
+                    if g['ok']:
+                        d = json.loads((out / 'lab.json').read_text('utf-8'))
+                        res['stats'], res['shots'] = d['stats'], d['shots']
+                        res['failed_checks'], res['passed_checks'] = check_spec(d['stats'], spec)
+    res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
     (out / 'gate-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')
-    print(json.dumps({'ok': res['ok'], 'failed': len(res['failed_checks']), 'violations': len(res['violations']), 'shots': len(res['shots']), 'stats': res['stats']}, ensure_ascii=False))
+    print(json.dumps({k: res[k] for k in ('ok', 'errors', 'violations', 'failed_checks', 'stats')}, ensure_ascii=False))
+    return 0 if res['ok'] else 1
 
 
 if __name__ == '__main__':
-    main()
+    sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')     # 訊息有中文；Windows 預設編碼不是 UTF-8
+    sys.exit(main())

@@ -3,7 +3,8 @@
 安裝步驟在 [README 的「安裝」](../README.md#安裝)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**：關卡程式用執行協調器的那個 Python 啟動，用系統的 Python 會找不到 Playwright。
 
 安裝的補充說明：
-- `npm install` 要在專案根目錄跑：檢視器與遊戲打包都會往上層資料夾找到 three 與 esbuild。
+- 做模型要用 Godot 與 Blender，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
+- `npm install` 要在專案根目錄跑：遊戲打包會往上層資料夾找到 three 與 esbuild。
 - `playwright install chromium` 會同時下載完整版與無頭精簡版的 Chromium，關卡要用的是完整版。關卡用完整版的新版無頭模式（`channel='chromium'`）加 `--enable-unsafe-webgpu`，不開視窗也能用到真的顯示卡。預設的無頭精簡版只能拿到 SwiftShader 軟體模擬，Three.js 的 WebGPU 繪圖管線會建立失敗、截圖只剩背景色，所以不用它。
 
 ## 圖形化介面（不想打指令就用這個）
@@ -16,10 +17,10 @@
 | ① 模型工坊 | 新增模型；編輯 spec.md／spec.json／checklist.md／human-feedback.md；看參考圖；做模型（可乾跑）；開檢視器；發布／撤回；加規則 |
 | ② 遊戲整合 | 編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；做遊戲（可乾跑）；只跑關卡；加規則 |
 | 執行紀錄 | 每次執行的報告、每一輪的訊息、截圖與「應該看到什麼」 |
-| 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、遊戲資料夾、WebGPU、效能目標 |
+| 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾、WebGPU、效能目標 |
 | 進階 | AI 角色指令（agents/*.md，唯讀；agents.local/ 的客製版可改）、模型通用清單、設定原始檔 |
 
-介面只接受本機連線，只能改你該寫的檔案（model.js 等由 AI 管的檔案、工具內建的 agents/ 只能看），也只能執行協調器的既有指令。
+介面只接受本機連線，只能改你該寫的檔案（build_model.py 等由 AI 管的檔案、工具內建的 agents/ 只能看），也只能執行協調器的既有指令。
 
 關閉介面：在 `gui.bat`（或 `gui.ps1`）開出的視窗按 Ctrl+C。
 
@@ -49,7 +50,11 @@ python orchestrator.py status
 
 ## 2. 第一段：做一個模型
 
-先建立模型：在介面「① 模型工坊」按「新增模型」，會產生 `models/<名稱>/` 與 spec.md、spec.json、checklist.md 範本，把 spec.md、spec.json 裡【】的地方填完（總覽頁會提醒哪些還沒填）。以下用 `axe` 當例子。
+先建立模型：在介面「① 模型工坊」按「新增模型」，會產生 `models/<名稱>/` 與 spec.md、spec.json、checklist.md 範本，把 spec.md、spec.json 裡【】的地方填完（總覽頁會提醒哪些還沒填）。以下用 `axe` 當例子。`spec.json` 各欄位的意思見 [conventions.md](conventions.md#specjson)。
+
+**兩種做法**，由 `spec.json` 的 `source` 決定：
+- `script`（預設）：AI 寫 `build_model.py`，反覆改到通過。
+- `manual`：你在 Blender 做好，存成 `models/<名稱>/source.blend`。跑 `model` 時不叫模型 AI，只檢查一次並給視覺審查者看；沒過就在報告列出問題，由你改完再跑一次。
 
 **參考圖（選填）**：想讓 AI 照著某張圖做，把圖片放進 `models/<名稱>/`，檔名用 `ref` 開頭（例如 `ref.png`、`ref-side.jpg`）。
 - 格式 png／jpg／webp，最多 4 張、每張 5MB 以內；超過的會在終端機警告並略過，不會讓流程失敗。
@@ -72,13 +77,13 @@ python orchestrator.py model axe                         # 真的跑
 ## 3. 人類檢查點：自己轉著看，再發布
 
 ```
-python orchestrator.py lab axe          # 建出檢視器並用瀏覽器打開：拖曳旋轉、滾輪縮放，有格線與人形參考
+python orchestrator.py lab axe          # 開 Godot 檢視器視窗：拖曳旋轉、滾輪縮放，有格線與人形參考；關掉視窗就結束
 python orchestrator.py release axe      # 你滿意了才發布
 ```
 
-`release` 會檢查：最近一次迴圈是通過的、不是 dry-run、且通過之後 model.js、spec.json、spec.md、驗收清單（模型專屬的與 `checks/model-checklist.md`）、參考圖都沒有再被改動（新增或刪除參考圖也算）。任何一項不符就拒絕，並列出是哪些檔案。通過之後改了規格，就要重跑一次迴圈。
+`release` 會檢查：最近一次迴圈是通過的、不是 dry-run、且通過之後來源檔（build_model.py 或 source.blend）、spec.json、spec.md、驗收清單（模型專屬的與 `checks/model-checklist.md`）、參考圖都沒有再被改動（新增或刪除參考圖也算）。任何一項不符就拒絕，並列出是哪些檔案。通過之後改了規格，就要重跑一次迴圈。
 
-發布時也會把當時的 `spec.md` 存一份到 `models/_released/<名稱>/`，做遊戲時給 AI 看的是這份。之後你改工坊裡的 `spec.md`，不會影響已發布的版本。
+發布的是**審查過的那一份 `model.glb`**，不會重新匯出。發布時也會把當時的 `spec.md`、`spec.json` 存一份到 `models/_released/<名稱>/`，做遊戲時給 AI 看的是這份。之後你改工坊裡的 `spec.md`，不會影響已發布的版本。
 
 不滿意：把意見寫進 `models/axe/human-feedback.md`，穩定的規則存起來，再跑一次：
 
@@ -129,10 +134,13 @@ python orchestrator.py run                 # 做遊戲：AI 反覆修改你的�
 改了 `orchestrator.py`、`gates/`、`gui/` 之後，跑一次確認之前修好的行為沒被改壞：
 
 ```
-.venv/Scripts/python.exe tests/run_tests.py
+.venv/Scripts/python.exe tests/run_tests.py      # 協調器、介面
+.venv/Scripts/python.exe tests/test_gates.py     # 模型關卡（Blender＋Godot）
 ```
 
+兩個都會跳出 Godot 視窗截圖，不要最小化。`test_gates.py` 直接檢查 `gates/` 裡的程式，範例塔在 `tests/fixtures/`。`run_tests.py`：
+
 - 會在系統暫存區建一份專案副本，用「假的 claude」（`tests/fake_claude.py`）跑做模型、做遊戲、GUI 的實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。**
-- 每一項印出 `PASS` 或 `FAIL`，最後一行是總結，例如「共 139 項，通過 139 項，失敗 0 項」。大約一兩分鐘。
+- 每一項印出 `PASS` 或 `FAIL`，最後一行是總結（共幾項、通過幾項、失敗幾項）。大約三四分鐘。
 - 全部通過會自動刪掉副本；有失敗會保留副本並印出位置，方便查原因。
 - 如果是**故意**改變某個行為（例如改了退件規則），測試也要跟著改，不然會顯示失敗。

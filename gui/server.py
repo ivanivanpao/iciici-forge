@@ -10,7 +10,7 @@
   - 檢查 Host 標頭，擋掉 DNS rebinding（惡意網站把自己的網域指到 127.0.0.1）
   - 每次啟動產生一組隨機 token，嵌在頁面裡；所有 API 都要帶 token，其他網站的頁面拿不到它
   - 只能讀寫白名單內的檔案（你該寫的規格、任務、清單、設定、agents.local/ 的客製角色說明）；
-    model.js 等 AI 管的檔案、工具內建的 agents/ 只能看
+    build_model.py 等 AI 管的檔案、工具內建的 agents/ 只能看
   - 按鈕只會執行 orchestrator.py 的既有指令，參數都經過檢查。
     但設定檔裡的 build_cmd、extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
   - workspace 裡的 HTML（模型檢視器，裡面是 AI 寫的程式）加上 sandbox 隔離，碰不到這個介面的 API
@@ -99,7 +99,7 @@ def shots_spec_path():
 
 
 MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md')
-MODEL_READONLY = ('model.js', 'reopen.md')
+MODEL_READONLY = ('build_model.py', 'reopen.md')
 
 
 def resolve_file(rel, write=False):
@@ -207,15 +207,15 @@ def overview():
         st, rel = O.latest_model_run(name), O.released_info(name)
         r = None
         if rel:
-            rf = O.RELEASED / name / 'model.js'
+            rf, src = O.RELEASED / name / 'model.glb', O.source_file(d)
             r = {'version': rel['version'], 'dry_run': bool(rel.get('dry_run')),
                  'tampered': not (rf.exists() and O.sha256(rf) == rel['sha256']),
-                 'newer': not ((d / 'model.js').exists() and O.sha256(d / 'model.js') == rel['sha256'])}
+                 'newer': not (src.exists() and O.sha256(src) == rel.get('source_sha256'))}
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
-        models.append({'name': name, 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
+        models.append({'name': name, 'source': O.source_kind(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
-                       'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_model_js': (d / 'model.js').exists(),
+                       'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
     missing = [m for m in uses if not O.released_info(m)]
     proj = O.PROJECT
@@ -320,14 +320,11 @@ def do_cmd(b):
         start_job(['gates'], 'gates'); return {'started': True}
     if cmd in ('release', 'unrelease'):
         if job_running():
-            raise RuntimeError('有工作正在跑，等它結束再發布或撤回')
+            raise RuntimeError('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回')
         return run_quick([cmd, name])
     if cmd == 'lab':
-        # 直接呼叫建置腳本，不用 orchestrator 的 lab 指令（那個會再自己開一個 file:// 分頁）
-        out = ws_dir() / 'lab' / f'{name}.html'
-        r = subprocess.run(['node', str(ROOT / 'lab' / 'build_lab.mjs'), str(models_dir() / name), str(out)], cwd=ROOT, capture_output=True,
-                           text=True, encoding='utf-8', errors='replace', timeout=300)
-        return {'rc': r.returncode, 'output': (r.stdout or '') + (r.stderr or ''), 'url': f'/ws/lab/{name}.html?t={TOKEN}'}
+        # 開 Godot 檢視器視窗（不是網頁）。當成背景工作跑：需要時會先匯出模型，過程與錯誤都看得到；關掉視窗才算結束
+        start_job(['lab', name], f'lab {name}'); return {'started': True}
     if cmd == 'add-check':
         text = (b.get('text') or '').strip()
         if not text or len(text) > 500 or '\n' in text:
@@ -353,8 +350,8 @@ SPEC_MD = """# 模型規格：{title}（{name}）
 - 【整體輪廓：由哪些零件組成。】
 - 【最容易做錯、一定要對的特徵。寫成看圖就能判斷的句子。】
 
-**座標約定（遊戲依賴它）**
-- 【原點在哪裡（例如手握處）；長軸沿哪個方向（例如 -z）。】
+**座標約定（遊戲依賴它；用 Godot 的座標：公尺、Y 向上。尺寸和原點位置的數字寫在 spec.json 的 contract）**
+- 【原點在哪裡（例如底部中心、手握處）；長軸沿哪個方向（例如 -z）。】
 - 【正面、尖端、刃口朝哪個方向。】
 
 **不可以**：【例如：零件懸空、握柄過粗、比例失真。】
@@ -365,8 +362,15 @@ png／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參�
 
 SPEC_JSON = {
     "name": None,
+    "source": "script",
+    "ground_y": 0,
+    "contract": {
+        "bbox_min": ["【最小 x】", "【最小 y】", "【最小 z】"],
+        "bbox_max": ["【最大 x】", "【最大 y】", "【最大 z】"],
+        "collision": True,
+        "tolerance": 0.05
+    },
     "checks": {
-        "size": [None, None, None],
         "max_triangles": 2000,
         "max_materials": 6,
         "max_meshes": 12

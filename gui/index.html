@@ -255,7 +255,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
 
   <!-- 模型工坊 -->
   <section id="models">
-    <div class="page-head"><h2>① 模型工坊</h2><p>每個模型獨立製作：AI 寫 model.js → 客觀檢查與多角度截圖 → 只看截圖的 AI 審查。通過後你用檢視器看過，滿意才發布。</p></div>
+    <div class="page-head"><h2>① 模型工坊</h2><p>每個模型獨立製作：AI 寫 Blender 腳本（或你自己在 Blender 做）→ 客觀檢查與多角度截圖 → 只看截圖的 AI 審查。通過後你用檢視器看過，滿意才發布。</p></div>
     <div class="cols">
       <div>
         <div class="list" id="m-list"></div>
@@ -327,7 +327,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <label>中文名稱</label><input type="text" id="n-title" placeholder="例如 鐵鎚">
     <label></label><label><input type="checkbox" id="n-uses" checked> 遊戲會用到它</label>
   </div>
-  <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。model.js 由 AI 第一輪自己寫。</p>
+  <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。build_model.py 由 AI 第一輪自己寫；想自己在 Blender 做，就把 spec.json 的 source 改成 manual，模型存成 source.blend。</p>
   <div class="row"><button class="b p" onclick="newModel()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
 <dialog id="dlg-proj">
@@ -392,10 +392,10 @@ const HELP = {
   'checks/visual-checklist.md': '遊戲畫面的驗收清單（只增不減）。視覺審查者每一輪都逐條檢查。',
   'checks/model-checklist.md': '所有模型共通的驗收清單。',
   'spec.md': '模型規格（給人和 AI 看的文字）：長什麼樣、用途、座標約定、不可以什麼。寫成看圖就能判斷的句子。',
-  'spec.json': '客觀檢查條件（尺寸範圍、三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。',
+  'spec.json': '接合規格 contract（尺寸、原點、碰撞，單位公尺）、檢查條件（三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。',
   'checklist.md': '這個模型專屬的驗收清單（只增不減）。你每抓到一個錯就加一條。',
   'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
-  'model.js': '模型程式。由 AI 負責，介面上只能看不能改。',
+  'build_model.py': '在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。',
   'reopen.md': '遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。',
   'shots.json': '遊戲的截圖清單：每張從哪個鏡頭拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
   'flow.config.json': '流程設定的原始檔。一般用「設定」分頁改就好。',
@@ -467,7 +467,7 @@ function goTab(t) { document.querySelector(`#nav button[data-tab="${t}"]`).click
 // ---------- 總覽 ----------
 function runText(run) {
   if (!run) return '<span class="muted">未跑過</span>';
-  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', running: '進行中（或中途被停止）'};
+  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 source.blend', running: '進行中（或中途被停止）'};
   const cls = run.state === 'approved' ? 'ok' : (run.state === 'running' ? 'muted' : 'bad');
   return `<span class="tag ${cls}">${names[run.state] || run.state}</span>` + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') + ` <span class="muted">${run.rounds} 輪</span>`;
 }
@@ -574,7 +574,7 @@ function pickModel(name) {
   renderModelHead();
   const files = [{label: 'spec.md 規格', path: `models/${name}/spec.md`}, {label: 'spec.json 檢查條件', path: `models/${name}/spec.json`},
     {label: 'checklist.md 專屬清單', path: `models/${name}/checklist.md`}, {label: 'human-feedback.md 你的意見', path: `models/${name}/human-feedback.md`},
-    {label: 'model.js（AI 寫的，唯讀）', path: `models/${name}/model.js`}];
+    ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}])];
   if (m && m.reopen) files.push({label: 'reopen.md 退件內容（唯讀）', path: `models/${name}/reopen.md`});
   files.forEach(f => f.onSave = loadOverview);
   editor($('m-editor'), files);
@@ -593,10 +593,10 @@ function renderModelHead() {
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
         <div class="push"><button class="b p" onclick="runModel()">開始做模型</button></div></div>
       <div class="card"><div class="step-h"><span class="step-n">2</span><h3>自己看</h3></div>
-        <div class="stack"><button class="b" onclick="openLab()">開檢視器（可拖曳旋轉）</button>
+        <div class="stack"><button class="b" onclick="openLab()">開檢視器視窗（可拖曳旋轉）</button>
           ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">看最近一次的截圖與審查意見</button>` : ''}</div></div>
       <div class="card"><div class="step-h"><span class="step-n">3</span><h3>滿意就發布</h3></div>
-        <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後 model.js、規格、驗收清單、參考圖都沒被改過</p>
+        <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後來源檔（build_model.py 或 source.blend）、規格、驗收清單、參考圖都沒被改過</p>
         <div class="row push"><button class="b p" onclick="release()">發布</button>
           <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
     </div>
@@ -616,10 +616,7 @@ async function runModel() {
   await cmd({cmd: 'model', name: CUR_MODEL, rounds: $('m-rounds').value, dry});
 }
 async function openLab() {
-  try { const r = await api('/api/cmd', {cmd: 'lab', name: CUR_MODEL});
-    if (r.rc !== 0) return alert('檢視器建置失敗：\n' + r.output);
-    window.open(r.url, '_blank');
-  } catch (e) { alert(e.message); }
+  await cmd({cmd: 'lab', name: CUR_MODEL});      // 開的是 Godot 視窗，過程顯示在執行紀錄，關掉視窗就結束
 }
 async function release() {
   if (!confirm(`確定發布 ${CUR_MODEL}？發布後遊戲就會使用這個版本。`)) return;
@@ -741,6 +738,8 @@ const FIELDS = [
   ['model', '全部角色（預設）', 'model', '角色沒有單獨設定時用這個'],
   ...SLOTS.map(([k, l]) => ['models.' + k, l, 'model']),
   ['max_budget_usd_per_call', '單次呼叫花費上限（美元）', 'num', '留空＝不限制'],
+  ['#', '工具位置（留空＝用環境變數 GODOT、BLENDER）'],
+  ['godot_bin', 'Godot 執行檔', 'text', '完整路徑，檔名帶 _console 的那一個'], ['blender_bin', 'Blender 執行檔', 'text', '完整路徑，blender.exe'],
   ['#', '輪數與停止條件'],
   ['model_max_rounds', '模型最多幾輪', 'num'], ['max_rounds', '遊戲最多幾輪', 'num'],
   ['stall_rounds', '連續幾輪回饋相同就判定卡住', 'num'], ['agent_timeout_sec', '每次 AI 呼叫的逾時（秒）', 'num'],

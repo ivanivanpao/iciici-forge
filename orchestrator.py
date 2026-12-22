@@ -13,7 +13,7 @@
   new-project <專案名> [--game 資料夾名]  建立新專案（從 templates/ 建立設定、任務、清單、models/、遊戲資料夾），並設為目前專案
   use <專案名>                            切換目前專案
   model <名稱> [--rounds N] [--dry-run]   跑某個模型的開發迴圈（模型工坊）
-  lab <名稱>                              建出檢視器 HTML 讓你自己轉著看（不呼叫 AI）
+  lab <名稱>                              開檢視器視窗讓你自己轉著看（不呼叫 AI）
   release <名稱>                          你確認後發布模型（必須剛通過迴圈、且檔案沒被改過）
   unrelease <名稱>                        撤回發布（遊戲階段會因此擋下）
   status                                  看每個模型的狀態與遊戲是否可以開工
@@ -24,7 +24,7 @@
 共同設計：agent 之間不直接對話，只透過檔案；先過客觀關卡再給審查者看；審查者「挑錯」；
 視覺審查者在隔離資料夾裡只看得到截圖與清單；停不停由這支程式的規則決定。
 """
-import argparse, datetime, difflib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, webbrowser
+import argparse, datetime, difflib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -155,11 +155,11 @@ def log(*a):
     print(time.strftime('[%H:%M:%S]'), *a, flush=True)
 
 
-def sh(cmd, cwd, timeout=900):
+def sh(cmd, cwd, timeout=900, env=None):
     """執行一行指令，回傳 (回傳碼, 輸出文字)"""
     try:
         r = subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True,
-                           encoding='utf-8', errors='replace', timeout=timeout)
+                           encoding='utf-8', errors='replace', timeout=timeout, env=env)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
     except subprocess.TimeoutExpired:
         return 124, f'逾時（{timeout} 秒）'
@@ -180,6 +180,28 @@ def sha256(p):
 
 def tail(s, n=3000):
     return s if len(s) <= n else '…（前面省略）\n' + s[-n:]
+
+
+def tool_env():
+    """給關卡和 AI 開發者用的環境變數：設定檔有填 godot_bin、blender_bin 就用設定的，沒填就沿用系統的 GODOT、BLENDER"""
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    if CFG.get('godot_bin'):
+        env['GODOT'] = CFG['godot_bin']
+    if CFG.get('blender_bin'):
+        env['BLENDER'] = CFG['blender_bin']; env.pop('BLENDER_PY', None)
+    return env
+
+
+def tool_problems():
+    """Godot、Blender 找不到的話，回傳原因清單。開工前先檢查，才不會叫了 AI 之後才發現關卡跑不起來"""
+    env, bad = tool_env(), []
+    for var, key, label in (('GODOT', 'godot_bin', 'Godot'), ('BLENDER', 'blender_bin', 'Blender')):
+        if var == 'BLENDER' and env.get('BLENDER_PY'):
+            continue
+        exe = env.get(var)
+        if not (exe and (Path(exe).is_file() or shutil.which(exe))) and not (not exe and shutil.which(label.lower())):
+            bad.append(f'找不到 {label}（{exe or "沒有設定"}）：請設定環境變數 {var}，或在 flow.config.json 填 {key}')
+    return bad
 
 
 def browser_args():
@@ -346,11 +368,11 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         cmd += ['--model', agent_model(slot)]
     if CFG.get('max_budget_usd_per_call'):
         cmd += ['--max-budget-usd', str(CFG['max_budget_usd_per_call'])]        # 單次呼叫的花費上限
-    env, settings = None, None
+    env, settings = tool_env(), None
     if guard:
         settings = guard_settings()
         cmd += ['--settings', str(settings)]                                    # 載入額外設定：掛上改檔守門員
-        env = dict(os.environ, FLOW_GUARD_RULES=json.dumps(                     # 守門員從這個環境變數讀規則
+        env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
             {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files')} | {'hint': guard.get('hint', '')}))
     try:
         r = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
@@ -519,6 +541,50 @@ def model_dir(name):
     return d
 
 
+SOURCES = {'script': 'build_model.py', 'manual': 'source.blend'}      # spec.json 的 source → 來源檔：script 由 AI 寫，manual 由你在 Blender 做
+
+
+def source_kind(d):
+    """這個模型怎麼做：script 或 manual（spec.json 的 source，沒寫就是 script）。spec.json 讀不懂或寫錯值都當 script，錯誤由 spec_problems 說明"""
+    try:
+        k = json.loads(read(Path(d) / 'spec.json')).get('source', 'script')
+    except (ValueError, AttributeError):
+        k = 'script'
+    return k if k in SOURCES else 'script'
+
+
+def source_file(d):
+    return Path(d) / SOURCES[source_kind(d)]
+
+
+def spec_problems(d):
+    """spec.json 寫錯的地方。開工前先檢查，才不會叫了 AI 之後才發現規格不能用"""
+    try:
+        spec = json.loads(read(d / 'spec.json'))
+    except ValueError as e:
+        return [f'不是正確的 JSON：{e}']
+    if not isinstance(spec, dict):
+        return ['最外層要是物件 {…}']
+    bad = []
+    if spec.get('source', 'script') not in SOURCES:
+        bad.append(f"source 只能是 {' 或 '.join(SOURCES)}，收到 {spec.get('source')!r}")
+    c = spec.get('contract')
+    if not isinstance(c, dict):
+        return bad + ['缺少 contract（接合規格：bbox_min、bbox_max、collision、tolerance）']
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    vec = lambda v: isinstance(v, list) and len(v) == 3 and all(num(x) for x in v)
+    for k in ('bbox_min', 'bbox_max'):
+        if not vec(c.get(k)):
+            bad.append(f'contract.{k} 要是 3 個數字 [x, y, z]，收到 {json.dumps(c.get(k), ensure_ascii=False)}')
+    if not bad and any(a >= b for a, b in zip(c['bbox_min'], c['bbox_max'])):
+        bad.append('contract.bbox_min 的每個數字都要小於 bbox_max')
+    if not isinstance(c.get('collision', False), bool):
+        bad.append('contract.collision 要是 true 或 false')
+    if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
+        bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
+    return bad
+
+
 REF_EXTS = ('.png', '.jpg', '.jpeg', '.webp')     # 參考圖支援的格式
 REF_MAX = 4                                         # 最多幾張（每輪開發者與審查者都會看，張數越多越花用量）
 REF_MAX_BYTES = 5 * 1024 * 1024                     # 每張大小上限
@@ -547,14 +613,14 @@ def ref_images(d):
     return use, skip
 
 
-def model_inputs(model_js, d, checklist, refs):
-    """這一輪的「輸入」指紋：model.js、規格、驗收清單、參考圖。跟上一輪完全一樣，重跑檢查與審查的結果也會一樣"""
-    return fingerprint(model_js, read(d / 'spec.md'), read(d / 'spec.json'), checklist, *(f'{p.name}:{sha256(p)}' for p in refs))
+def model_inputs(source, d, checklist, refs):
+    """這一輪的「輸入」指紋：來源檔內容、規格、驗收清單、參考圖。跟上一輪完全一樣，重跑檢查與審查的結果也會一樣"""
+    return fingerprint(source, read(d / 'spec.md'), read(d / 'spec.json'), checklist, *(f'{p.name}:{sha256(p)}' for p in refs))
 
 
 def spec_hashes(d, refs):
     """審查時對照的每個檔案各自的指紋（規格、兩份驗收清單、參考圖）。通過時記下，發布時再比一次：
-    通過之後改了規格，那次通過就不算數（model.js 另外比對）。回傳 {顯示名稱: 指紋}，檔案不存在是 None"""
+    通過之後改了規格，那次通過就不算數（來源檔另外比對）。回傳 {顯示名稱: 指紋}，檔案不存在是 None"""
     files = {'spec.json': d / 'spec.json', 'spec.md': d / 'spec.md', 'checklist.md': d / 'checklist.md',
              'checks/model-checklist.md': P / 'checks' / 'model-checklist.md'}
     out = {k: (sha256(p) if p.exists() else None) for k, p in files.items()}
@@ -562,54 +628,69 @@ def spec_hashes(d, refs):
     return out
 
 
-def build_lab(name, out):
-    rc, o = sh(['node', str(ROOT / 'lab' / 'build_lab.mjs'), str(MODELS / name), str(out)], ROOT, 300)
-    return rc == 0, tail(o, 1500)
+def gate_cmd(*args):
+    """執行模型關卡（gates/model_gate.py）的指令"""
+    return [sys.executable, str(ROOT / 'gates' / 'model_gate.py'), *map(str, args), '--viewport', CFG.get('model_viewport', '900x700')]
 
 
 def gate_model(name, shots_dir):
-    d = model_dir(name)
+    """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir"""
+    d, src = model_dir(name), source_file(model_dir(name))
     fail = lambda e: {'ok': False, 'errors': [e], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
-    if not (d / 'model.js').exists():
-        return fail('model.js 還不存在')
-    html = Path(shots_dir) / 'lab.html'
-    Path(shots_dir).mkdir(parents=True, exist_ok=True)
-    ok, o = build_lab(name, html)
-    if not ok:
-        return fail('檢視器建置失敗（model.js 語法錯誤？沒執行過 npm install？）：' + o)
-    cmd = [sys.executable, str(ROOT / 'gates' / 'model_gate.py'), '--html', str(html), '--spec', str(d / 'spec.json'),
-           '--out', str(shots_dir), '--viewport', CFG.get('model_viewport', '900x700')]
-    if browser_args():
-        cmd += ['--browser-args=' + browser_args()]
-    if CFG.get('headed'):
-        cmd += ['--headed']
-    rc, o = sh(cmd, ROOT, 600)
+    if not src.exists():
+        return fail(f'{src.name} 還不存在')
     f = Path(shots_dir) / 'gate-result.json'
-    if rc != 0 or not f.exists():
+    f.unlink(missing_ok=True)
+    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir), ROOT, 1500, tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
+    if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return fail('模型關卡當掉：' + tail(o, 1500))
-    return {'violations': [], **json.loads(f.read_text('utf-8'))}
+    return json.loads(f.read_text('utf-8'))
+
+
+def model_gate_guarded(name, shots_dir):
+    """跑關卡，回傳 (結果, 被還原的檔案, 多出來的檔案)。
+    script：AI 寫的建模腳本會在 Blender 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案（連它自己的腳本都不能在這時候改）。
+    manual：不執行 .blend 裡的腳本，不需要保護；而且你可能正在 Blender 裡存檔，不能把你的檔案改回去"""
+    if source_kind(model_dir(name)) == 'manual':
+        return gate_model(name, shots_dir), [], []
+    protected = Protect(lambda: walk_files(ROOT))
+    try:
+        g = gate_model(name, shots_dir)
+    finally:
+        reverted, added = protected.restore()
+    return g, reverted, added
 
 
 def cmd_model(args):
     name, dry = args.name, args.dry_run
     d = model_dir(name)
     recover_note()                  # 上次被強制停止、受保護的檔案來不及還原：先改回來
-    rounds = args.rounds or CFG.get('model_max_rounds', 5)
+    src = source_file(d)
+    manual = source_kind(d) == 'manual'
+    problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)] + tool_problems()
+    if manual and not src.exists():
+        problems.append(f'還沒有 models/{name}/{src.name}：請在 Blender 做好模型，存成這個檔名')
+    if problems:
+        sys.exit('還不能開始：\n' + '\n'.join('- ' + e for e in problems))
+    rounds = 1 if manual else (args.rounds or CFG.get('model_max_rounds', 5))      # manual：只檢查一次，沒過由你自己改
     run_id, ws = new_run_dir(f'model-{name}-')
     (ws / 'messages').mkdir(); (ws / 'snapshots').mkdir()
-    status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'model_sha': None, 'dry_run': bool(dry)}
+    status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': src.name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
 
     def save():
         (ws / 'status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), 'utf-8')
 
-    mj = d / 'model.js'
-    if mj.exists():
-        shutil.copy(mj, ws / 'snapshots' / 'r00-model.js')
+    if src.exists() and not manual:
+        shutil.copy(src, ws / 'snapshots' / f'r00-{src.name}')
     cl = lambda: read(P / 'checks' / 'model-checklist.md') + '\n\n' + read(d / 'checklist.md')
     feedback = ''
     reopen = d / 'reopen.md'
     if reopen.exists():
         feedback = '## 遊戲整合階段退件（來自驗收的缺陷）\n' + reopen.read_text('utf-8')
+    # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區，放在模型資料夾會被當成「偷加檔案」
+    q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
+    self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{name}')
+    self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}"
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
     for rnd in range(1, rounds + 1):
@@ -617,45 +698,55 @@ def cmd_model(args):
         log(f'===== 模型 {name}：第 {rnd} 輪 =====')
         entry = {'round': rnd}
         human = read(d / 'human-feedback.md')
-        before = read(mj)
         refs, ref_skip = ref_images(d)            # 每輪重讀：你在兩輪之間加的參考圖，下一輪就會用上
         for f, why in ref_skip:
             log(f'  警告：參考圖 {f} {why}，這一輪略過（最多 {REF_MAX} 張、每張 {REF_MAX_BYTES // 1024 // 1024}MB 以內）')
         ref_text = ('\n\n# 參考圖\n這個資料夾裡有人類提供的參考圖：' + '、'.join(p.name for p in refs) +
                     '\n請先用 Read 工具逐一開啟來看。參考圖用來對照整體輪廓、比例與配色；跟 spec.md 衝突時以 spec.md 為準。') if refs else ''
 
-        log('模型開發者工作中…')
-        prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                  '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + ref_text +
-                  # 輸出放系統暫存區：放在模型資料夾會被當成「偷加檔案」
-                  f'\n\n# 自己檢查用的建置指令\n`node "{ROOT / "lab" / "build_lab.mjs"}" . "{Path(tempfile.gettempdir()) / f"flow-lab-{name}.html"}"`' +
-                  '\n\n# 目前的 model.js\n```js\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
-                  '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-        # 開發者上工前才記下要保護的檔案（除了這個模型的 model.js，整個工具資料夾都不准動）；
-        # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
-        protected = Protect(lambda: walk_files(ROOT, exclude=[mj]))
-        guard = {'allow_files': [mj], 'hint': f'只能改 models/{name}/model.js。'}     # 改其他檔案在改之前就擋下
-        try:
-            dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(node *)'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
-        finally:
-            reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
-        (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
-        after = read(mj)
-        shutil.copy(mj, ws / 'snapshots' / f'r{rnd:02d}-model.js') if mj.exists() else None
-        diff = ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), 'model.js(前)', 'model.js(後)'))
-        entry['changed'] = bool(diff.strip())
+        if manual:                                # 你自己做的模型：不叫模型 AI，只檢查
+            reverted, added, diff, after = [], [], '', sha256(src)
+        else:
+            before = read(src)
+            log('模型開發者工作中…')
+            prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
+                      '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + ref_text +
+                      f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                      f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
+                      '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
+            # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，整個工具資料夾都不准動）；
+            # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
+            protected = Protect(lambda: walk_files(ROOT, exclude=[src]))
+            guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
+            try:
+                dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
+            finally:
+                reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
+            (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
+            after = read(src)
+            shutil.copy(src, ws / 'snapshots' / f'r{rnd:02d}-{src.name}') if src.exists() else None
+            diff = ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f'{src.name}(前)', f'{src.name}(後)'))
+            entry['changed'] = bool(diff.strip())
+        src_sha = sha256(src) if src.exists() else None      # 檢查「之前」的指紋：通過時記的一定是真的檢查過的那一份
 
         inputs = model_inputs(after, d, cl(), refs)
         hashes = spec_hashes(d, refs)                  # 這一輪審查對照的規格與清單；通過時記進 status，發布時比對
         if prev and inputs == prev['inputs'] and not reverted:
             log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
-            g, vis_out, code_out = prev['g'], prev['vis'], prev['code']
+            g, vis_out, code_out, glb = prev['g'], prev['vis'], prev['code'], prev['glb']
             entry.update({k: prev['entry'][k] for k in ('gate', 'visual', 'code') if k in prev['entry']})
             entry['skipped'] = True
         else:
-            log('模型關卡：建置檢視器、幾何檢查、多角度截圖…')
-            g = gate_model(name, ws / 'shots' / f'r{rnd:02d}')
+            log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…')
+            shots_dir = ws / 'shots' / f'r{rnd:02d}'
+            g, rev2, add2 = model_gate_guarded(name, shots_dir)
+            reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
+            if src.exists() and sha256(src) != src_sha:       # 只有 manual 會發生（script 會被還原）：你在檢查途中存了檔
+                g['ok'] = False; g['errors'].append(f'檢查途中 {src.name} 又被存檔，結果不算數。請等檢查結束再存，然後重跑一次')
+            if rev2:                                          # 腳本每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
+                g['ok'] = False; g['errors'].append('建模腳本執行時改了受保護的檔案（已還原）：' + '、'.join(rev2))
             entry['gate'] = g['ok']
+            glb = {'file': f'shots/r{rnd:02d}/model.glb', 'sha256': sha256(shots_dir / 'model.glb')} if (shots_dir / 'model.glb').exists() else None
 
             vis_out = code_out = ''
             if g['ok']:
@@ -663,10 +754,10 @@ def cmd_model(args):
                     log('視覺審查者（只看截圖）…')
                     vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
                                             {'spec.md': read(d / 'spec.md')}, cl(), dry, 'model_visual', refs,
-                                            f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1)} 公尺（依模型大小調整）。")
+                                            f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。")
                     (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
                     entry['visual'] = verdict(vis_out)
-                if CFG.get('model_reviewers', {}).get('code', False):
+                if CFG.get('model_reviewers', {}).get('code', False) and not manual:
                     log('程式審查者…')
                     code_out = code_review(diff, read(d / 'spec.md'), d, dry, 'model_code')
                     (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
@@ -676,12 +767,14 @@ def cmd_model(args):
         if entry.get('skipped'):
             fb += ['- 這一輪你沒有做任何修改，所以沒有重新檢查。下面是上一輪的結果，問題都還在。', '']
         if reverted:
-            fb += [f"- 警告：你改了不能改的檔案（{'、'.join(reverted)}），已還原。只能改 model.js。", '']
+            fb += [f"- 警告：你改了不能改的檔案（{'、'.join(reverted)}），已還原。只能改 {src.name}。", '']
         if added:
-            fb += [f"- 警告：你新增了檔案（{'、'.join(added)}）。只能改 model.js，不要新增其他檔案。", '']
+            fb += [f"- 警告：你新增了檔案（{'、'.join(added)}）。只能改 {src.name}，不要新增其他檔案。", '']
         fb.append('## 客觀關卡')
         fb += [f'- 失敗：{e}' for e in g['errors']]
-        fb += [f'- 違規：{v}（模型只能用程式產生，不能從網路載入圖片、模型、音效或程式庫）' for v in g.get('violations', [])]
+        fb += [f'- 違規：{v}' for v in g.get('violations', [])]
+        if g.get('violations'):
+            fb.append('  （模型只能用程式產生：不讀寫檔案、不連網、不載入外部素材。有違規時腳本不會被執行，所以下面沒有其他檢查結果）')
         fb += [f'- 檢查不過：{c}' for c in g['failed_checks']]
         fb += [f'- 檢查通過：{c}' for c in g['passed_checks']]
         if g['stats']:
@@ -694,18 +787,18 @@ def cmd_model(args):
         (ws / 'messages' / f'r{rnd:02d}-feedback.md').write_text(feedback, 'utf-8')
 
         need = ['visual'] if CFG.get('model_reviewers', {}).get('visual', True) else []
-        need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) else []
+        need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) and not manual else []
         approved = g['ok'] and all(entry.get(k) == 'APPROVED' for k in need) and not reverted
         entry['approved'] = bool(approved)
         status['history'].append(entry); save()
         log('本輪結果：', json.dumps(entry, ensure_ascii=False))
         if approved:
-            status['state'] = 'approved'; status['model_sha'] = sha256(mj); status['spec_hashes'] = hashes; break
+            status['state'] = 'approved'; status['source_sha'] = src_sha; status['glb'] = glb; status['spec_hashes'] = hashes; break
         # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
         fails = sorted(re.sub(r'[\\/]r\d{2}[\\/]', '/', x) for x in g['errors'] + g.get('violations', []) + g['failed_checks'])   # 去掉路徑裡的輪數
         no_change = no_change + 1 if entry.get('skipped') else 0
         same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
-        prev = {'inputs': inputs, 'g': g, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails}
+        prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails}
         if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
             status['state'] = 'stalled'
             status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
@@ -715,21 +808,28 @@ def cmd_model(args):
         status['state'] = 'max_rounds'
     if status['state'] == 'running':
         status['state'] = 'max_rounds'
+    if manual and status['state'] != 'approved':
+        status['state'] = 'needs_fix'
     if status['state'] == 'approved' and reopen.exists():
         reopen.rename(d / f'reopen.done.{run_id}.md')       # 退件已處理
     save()
-    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住'}
+    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}'}
     L = [f"# 模型 {name}：{names.get(status['state'])}", '', f'執行編號：{run_id}', '']
     if status.get('stall_reason'):
         L += [f"卡住的原因：{status['stall_reason']}", '']
     L += ['| 輪 | 有改動 | 關卡 | 視覺 | 程式 | 通過 |', '|---|---|---|---|---|---|']
     for h in status['history']:
-        chg = '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無')
+        chg = '—（你自己做的）' if manual else '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無')
         L.append(f"| {h['round']} | {chg} | {'過' if h.get('gate') else '不過'} | {h.get('visual', '—')} | {h.get('code', '—')} | {'過' if h['approved'] else '不過'} |")
-    L += ['', '## 你現在要做的（人類檢查點）', '', f'1. 看截圖：`workspace/model-{name}-{run_id}/shots/`',
-          f'2. 自己轉著看：`python orchestrator.py lab {name}`（建出檢視器並開啟，可拖曳旋轉、滾輪縮放）',
-          f'3. 滿意：`python orchestrator.py release {name}`（發布後遊戲才能用）',
-          f'4. 不滿意：把意見寫進 `models/{name}/human-feedback.md`，重要的規則用 `python orchestrator.py add-check "…" --model {name}` 存起來，再跑一次']
+    if status['state'] == 'needs_fix':
+        L += ['', '## 要修的問題', '', feedback] + (['', '## 遊戲整合階段的退件內容', '', read(reopen)] if reopen.exists() else []) + [
+              '', '## 你現在要做的', '', f'1. 在 Blender 修改 `models/{name}/{src.name}` 並存檔（工具不會改你的檔案）', f'2. 再檢查一次：`python orchestrator.py model {name}`']
+    else:
+        L += ['', '## 你現在要做的（人類檢查點）', '', f'1. 看截圖：`workspace/model-{name}-{run_id}/shots/`',
+              f'2. 自己轉著看：`python orchestrator.py lab {name}`（開檢視器視窗，可拖曳旋轉、滾輪縮放）',
+              f'3. 滿意：`python orchestrator.py release {name}`（發布後遊戲才能用）',
+              f'4. 不滿意：' + (f'在 Blender 修改 `models/{name}/{src.name}`' if manual else f'把意見寫進 `models/{name}/human-feedback.md`') +
+              f'，重要的規則用 `python orchestrator.py add-check "…" --model {name}` 存起來，再跑一次']
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
     print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
     notify(status['state'], ws / 'REPORT.md')
@@ -760,9 +860,11 @@ def cmd_release(args):
         sys.exit(f'模型 {name} 最近一次工坊迴圈沒有通過，不能發布。先跑：python orchestrator.py model {name}')
     if st.get('dry_run') and not args.allow_dry_run:
         sys.exit('最近一次迴圈是 dry-run（沒有真的呼叫 AI，審查是假的），不能當成真的通過。請拿掉 --dry-run 再跑；只是測試流程才加 --allow-dry-run。')
-    cur = sha256(d / 'model.js')
-    if cur != st['model_sha']:
-        sys.exit('model.js 在通過審查之後又被改動了，通過紀錄已失效。請重新跑一次 model 迴圈。')
+    src, glb = source_file(d), st.get('glb')
+    if 'source_sha' not in st or not glb:
+        sys.exit('這次通過紀錄是舊版工具產生的，沒有記下審查過的模型檔。請重新跑一次 model 迴圈。')
+    if src.name != st['source'] or not src.exists() or sha256(src) != st['source_sha']:
+        sys.exit(f"{st['source']} 在通過審查之後又被改動了，通過紀錄已失效。請重新跑一次 model 迴圈。")
     # 規格、驗收清單、參考圖也要跟通過時一樣：通過之後改了規格，那次審查對照的就不是現在的規格
     if 'spec_hashes' not in st:
         sys.exit('這次通過紀錄是舊版工具產生的，沒有記下當時的規格，無法確認規格之後有沒有被改。請重新跑一次 model 迴圈。')
@@ -770,20 +872,24 @@ def cmd_release(args):
     changed = sorted(k for k in set(now) | set(st['spec_hashes']) if now.get(k) != st['spec_hashes'].get(k))
     if changed:
         sys.exit('這些檔案在通過審查之後被改過（或新增、刪除）：' + '、'.join(changed) + '。通過紀錄已失效，請重新跑一次 model 迴圈。')
+    # 發布的就是審查過的那一份 .glb，不重新匯出：重新匯出的檔案沒有人看過
+    glb_file = WS / f"model-{name}-{st['run_id']}" / glb['file']
+    if not glb_file.exists() or sha256(glb_file) != glb['sha256']:
+        sys.exit(f'審查過的模型檔（{rel(glb_file)}）不見了或被改過，不能發布。請重新跑一次 model 迴圈。')
     prev = released_info(name)
     ver = (prev['version'] + 1) if prev else 1
     out = RELEASED / name; out.mkdir(parents=True, exist_ok=True)
-    shutil.copy(d / 'model.js', out / 'model.js')
+    shutil.copy(glb_file, out / 'model.glb')
+    shutil.copy(d / 'spec.json', out / 'spec.json')    # 發布當時的接合規格
     if (d / 'spec.md').exists():
         shutil.copy(d / 'spec.md', out / 'spec.md')    # 發布當時的規格：遊戲開發者看這份，之後改工坊的 spec.md 不會影響已發布的版本
-    last_shots = sorted((WS / f"model-{name}-{st['run_id']}" / 'shots').glob('r*'))
-    stats = json.loads(read(last_shots[-1] / 'gate-result.json'))['stats'] if last_shots else None
-    info = {'name': name, 'version': ver, 'sha256': cur, 'spec_sha256': sha256(d / 'spec.json'),
+    stats = json.loads(read(glb_file.parent / 'gate-result.json'))['stats']
+    info = {'name': name, 'version': ver, 'sha256': glb['sha256'], 'source': src.name, 'source_sha256': st['source_sha'], 'spec_sha256': sha256(d / 'spec.json'),
             'released_at': datetime.datetime.now().isoformat(timespec='seconds'), 'approved_run': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'stats': stats}
     (out / 'release.json').write_text(json.dumps(info, ensure_ascii=False, indent=2), 'utf-8')
     with (out / 'history.jsonl').open('a', encoding='utf-8') as f:
         f.write(json.dumps(info, ensure_ascii=False) + '\n')
-    log(f'已發布 {name} v{ver} → {out / "model.js"}')
+    log(f'已發布 {name} v{ver} → {out / "model.glb"}')
 
 
 def cmd_unrelease(args):
@@ -795,13 +901,29 @@ def cmd_unrelease(args):
 
 
 def cmd_lab(args):
-    model_dir(args.name)
-    out = WS / 'lab' / f'{args.name}.html'
-    ok, o = build_lab(args.name, out)
-    if not ok:
-        sys.exit(o)
-    log('檢視器：', out)
-    webbrowser.open(out.as_uri())
+    """開檢視器視窗。最近一次紀錄的來源檔跟現在一樣，就看那一次匯出的 .glb（發布的就是它）；否則重新匯出一份來看"""
+    d = model_dir(args.name)
+    src, st = source_file(d), latest_model_run(args.name)
+    if tool_problems():
+        sys.exit('\n'.join(tool_problems()))
+    if not src.exists():
+        sys.exit(f'{src.name} 還不存在，沒有模型可以看。')
+    glb = WS / f"model-{args.name}-{st['run_id']}" / st['glb']['file'] if st and st.get('glb') and st.get('source_sha') == sha256(src) else None
+    if not (glb and glb.exists() and sha256(glb) == st['glb']['sha256']):
+        log(f'目前的 {src.name} 還沒通過檢查，先匯出一份來看…')
+        out = WS / 'lab' / args.name
+        g, reverted, _ = model_gate_guarded(args.name, out)
+        for e in g['errors'] + g['violations'] + g['failed_checks']:
+            log('  檢查不過：' + e)
+        if reverted:
+            log('  警告：建模腳本改了受保護的檔案，已還原：' + '、'.join(reverted))
+        glb = out / 'model.glb'
+        if not glb.exists():
+            sys.exit('模型匯出失敗，沒有東西可以看。')
+    log('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，關掉視窗就結束')
+    rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json'), ROOT, None, tool_env())
+    if rc != 0:
+        sys.exit('檢視器開啟失敗：' + tail(o, 1500))
 
 
 def cmd_status(args):
@@ -811,10 +933,10 @@ def cmd_status(args):
         run = st['state'] if st else '未跑過'
         relt = '未發布'
         if rel:
-            same = (RELEASED / d.name / 'model.js').exists() and sha256(RELEASED / d.name / 'model.js') == rel['sha256']
-            cur = (d / 'model.js').exists() and sha256(d / 'model.js') == rel['sha256']
+            same = (RELEASED / d.name / 'model.glb').exists() and sha256(RELEASED / d.name / 'model.glb') == rel['sha256']
+            cur = source_file(d).exists() and sha256(source_file(d)) == rel.get('source_sha256')
             relt = f"v{rel['version']}" + ('（dry-run 假通過）' if rel.get('dry_run') else '') + ('' if same else '（發布檔被改動！）') + ('' if cur else '（工坊版本比發布版新）')
-        print(f'  {d.name:12s} 最近一次工坊迴圈：{run:10s} 發布：{relt}')
+        print(f'  {d.name:12s} {source_kind(d):6s} 最近一次工坊迴圈：{run:10s} 發布：{relt}')
     miss = [m for m in CFG.get('uses_models', []) if not released_info(m)]
     print('遊戲用到的模型：', CFG.get('uses_models', []))
     print('遊戲整合階段：', '可以開工' if not miss else f'被擋住（尚未發布：{miss}）')
@@ -828,7 +950,7 @@ def gate_models():
     bad = []
     for m in CFG.get('uses_models', []):
         rel = released_info(m)
-        f = RELEASED / m / 'model.js'
+        f = RELEASED / m / 'model.glb'
         if not rel:
             bad.append(f'模型 {m} 尚未發布（或已撤回）'); continue
         if not f.exists() or sha256(f) != rel['sha256']:
@@ -898,7 +1020,7 @@ def models_context():
         rel = released_info(m)
         if not rel:
             continue
-        path = os.path.relpath(RELEASED / m / 'model.js', PROJECT).replace('\\', '/')     # 從遊戲資料夾算起的相對路徑
+        path = os.path.relpath(RELEASED / m / 'model.glb', PROJECT).replace('\\', '/')     # 從遊戲資料夾算起的相對路徑
         spec = RELEASED / m / 'spec.md'                 # 發布當時的規格；舊版工具發布的沒有這份，就讀工坊的
         parts.append(f"## 模型 {m}（已發布 v{rel['version']}，引用路徑（從遊戲資料夾根目錄算起）：{path}）\n" + read(spec if spec.exists() else MODELS / m / 'spec.md') +
                      f"\n尺寸/統計：{json.dumps(rel.get('stats'), ensure_ascii=False)}")

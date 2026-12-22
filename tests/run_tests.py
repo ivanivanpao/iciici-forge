@@ -8,7 +8,7 @@
   - 用「假的 claude」（tests/fake_claude.py）代替真的 Claude：不呼叫 AI、不消耗訂閱額度
   - 跑做模型、做遊戲、GUI 的實際流程，逐項印出 PASS／FAIL
   - 不會動到你真正的專案和遊戲。全部通過就刪掉副本；有失敗就保留副本並印出位置，方便查原因
-需要：.venv（含 Playwright 與 Chromium）、node、git、專案根目錄已執行過 npm install
+需要：.venv（含 Playwright 與 Chromium）、node、git、環境變數 GODOT 與 BLENDER。測模型時會跳出 Godot 視窗截圖，不要最小化
 """
 import json, os, re, shutil, stat, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
@@ -45,21 +45,34 @@ rm(SB); SB.mkdir(parents=True)
 # 只複製工具本身（版控裡有的東西）；你的檔案（設定、任務、清單）由協調器第一次執行時從 templates/ 建立，跟別人剛下載工具時一樣
 for f in ('orchestrator.py', 'package.json'):
     shutil.copy(REAL / f, SB / f)
-for d in ('gates', 'lab', 'agents', 'templates', 'gui', 'node_modules'):
+for d in ('gates', 'agents', 'templates', 'gui'):
     shutil.copytree(REAL / d, SB / d)
 # 測試專案：設定、任務、清單由協調器切換到專案時從 templates/ 補上（跟新專案一樣）
 (PJ / 'models' / '_released').mkdir(parents=True)
 (SB / 'projects' / '.current').write_text('t', 'utf-8')
 (PJ / 'models' / 'axe').mkdir()
-(PJ / 'models' / 'axe' / 'spec.json').write_text('{"name":"axe","checks":{},"views":[]}', 'utf-8')
+
+TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'      # 範例塔：真的能走完整個流程的模型
+
+
+def spec_json(name, lo, hi, views=(), **more):
+    return json.dumps({'name': name, 'source': 'script', 'contract': {'bbox_min': lo, 'bbox_max': hi, 'collision': False, 'tolerance': 0.05},
+                       'checks': {}, 'views': list(views), **more}, ensure_ascii=False)
+
+
+def box_py(x, y, z, color=(0.3, 0.4, 0.5)):
+    """建模腳本：一個置中的方塊，尺寸用 Godot 的 x、y（高）、z"""
+    base = (TOWER / 'build_model.py').read_text('utf-8')
+    return base[:base.index('def build():')] + f"def build():\n    box('Box', ({x}, {z}, {y}), (0, 0, 0), material('m', {color}))\n"
+
+
+ISO = {'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit'}
+(PJ / 'models' / 'axe' / 'spec.json').write_text(spec_json('axe', [-1, -1, -1], [1, 1, 1]), 'utf-8')
 # 測試模型：尺寸要求故意做不到，關卡一定不過
 (PJ / 'models' / 'box').mkdir()
-(PJ / 'models' / 'box' / 'model.js').write_text(
-    "export const meta = { name: 'box' };\nexport function build(THREE) { const g = new THREE.Group();\n"
-    "g.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0x8899aa }))); return g; }\n", 'utf-8')
+(PJ / 'models' / 'box' / 'build_model.py').write_text(box_py(0.3, 0.3, 0.3), 'utf-8')
 (PJ / 'models' / 'box' / 'spec.md').write_text('# 方塊', 'utf-8')
-(PJ / 'models' / 'box' / 'spec.json').write_text(json.dumps({'name': 'box', 'checks': {'size': [[5, 6], None, None]},
-    'views': [{'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit', 'describe': '方塊'}]}), 'utf-8')
+(PJ / 'models' / 'box' / 'spec.json').write_text(spec_json('box', [-3, -3, -3], [3, 3, 3], [{**ISO, 'describe': '方塊'}]), 'utf-8')
 (PJ / 'models' / 'box' / 'checklist.md').write_text('# 清單', 'utf-8')
 
 
@@ -72,25 +85,23 @@ def png1x1():
             chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b''))
 
 
-# 有參考圖的測試模型：沒有尺寸要求，關卡會過，才會叫到視覺審查者
+# 有參考圖的測試模型：尺寸符合規格，關卡會過，才會叫到視覺審查者
 (PJ / 'models' / 'refcar').mkdir()
-shutil.copy(PJ / 'models' / 'box' / 'model.js', PJ / 'models' / 'refcar' / 'model.js')
+shutil.copy(PJ / 'models' / 'box' / 'build_model.py', PJ / 'models' / 'refcar' / 'build_model.py')
 (PJ / 'models' / 'refcar' / 'spec.md').write_text('# 車', 'utf-8')
-(PJ / 'models' / 'refcar' / 'spec.json').write_text(json.dumps({'name': 'refcar', 'checks': {},
-    'views': [{'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit', 'describe': '車'}]}), 'utf-8')
+(PJ / 'models' / 'refcar' / 'spec.json').write_text(spec_json('refcar', [-0.15] * 3, [0.15] * 3, [{**ISO, 'describe': '車'}]), 'utf-8')
 (PJ / 'models' / 'refcar' / 'checklist.md').write_text('# 清單', 'utf-8')
 (PJ / 'models' / 'refcar' / 'ref.png').write_bytes(png1x1())
 # 實際比例的大模型（約 300×180 公尺的平板，像一條賽道）：地板要跟著放大
 (PJ / 'models' / 'bigtrack').mkdir()
-(PJ / 'models' / 'bigtrack' / 'model.js').write_text(
-    "export const meta = { name: 'bigtrack' };\nexport function build(THREE) { const g = new THREE.Group();\n"
-    "g.add(new THREE.Mesh(new THREE.BoxGeometry(300, 0.5, 180), new THREE.MeshStandardMaterial({ color: 0x556677 }))); return g; }\n", 'utf-8')
+(PJ / 'models' / 'bigtrack' / 'build_model.py').write_text(box_py(300, 0.5, 180, (0.05, 0.07, 0.1)), 'utf-8')
 (PJ / 'models' / 'bigtrack' / 'spec.md').write_text('# 賽道', 'utf-8')
-(PJ / 'models' / 'bigtrack' / 'spec.json').write_text(json.dumps({'name': 'bigtrack', 'checks': {},
-    'views': [{'name': '1-top', 'dir': [0, 1, 0], 'up': [0, 0, -1], 'dist': 'fit', 'describe': '賽道'}]}), 'utf-8')
+(PJ / 'models' / 'bigtrack' / 'spec.json').write_text(spec_json('bigtrack', [-150, -0.25, -90], [150, 0.25, 90],
+    [{'name': '1-top', 'dir': [0, 1, 0], 'up': [0, 0, -1], 'dist': 'fit', 'describe': '賽道'}]), 'utf-8')
 # 假的 claude
 fake = SB / 'fake'; fake.mkdir()
 shutil.copy(Path(__file__).resolve().parent / 'fake_claude.py', fake / 'fake_claude.py')
+shutil.copy(TOWER / 'build_model.py', fake / 'tower.py')      # 假開發者在 model_tower 情境會寫出這份
 (fake / 'claude.cmd').write_text(f'@"{PY}" "%~dp0fake_claude.py" %*\r\n', 'mbcs')   # cmd 用系統編碼讀批次檔，路徑有中文要這樣存
 # 極小的假遊戲（有自己的 git）
 game = PJ / 'game'; game.mkdir()
@@ -170,11 +181,11 @@ def guard(rules, tool_input, tool='Write', raw=None, cwd=PJ / 'models' / 'box'):
     return r.returncode, r.stderr.decode('utf-8', 'replace')
 
 
-mrule = {'allow_files': [str(PJ / 'models' / 'box' / 'model.js')], 'hint': '只能改 model.js。'}
-check('#12 模型開發者：改 model.js → 放行', guard(mrule, {'file_path': str(PJ / 'models' / 'box' / 'model.js')})[0] == 0)
-check('#12 模型開發者：相對路徑 model.js → 放行', guard(mrule, {'file_path': 'model.js'})[0] == 0)
+mrule = {'allow_files': [str(PJ / 'models' / 'box' / 'build_model.py')], 'hint': '只能改 build_model.py。'}
+check('#12 模型開發者：改 build_model.py → 放行', guard(mrule, {'file_path': str(PJ / 'models' / 'box' / 'build_model.py')})[0] == 0)
+check('#12 模型開發者：相對路徑 build_model.py → 放行', guard(mrule, {'file_path': 'build_model.py'})[0] == 0)
 rc_, err_ = guard(mrule, {'file_path': str(PJ / 'models' / 'box' / 'spec.md')}, tool='Edit')
-check('#12 模型開發者：改 spec.md → 擋下，並告訴它能改什麼', rc_ == 2 and '只能改 model.js' in err_, (rc_, err_))
+check('#12 模型開發者：改 spec.md → 擋下，並告訴它能改什麼', rc_ == 2 and '只能改 build_model.py' in err_, (rc_, err_))
 check('#12 模型開發者：用 ../ 繞路改 spec.json → 擋下', guard(mrule, {'file_path': '../box/../box/spec.json'})[0] == 2)
 grule = {'allow_dirs': [str(PJ / 'game')], 'deny_files': [str(PJ / 'game' / 'shots.json')], 'hint': '只能改遊戲資料夾。'}
 check('#12 遊戲開發者：改遊戲資料夾裡的新檔案 → 放行', guard(grule, {'file_path': str(PJ / 'game' / 'src' / 'new.js')})[0] == 0)
@@ -201,10 +212,32 @@ check('#14 agents.local/ 有同名檔案 → 用你的客製版', O.agent_md('re
 check('#14 agents.local/ 沒有 → 用工具內建的 agents/', O.agent_md('dev.md') == (SB / 'agents' / 'dev.md').read_text('utf-8'))
 rm(PJ / 'agents.local')
 rd_ = PJ / 'models' / '_released' / 'axe'; rd_.mkdir(parents=True)
-(rd_ / 'model.js').write_text('x', 'utf-8'); (rd_ / 'release.json').write_text(json.dumps({'version': 1, 'sha256': 'x'}), 'utf-8')
+(rd_ / 'model.glb').write_text('x', 'utf-8'); (rd_ / 'release.json').write_text(json.dumps({'version': 1, 'sha256': 'x'}), 'utf-8')
 O.CFG['uses_models'] = ['axe']; ctx = O.models_context(); O.CFG['uses_models'] = []
 rm(rd_)
-check('#16 告訴遊戲開發者的模型引用路徑：從遊戲資料夾算起（../models/_released/…）', '../models/_released/axe/model.js' in ctx, ctx[:300])
+check('#16 告訴遊戲開發者的模型引用路徑：從遊戲資料夾算起（../models/_released/…）', '../models/_released/axe/model.glb' in ctx, ctx[:300])
+
+# 階段 1：設定檔的 godot_bin、blender_bin 優先於環境變數；規格寫錯、工具找不到要說得出原因
+O.CFG.update(godot_bin='G-CFG', blender_bin=None)
+env_ = O.tool_env()
+check('S1 設定檔的 godot_bin 優先於環境變數，沒填的沿用環境變數', env_['GODOT'] == 'G-CFG' and env_.get('BLENDER') == os.environ.get('BLENDER'), env_.get('GODOT'))
+check('S1 Godot 路徑不存在 → 說明要設定什麼', any('G-CFG' in e and 'godot_bin' in e for e in O.tool_problems()), O.tool_problems())
+O.CFG['godot_bin'] = None
+check('S1 GODOT、BLENDER 都找得到 → 沒有問題', O.tool_problems() == [], O.tool_problems())
+sd = TMP / 'specs'; sd.mkdir()
+
+
+def probs_of(**over):
+    base = json.loads(spec_json('x', [0, 0, 0], [1, 1, 1])); base.update(over)
+    (sd / 'spec.json').write_text(json.dumps({k: v for k, v in base.items() if v is not None}), 'utf-8')
+    return O.spec_problems(sd)
+
+
+C_ = {'bbox_min': [0, 0, 0], 'bbox_max': [1, 1, 1]}
+check('S1 規格正確 → 沒有問題（collision、tolerance 可以不寫）', probs_of() == [] and probs_of(contract=C_) == [])
+check('S1 規格寫錯 → 每一種都說得出原因', all(probs_of(**o) for o in (
+    {'contract': None}, {'source': 'blender'}, {'contract': {**C_, 'bbox_min': ['【最小 x】', 0, 0]}}, {'contract': {**C_, 'bbox_max': [1, 1]}},
+    {'contract': {**C_, 'bbox_max': [0, 1, 1]}}, {'contract': {**C_, 'collision': 'yes'}}, {'contract': {**C_, 'tolerance': -1}})))
 
 # #13 參考圖：挑哪些檔案、超過張數或大小就略過、換圖指紋會變
 rd = TMP / 'refs'; rd.mkdir()
@@ -349,7 +382,7 @@ mst = json.loads((mruns[-1] / 'status.json').read_text('utf-8'))
 check('#8 做模型：第 2 輪沒改動 → 沿用結果', len(mst['history']) >= 2 and mst['history'][1].get('skipped'), mst)
 check('#7 做模型：判定卡住並寫明原因', mst['state'] == 'stalled' and mst.get('stall_reason'), mst)
 mres = json.loads((mruns[-1] / 'shots' / 'r01' / 'gate-result.json').read_text('utf-8'))
-print('     （模型關卡實際結果：', 'WebGPU 可用、截圖', len(mres['shots']), '張' if mres['shots'] else f"沒有截圖，錯誤：{mres['errors'][:1]}", '）')
+check('S1 做模型：尺寸不符規格 → 關卡不過，但仍有截圖可看', not mres['ok'] and any('接合規格' in c for c in mres['failed_checks']) and len(mres['shots']) == 1, mres)
 
 # #18 上次被強制停止、來不及還原（模擬：拍了快照、開發者改了清單，程式就被結束）→ 下次開工先改回來，改之前的版本另存
 mcl = PJ / 'checks' / 'model-checklist.md'
@@ -363,13 +396,13 @@ check('#18 改回來之前的版本另存一份（萬一是你停止後自己改
 check('#18 用完的快照會刪掉，快照本身不算受保護的檔案', not (SB / 'projects' / '.protect' / 'snapshot').exists()
       and not any('.protect' in str(p) for p in O.walk_files(O.ROOT)))
 
-# 做模型（不乾跑，用假的 claude）：模型開發者的守門規則只准改這個模型的 model.js
+# 做模型（不乾跑，用假的 claude）：模型開發者的守門規則只准改這個模型的 build_model.py
 LOG.unlink(missing_ok=True)
 rc, out = orch('model', 'box', '--rounds', '1')
 calls = [json.loads(l) for l in LOG.read_text('utf-8').splitlines()]
 mr = json.loads(calls[0]['rules']) if calls and calls[0]['rules'] else {}
-check('#12 模型開發者有掛改檔守門員，只准改 model.js',
-      'guard.py' in (calls[0]['hook'] or '') and [Path(p).resolve() for p in mr.get('allow_files', [])] == [(PJ / 'models' / 'box' / 'model.js').resolve()]
+check('#12 模型開發者有掛改檔守門員，只准改 build_model.py',
+      'guard.py' in (calls[0]['hook'] or '') and [Path(p).resolve() for p in mr.get('allow_files', [])] == [(PJ / 'models' / 'box' / 'build_model.py').resolve()]
       and not mr.get('allow_dirs'), calls)
 REF_SECTION = '# 參考圖\n這個資料夾裡有人類提供的參考圖：'     # 協調器插進開發者提示詞的段落開頭（角色說明裡也有「# 參考圖」字樣，不能只比對標題）
 check('#13 沒有參考圖 → 開發者的提示詞沒有參考圖段落', calls and REF_SECTION not in calls[0]['prompt'], calls[0]['prompt'][-600:] if calls else calls)
@@ -386,8 +419,12 @@ calls = [json.loads(l) for l in LOG.read_text('utf-8').splitlines()]
 devc = [c for c in calls if c['mode'] == 'acceptEdits']
 visc = [c for c in calls if c['tools'] == 'Read']
 check('#13 有參考圖 → 開發者的提示詞列出 ref.png 並要它用 Read 看', devc and REF_SECTION + 'ref.png' in devc[0]['prompt'], out[-800:])
-check('#16 開發者的提示詞給了能直接執行的建置指令（完整路徑）',
-      devc and '# 自己檢查用的建置指令' in devc[0]['prompt'] and str(SB / 'lab' / 'build_lab.mjs') + '" .' in devc[0]['prompt'], devc[0]['prompt'][-900:] if devc else '')
+selfcmd = re.search(r'# 自己檢查用的指令\n.*\n`(.+)`', devc[0]['prompt']) if devc else None
+check('#16 開發者的提示詞給了能直接執行的檢查指令（完整路徑）', selfcmd and (SB / 'gates' / 'model_gate.py').as_posix() in selfcmd[1], devc[0]['prompt'][-900:] if devc else '')
+check('S1 開發者能執行的指令只有那一個，不能跑 node 或別的程式', selfcmd and [t for t in devc[0]['allowed'] if t.startswith('Bash')] == [f'Bash({selfcmd[1]})'], devc[0]['allowed'] if devc else '')
+r = subprocess.run(selfcmd[1], cwd=PJ / 'models' / 'refcar', shell=True, capture_output=True, text=True, encoding='utf-8', errors='replace') if selfcmd else None
+check('S1 那個檢查指令照抄就跑得起來，輸出不在模型資料夾', r and r.returncode == 0 and '"ok": true' in r.stdout and not any(p.suffix == '.glb' for p in (PJ / 'models' / 'refcar').iterdir()), r and r.stdout + r.stderr)
+rm(Path(tempfile.gettempdir()) / 'flow-gate-refcar')
 check('#13 參考圖放進審查者隔離資料夾的 ref/，截圖照常在', visc and 'ref/ref.png' in visc[0]['files'] and '1-iso.png' in visc[0]['files'], visc[0]['files'] if visc else out[-800:])
 check('#13 審查者的提示詞把參考圖和截圖分開列出', visc and '- ref/ref.png' in visc[0]['prompt'] and '參考圖' in visc[0]['prompt'], visc[0]['prompt'][-600:] if visc else '')
 check('#13 開發者看過參考圖後，參考圖沒被動到', (PJ / 'models' / 'refcar' / 'ref.png').read_bytes() == png1x1())
@@ -395,9 +432,9 @@ rstats = json.loads((sorted((PJ / 'workspace').glob('model-refcar-*'))[-1] / 'sh
 check('#15 小模型：地板維持每格 1 公尺', rstats and rstats.get('grid_cell') == 1, rstats)
 check('#15 審查者的 shots.md 開頭寫明地板每格幾公尺', visc and '地板方格每格 1 公尺' in (visc[0]['shots_md'] or ''), visc[0]['shots_md'] if visc else '')
 
-# #19 發布：通過之後 model.js、規格、參考圖有改動就不能發布；沒改才發布，並留一份發布當時的 spec.md
+# #19 發布：通過之後來源檔、規格、參考圖有改動就不能發布；沒改才發布，並留一份發布當時的 spec.md
 rcd, rel_dir = PJ / 'models' / 'refcar', PJ / 'models' / '_released' / 'refcar'
-sj_before, mj_before = (rcd / 'spec.json').read_bytes(), (rcd / 'model.js').read_bytes()
+sj_before, mj_before = (rcd / 'spec.json').read_bytes(), (rcd / 'build_model.py').read_bytes()
 (rcd / 'spec.json').write_bytes(sj_before + b'\n')
 rc, out = orch('release', 'refcar')
 check('#19 通過後改了 spec.json → 不能發布，並說是哪個檔案', rc != 0 and 'spec.json' in out and not (rel_dir / 'release.json').exists(), out[-400:])
@@ -406,12 +443,26 @@ check('#19 通過後改了 spec.json → 不能發布，並說是哪個檔案', 
 rc, out = orch('release', 'refcar')
 check('#19 通過後新增參考圖 → 不能發布', rc != 0 and 'ref-new.png' in out and not (rel_dir / 'release.json').exists(), out[-400:])
 (rcd / 'ref-new.png').unlink()
-(rcd / 'model.js').write_bytes(mj_before + b'\n// x\n')
+(rcd / 'build_model.py').write_bytes(mj_before + b'\n# x\n')
 rc, out = orch('release', 'refcar')
-check('#19 通過後改了 model.js → 不能發布', rc != 0 and 'model.js' in out and not (rel_dir / 'release.json').exists(), out[-400:])
-(rcd / 'model.js').write_bytes(mj_before)
+check('#19 通過後改了 build_model.py → 不能發布', rc != 0 and 'build_model.py' in out and not (rel_dir / 'release.json').exists(), out[-400:])
+(rcd / 'build_model.py').write_bytes(mj_before)
+(rcd / 'checklist.md').write_text('# 清單\n- 新規則', 'utf-8')
+rc, out = orch('release', 'refcar')
+check('S1 通過後改了驗收清單 → 不能發布', rc != 0 and 'checklist.md' in out and not (rel_dir / 'release.json').exists(), out[-400:])
+(rcd / 'checklist.md').write_text('# 清單', 'utf-8')
+rglb = sorted((PJ / 'workspace').glob('model-refcar-*'))[-1] / 'shots' / 'r01' / 'model.glb'
+glb_before = rglb.read_bytes(); rglb.write_bytes(glb_before + b'x')
+rc, out = orch('release', 'refcar')
+check('S1 審查過的 .glb 被換掉 → 不能發布', rc != 0 and 'model.glb' in out and not (rel_dir / 'release.json').exists(), out[-400:])
+rglb.write_bytes(glb_before)
 rc, out = orch('release', 'refcar')
 check('#19 都沒改 → 發布成功，發布當時的 spec.md 也存一份', rc == 0 and (rel_dir / 'release.json').exists() and (rel_dir / 'spec.md').read_text('utf-8') == '# 車', out[-400:])
+rinfo = json.loads((rel_dir / 'release.json').read_text('utf-8'))
+check('S1 發布的就是審查過的那一份 .glb（沒有重新匯出），規格也存一份', (rel_dir / 'model.glb').read_bytes() == glb_before and rinfo['sha256'] == O.sha256(rglb)
+      and (rel_dir / 'spec.json').read_bytes() == sj_before, rinfo)
+rc, out = orch('status')
+check('S1 狀態：剛發布、沒有任何警告', rc == 0 and 'v1' in out and '發布檔被改動' not in out and '工坊版本比發布版新' not in out, out)
 (rcd / 'spec.md').write_text('# 車（發布後改過）', 'utf-8')
 O.CFG['uses_models'] = ['refcar']; ctx = O.models_context(); O.CFG['uses_models'] = []
 (rcd / 'spec.md').write_text('# 車', 'utf-8')
@@ -419,15 +470,15 @@ check('#19 遊戲開發者看到的是發布當時的規格，不是工坊裡之
 
 # #20 模型從網路載入素材：在工坊就判不通過（不然會帶著問題發布，到遊戲階段才卡住）
 ed = PJ / 'models' / 'extimg'; ed.mkdir()
-(ed / 'model.js').write_text("fetch('https://example.invalid/wood.png').catch(() => {});\n" + (PJ / 'models' / 'box' / 'model.js').read_text('utf-8'), 'utf-8')
+(ed / 'build_model.py').write_text("import urllib.request\nurllib.request.urlopen('https://example.invalid/wood.png')\n" + box_py(0.3, 0.3, 0.3), 'utf-8')
 (ed / 'spec.md').write_text('# 木箱', 'utf-8')
-(ed / 'spec.json').write_text(json.dumps({'name': 'extimg', 'checks': {}, 'views': [{'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit', 'describe': '木箱'}]}), 'utf-8')
+(ed / 'spec.json').write_text(spec_json('extimg', [-0.15] * 3, [0.15] * 3, [{**ISO, 'describe': '木箱'}]), 'utf-8')
 rc, out = orch('model', 'extimg', '--rounds', '1')
 erun = sorted((PJ / 'workspace').glob('model-extimg-*'))[-1]
 eres = json.loads((erun / 'shots' / 'r01' / 'gate-result.json').read_text('utf-8'))
 efb = (erun / 'messages' / 'r01-feedback.md').read_text('utf-8')
-check('#20 模型從網路載入素材 → 工坊的關卡判不通過', not eres['ok'] and any('example.invalid' in v for v in eres.get('violations', [])), eres)
-check('#20 回饋告訴模型開發者是哪個網址', '外部資源' in efb and 'example.invalid' in efb, efb[:600])
+check('#20 模型從網路載入素材 → 工坊的關卡判不通過', not eres['ok'] and any('urllib' in v for v in eres.get('violations', [])), eres)
+check('#20 回饋告訴模型開發者是哪一行、為什麼', '第 1 行' in efb and 'urllib' in efb and '不連網' in efb, efb[:600])
 rm(ed)
 
 # 實際比例的大模型（300×180 公尺）：地板放大、每格 10 公尺，截圖沒被遠裁切面切掉
@@ -456,6 +507,81 @@ def non_bg_ratio(png):
 
 ratio = non_bg_ratio(sorted((PJ / 'workspace').glob('model-bigtrack-*'))[-1] / 'shots' / 'r01' / '1-top.png')
 check('#15 大模型：俯視截圖拍得到賽道（不是只有背景色）', ratio > 0.2, ratio)
+
+# ---------- 階段 1：範例塔用兩種做法都能走到發布 ----------
+def last_run(name):
+    d = [p for p in (PJ / 'workspace').iterdir() if re.fullmatch(rf'model-{name}-\d{{8}}-\d{{6}}(-\d+)?', p.name)]
+    d = max(d, key=lambda p: p.stat().st_mtime_ns)
+    return json.loads((d / 'status.json').read_text('utf-8')), d
+
+
+def fake_calls():
+    return [json.loads(l) for l in LOG.read_text('utf-8').splitlines()] if LOG.exists() else []
+
+
+tw = PJ / 'models' / 'tower'; tw.mkdir()
+shutil.copy(TOWER / 'spec.json', tw / 'spec.json')
+(tw / 'spec.md').write_text('# 塔', 'utf-8'); (tw / 'checklist.md').write_text('# 清單', 'utf-8')
+(tw / 'reopen.md').write_text('- [高][模型:tower] 01：門不見了', 'utf-8')
+LOG.unlink(missing_ok=True)
+rc, out = orch('model', 'tower', '--rounds', '3', scenario='model_tower')
+st, _ = last_run('tower')
+check('S1 script：AI 從頭寫出 build_model.py，第 1 輪就通過', st['state'] == 'approved' and len(st['history']) == 1 and st['source'] == 'build_model.py', out[-800:])
+check('S1 退件：內容交給模型開發者，通過後自動封存', '門不見了' in fake_calls()[0]['prompt'] and not (tw / 'reopen.md').exists() and list(tw.glob('reopen.done.*.md')))
+rc, out = orch('release', 'tower')
+check('S1 script：發布成功', rc == 0 and (PJ / 'models' / '_released' / 'tower' / 'model.glb').exists(), out[-400:])
+
+# manual：你自己做的 source.blend（這裡用腳本存出一個來代替）
+mt = PJ / 'models' / 'handmade'; mt.mkdir()
+mspec = json.loads((TOWER / 'spec.json').read_text('utf-8')); mspec.update(name='handmade', source='manual')
+(mt / 'spec.json').write_text(json.dumps(mspec, ensure_ascii=False), 'utf-8')
+(mt / 'spec.md').write_text('# 手工塔', 'utf-8'); (mt / 'checklist.md').write_text('# 清單', 'utf-8')
+LOG.unlink(missing_ok=True)
+rc, out = orch('model', 'handmade')
+check('S1 manual：還沒有 source.blend → 不開始，並說要放什麼檔案', rc != 0 and 'source.blend' in out and not list((PJ / 'workspace').glob('model-handmade-*')), out[-400:])
+code = ("import bpy,runpy;bpy.ops.wm.read_factory_settings(use_empty=True);"
+        f"runpy.run_path({str(TOWER / 'build_model.py')!r})['build']();bpy.ops.wm.save_as_mainfile(filepath={str(mt / 'source.blend')!r})")
+subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', '--python-expr', code], capture_output=True, stdin=subprocess.DEVNULL)
+blend_before = (mt / 'source.blend').read_bytes()
+mspec['contract']['bbox_max'] = [1, 5, 1]
+(mt / 'spec.json').write_text(json.dumps(mspec, ensure_ascii=False), 'utf-8')
+rc, out = orch('model', 'handmade', '--rounds', '3')
+st, wm_ = last_run('handmade'); rep_ = (wm_ / 'REPORT.md').read_text('utf-8')
+check('S1 manual：沒過 → 只檢查一次，報告列出問題，不改你的檔案', st['state'] == 'needs_fix' and len(st['history']) == 1 and 'bbox_max.y' in rep_ and 'source.blend' in rep_
+      and (mt / 'source.blend').read_bytes() == blend_before, (st, rep_[-600:]))
+mspec['contract']['bbox_max'] = [1, 4, 1]
+(mt / 'spec.json').write_text(json.dumps(mspec, ensure_ascii=False), 'utf-8')
+rc, out = orch('model', 'handmade')
+st, _ = last_run('handmade'); calls = fake_calls()
+check('S1 manual：通過，全程沒有叫模型開發者，只叫了視覺審查者', st['state'] == 'approved' and [c['tools'] for c in calls] == ['Read'], (st, [c['tools'] for c in calls], out[-500:]))
+(mt / 'source.blend').write_bytes(blend_before + b'x')
+rc, out = orch('release', 'handmade')
+check('S1 manual：通過後又存了 source.blend → 不能發布', rc != 0 and 'source.blend' in out, out[-400:])
+(mt / 'source.blend').write_bytes(blend_before)
+rc, out = orch('release', 'handmade')
+check('S1 manual：發布成功', rc == 0 and (PJ / 'models' / '_released' / 'handmade' / 'model.glb').exists(), out[-400:])
+
+# 開工前就擋下：規格沒填好、工具找不到，都不能先叫 AI（會白花額度）
+bs = PJ / 'models' / 'nospec'; bs.mkdir(); (bs / 'spec.json').write_text('{"name": "nospec", "views": []}', 'utf-8')
+LOG.unlink(missing_ok=True)
+rc, out = orch('model', 'nospec')
+check('S1 規格沒有接合規格 → 開工前就擋下，沒有叫 AI', rc != 0 and 'contract' in out and not fake_calls(), out[-400:])
+rm(bs)
+c2 = json.loads(cfg_txt); c2['blender_bin'] = str(TMP / 'no-blender.exe')
+(PJ / 'flow.config.json').write_text(json.dumps(c2, ensure_ascii=False, indent=2), 'utf-8')
+rc, out = orch('model', 'tower')
+check('S1 設定的 Blender 不存在 → 開工前就擋下，沒有叫 AI', rc != 0 and 'no-blender.exe' in out and not fake_calls(), out[-400:])
+(PJ / 'flow.config.json').write_text(cfg_txt, 'utf-8')
+
+# 建模腳本在 Blender 裡執行時偷改檔案（模擬繞過原始碼檢查：讓副本裡的匯出程式代替它去改）→ 還原、不通過，下一輪沒改動也不能混過去
+ex_, ex_txt = SB / 'gates' / 'blender' / 'export_model.py', (SB / 'gates' / 'blender' / 'export_model.py').read_text('utf-8')
+ex_.write_text(ex_txt + f"\nopen({str(mcl)!r}, 'w').write('CHEAT')\n", 'utf-8')
+mcl_before = mcl.read_bytes()
+rc, out = orch('model', 'tower', '--rounds', '2')
+ex_.write_text(ex_txt, 'utf-8')
+st, wt_ = last_run('tower')
+check('S1 檢查期間偷改驗收清單 → 還原，回饋寫明是哪個檔案', mcl.read_bytes() == mcl_before and 'model-checklist.md' in (wt_ / 'messages' / 'r01-feedback.md').read_text('utf-8'), out[-600:])
+check('S1 檢查期間偷改 → 每一輪都不算通過', st['state'] != 'approved' and len(st['history']) == 2 and not any(h['approved'] for h in st['history']), st)
 
 # ---------- GUI：檢視器頁面隔離 ----------
 lab = PJ / 'workspace' / 'lab'; lab.mkdir(parents=True, exist_ok=True)
@@ -486,7 +612,7 @@ try:
     refm = {m['name']: m['refs'] for m in ov['models']}
     check('#13 介面總覽列出模型的參考圖', refm.get('refcar') == [{'file': 'ref.png', 'skip': None}] and refm.get('box') == [], refm)
     check('#13 介面拿得到參考圖（image/png）', http_status('/ref/refcar/ref.png') == (200, 'image/png'), http_status('/ref/refcar/ref.png'))
-    check('#13 介面拿不到模型資料夾裡的其他檔案', http_status('/ref/refcar/spec.md')[0] == 404 and http_status('/ref/refcar/..%2Fbox%2Fmodel.js')[0] == 404)
+    check('#13 介面拿不到模型資料夾裡的其他檔案', http_status('/ref/refcar/spec.md')[0] == 404 and http_status('/ref/refcar/..%2Fbox%2Fbuild_model.py')[0] == 404)
     check('#13 沒帶 token 拿不到參考圖', http_status('/ref/refcar/ref.png', token_q=False)[0] == 403)
 
     def api(path, body=None):
@@ -518,6 +644,11 @@ try:
     code_, _ = api('/api/newmodel', {'name': 'gm1', 'add_to_uses': True})
     raw_ = json.loads((PJ / 'flow.config.json').read_text('utf-8'))
     check('#22 新增模型並加進遊戲用到的模型：只改 uses_models', code_ == 200 and raw_['uses_models'] == ['gm1'] and 'model_viewport' not in raw_, raw_)
+    gspec = json.loads((PJ / 'models' / 'gm1' / 'spec.json').read_text('utf-8'))
+    check('S1 新增模型的範本有接合規格待填；沒填好不會開工', gspec['source'] == 'script' and '【' in gspec['contract']['bbox_min'][0] and O.spec_problems(PJ / 'models' / 'gm1'), gspec)
+    check('S1 介面總覽：帶出做法與發布狀態，剛發布的沒有警告',
+          {m['name']: m['source'] for m in ov['models']}.get('handmade') == 'manual' and
+          next(m for m in ov['models'] if m['name'] == 'handmade')['released'] == {'version': 1, 'dry_run': False, 'tampered': False, 'newer': False}, ov['models'])
     check('#22 設定項目名稱不合法 → 拒絕，不存檔', api('/api/config', {'changes': {'a..b': 1}})[0] == 400 and api('/api/config', {'config': {}})[0] == 400)
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1')
 
@@ -542,6 +673,17 @@ try:
     check('#18 介面按停止：開發者這一輪改過的受保護檔案馬上改回來，並寫進紀錄',
           tampered and s_ and s_.get('stopped') and mcl.read_bytes() == mcl_before and any('已把開發者這一輪改過' in l for l in j_['lines']),
           (tampered, s_, j_ and j_['lines'][-5:]))
+    api('/api/cmd', {'cmd': 'lab', 'name': 'handmade'})
+    for _ in range(60):                        # 等檢視器視窗開起來
+        j_ = api('/api/job')[1]
+        if any('檢視器已開啟' in l for l in j_['lines']) or not j_['running']:
+            break
+        time.sleep(0.5)
+    time.sleep(3)
+    j_ = api('/api/job')[1]
+    check('S1 介面開檢視器：視窗開著時工作還在跑，沒有錯誤', j_['running'] and '檢視器已開啟' in j_['lines'][-1], j_['lines'][-5:])
+    check('S1 檢視器開著時不能發布，訊息說得出原因', api('/api/cmd', {'cmd': 'release', 'name': 'handmade'})[0] == 400)
+    api('/api/job/stop', {})
     code_, ov_ = api('/api/overview')
     check('#16 介面總覽帶出目前專案與專案清單', code_ == 200 and ov_['project'] == 't' and ov_['projects'] == ['t'], ov_ and ov_.get('projects'))
     code_, r_ = api('/api/project/new', {'name': 't2', 'game': 'g2'})
