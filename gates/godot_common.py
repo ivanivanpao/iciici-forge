@@ -3,7 +3,7 @@
 為什麼不能只看回傳碼：Godot 4 在腳本壞掉、場景載不起來時，常常還是回傳 0。
 所以要同時符合：回傳碼 0、log 有預期的標記、log 沒有錯誤、沒有逾時。
 """
-import contextlib, json, os, re, shutil, stat, subprocess, sys, tempfile, time
+import contextlib, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
@@ -140,13 +140,54 @@ class Leash:
         self.job = None
 
 
-def run_tree(cmd, timeout=None, input=None, keep=False, **kw):
+def no_keyboard(leash, stop, sec=30):
+    """截圖、測試時的遊戲視窗不接收真的鍵盤和滑鼠：你剛好在打字，才不會被當成玩家操作而誤判沒過。
+    用 Windows 把視窗設成「停用」（EnableWindow），畫面照常畫；測試程式自己送出的模擬按鍵不經過視窗，照常有效。
+    視窗一出現就要停用（在情境開始之前），所以密集地找；綁在 leash 上的程式開的視窗才算"""
+    if os.name != 'nt' or not leash.job:
+        return
+    import ctypes
+    from ctypes import wintypes as w
+    u, k = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
+    proc = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    u.EnumWindows.argtypes = [proc, w.LPARAM]
+    u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    u.IsWindowVisible.argtypes = u.IsWindowEnabled.argtypes = [w.HWND]
+    u.EnableWindow.argtypes = [w.HWND, w.BOOL]
+    k.OpenProcess.restype, k.OpenProcess.argtypes = w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]
+    k.IsProcessInJob.argtypes = [w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL)]
+    k.CloseHandle.argtypes = [w.HANDLE]
+
+    def ours(pid):
+        h, yes = k.OpenProcess(0x1000, False, pid), w.BOOL()          # 0x1000：只查詢基本資訊的權限
+        if h:
+            k.IsProcessInJob(h, leash.job, ctypes.byref(yes)); k.CloseHandle(h)
+        return bool(yes.value)
+
+    @proc
+    def look(hwnd, _):
+        pid = w.DWORD()
+        if u.IsWindowVisible(hwnd) and u.IsWindowEnabled(hwnd):
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if ours(pid.value):
+                u.EnableWindow(hwnd, False)
+        return True
+    end = time.time() + sec
+    while not stop.wait(0.01 if time.time() < end else 0.5):         # 之後放慢，遊戲途中又開的視窗也管得到
+        u.EnumWindows(look, 0)
+
+
+def run_tree(cmd, timeout=None, input=None, keep=False, mute_keys=False, **kw):
     """跟 subprocess.run(capture_output=True) 一樣，但逾時會連同它開的子程序一起結束。
     只結束最外層的話，Godot 本體、AI 開的程式會繼續跑，還會讓工具一直等它們放開輸出，等於逾時沒有作用。
-    正常結束、或工具自己被強制結束時也一樣，它留在背景的程式會一起結束（見 Leash）。keep=True：開給你看的視窗，不要跟著工具關掉"""
+    正常結束、或工具自己被強制結束時也一樣，它留在背景的程式會一起結束（見 Leash）。keep=True：開給你看的視窗，不要跟著工具關掉。
+    mute_keys=True：它開的視窗不接收真的鍵盤和滑鼠（見 no_keyboard）"""
     kw.setdefault('stdin', subprocess.PIPE if input is not None else subprocess.DEVNULL)
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     leash = None if keep else Leash(p)
+    stop, watch = threading.Event(), None
+    if mute_keys and leash:
+        watch = threading.Thread(target=no_keyboard, args=(leash, stop), daemon=True); watch.start()
     try:
         out, err = p.communicate(input, timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -162,6 +203,9 @@ def run_tree(cmd, timeout=None, input=None, keep=False, **kw):
         p.kill()
         raise
     finally:
+        stop.set()
+        if watch:
+            watch.join()                     # 等它停下才放手：它還在用 leash
         if leash:
             leash.close()
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
@@ -193,7 +237,7 @@ def run_godot_once(project, args, log_file, must_see=None, window=False, timeout
         cmd[cmd.index('--path'):cmd.index('--path')] = ['--audio-driver', 'Dummy']     # 截圖不需要音效裝置
     errors = []
     try:
-        r = run_tree(cmd, timeout, **NO_CONSOLE)
+        r = run_tree(cmd, timeout, mute_keys=window, **NO_CONSOLE)
         text, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         text, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
