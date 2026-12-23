@@ -50,6 +50,7 @@ python orchestrator.py status --project forest                   # 其他指令�
 - 介面下方的「輸出」會多一排按鈕，每個工作一個，點了就看那個工作的輸出，「停止」只停正在看的那一個。
 - 強制停止模型的工作時，做到一半的那一輪不會搬回來；前面每一輪的版本在 `workspace/model-<名稱>-<時間>/snapshots/`。
 - 排隊會變成同時做那麼多個。
+- **工作正在用的規格和驗收清單，途中不能改**，存檔時會擋下並告訴你是哪個工作在用。做模型時是那個模型的 spec.md、spec.json、checklist.md、參考圖，和共用的 `checks/model-checklist.md`；寫程式和組合時是 TASK.md、prompt.md、`checks/visual-checklist.md`，和遊戲用到的模型的規格。其他模型的規格、人類意見照常能改。想馬上改，就先停止那個工作。
 - 途中要改檔案請用介面；用其他編輯器改、或合併分支，會被當成偷改而還原（還原前的版本在 `projects/.protect/recovered-<時間>/`）。
 - 「其中最多幾個同時用 Godot／Blender」（`max_parallel_gates`，預設 1）：檢查和截圖會輪流做，免得電腦吃不消。
 - 同時跑越多，AI 額度用得越快。工作在跑時不能切換專案，要對別的專案開工請用終端機加 `--project`。

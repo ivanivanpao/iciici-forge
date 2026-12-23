@@ -136,7 +136,7 @@ def write_text(p, text):
     """保留網頁送來的換行（\\n），不轉成 Windows 的 \\r\\n，避免整份檔案在 git 裡變成大量差異"""
     p.parent.mkdir(parents=True, exist_ok=True)
     import orchestrator as O
-    with O.own_write(p), open(p, 'w', encoding='utf-8', newline='') as f:       # own_write：同時跑多個工作時，讓它們知道這是你改的，不要還原
+    with O.user_write(p), open(p, 'w', encoding='utf-8', newline='') as f:      # user_write：同時跑多個工作時，讓它們知道這是你改的，不要還原；工作正在用的規格和清單會擋下
         f.write(text)
 
 

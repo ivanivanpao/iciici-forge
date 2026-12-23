@@ -678,14 +678,15 @@ def base_fixed(p):
 
 
 def base_standard(p):
-    """你會在介面上改的驗收標準（規格、清單、任務、設定…）。工作途中紀錄變了可能是你改的，只提醒，不還原"""
+    """你會在介面上改的驗收標準（規格、清單、任務、設定…）。沒有工作鎖定的，途中紀錄變了可能是你改的，只提醒，不還原"""
     p = str(p).replace('\\', '/')
     return p.endswith(('.md', '.json')) and not base_fixed(p) and not re.search(r'/(workspace|_released)/|/reopen\.md$', p)
 
 
 def base_starts():
-    """每個工作開工時另外記的一份 {固定檔案的路徑: sha256}，由那個工作握在手上，別的程式改不到。先開工的優先"""
-    out = {}
+    """每個工作開工時另外記的一份 {途中不能改的檔案: sha256}（base_fixed 加上那個工作鎖定的規格和清單），由那個工作握在手上，別的程式改不到。
+    自己的那一份記在記憶體裡，最可靠，所以優先；其他的先開工的優先"""
+    out = dict(JOB.mine) if JOB else {}
     for _, _, d, _ in list_jobs():
         for p, h in json.loads(read(BASE_DIR / f"start-{d.get('id')}.json", '{}')).items():
             out.setdefault(p, h)
@@ -727,6 +728,21 @@ def own_write(*paths):
             for p in paths:
                 base_store(idx, p)
             base_save(idx)
+
+
+@contextlib.contextmanager
+def user_write(*paths):
+    """你從介面或指令改檔案時用。同時跑多個工作時，進行中的工作正在用的規格和清單先不能改（見 job_needs 的 locks），擋下並說明是哪個工作"""
+    with lock_mutex():
+        want = {str(Path(p).resolve()) for p in paths}
+        using = [(state, who) for state, who, d, _ in list_jobs() if want & set(d.get('locks', []))]
+        if any(state != 'stale' for state, _ in using):
+            who = next(w for s, w in using if s != 'stale')
+            raise LockBusy(f"{'、'.join(rel(p) for p in paths)} 正在被這個工作使用，沒有存檔：{who}。等它結束（或先停止它）再改")
+        if using:                            # 上次被強制停止留下的：先收拾，你改的內容才不會被當成偷改而還原
+            recover_jobs()
+        with own_write(*paths):
+            yield
 
 
 def write_json(path, data):
@@ -837,14 +853,26 @@ def base_done():
         shutil.rmtree(WORK_DIR, ignore_errors=True)
 
 
+def job_locks(cmd, names):
+    """這個工作拿來當標準的規格和清單：同時跑多個工作時，途中誰都不能改（介面會擋，偷改會還原並算沒過）。其他模型的照常能改"""
+    if cmd == 'model':
+        d = MODELS / names[0]
+        return [P / 'checks' / 'model-checklist.md', *(d / f for f in ('spec.md', 'spec.json', 'checklist.md')), *ref_images(d)[0]]
+    used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))]
+    if cmd == 'gates':
+        return [shots_file(), *used]
+    return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *used] if cmd in ('code', 'run') else []
+
+
 def job_needs(cmd, names, project):
-    """這個指令會佔用什麼（跟別的工作重複就不能開始）、自己負責改哪個檔案、算不算進 max_parallel_jobs"""
+    """這個指令會佔用什麼（跟別的工作重複就不能開始）、自己負責改哪個檔案、用到哪些規格和清單、算不算進 max_parallel_jobs"""
     if cmd == 'model' and len(set(names)) > 1:
         return {'resources': {f'queue:{project}'}, 'counted': False}          # 排隊本身不算，裡面的每個模型各算一個
     if cmd in ('model', 'lab'):
-        return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / SOURCES['script']] if cmd == 'model' else ()}
+        return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / SOURCES['script']] if cmd == 'model' else (),
+                'locks': job_locks(cmd, names)}
     if cmd in ('code', 'run', 'gates', 'export'):
-        return {'resources': {f'game:{project}'}}                             # 同一個遊戲一次只能有一個工作
+        return {'resources': {f'game:{project}'}, 'locks': job_locks(cmd, names)}                             # 同一個遊戲一次只能有一個工作
     target = names[0] if names else None                                      # 發布、撤回、加規則：馬上做完，只擋同一個模型
     return {'resources': {f'model:{project}/{target}'} if target else set(), 'counted': False}
 
@@ -865,14 +893,15 @@ def check_free(resources, counted=True):
 
 class ParallelJob(JobLock):
     """同時跑多個工作時的登記。resources：這個工作佔用的東西（例如 model:專案/名稱），跟別的工作重複就不能開始。
-    exclude：這個工作負責的檔案，不列入比對。counted：算不算進 max_parallel_jobs（發布、加規則這類短動作和排隊本身不算）"""
-    def __init__(self, cmd, project, resources, exclude=(), counted=True):
+    exclude：這個工作負責的檔案，不列入比對。locks：這個工作正在用的規格和清單，途中不能改。counted：算不算進 max_parallel_jobs（發布、加規則這類短動作和排隊本身不算）"""
+    def __init__(self, cmd, project, resources, exclude=(), counted=True, locks=()):
         super().__init__(cmd, project)
         self.id = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
-        self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, gui=os.environ.get('FLOW_GUI'))
+        self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, locks=[str(Path(p).resolve()) for p in locks], gui=os.environ.get('FLOW_GUI'))
         self.file, self.work, self.seen = JOBS_DIR / f'{self.id}.json', WORK_DIR / self.id, 0
         self.start = BASE_DIR / f'start-{self.id}.json'
         self.held, self.last, self.std = Hold(), None, {}       # 握在手上的快照、上次讀到的共用紀錄、上次看到的驗收標準
+        self.mine = {}                       # 途中不能改的檔案和開工時的指紋（見 base_starts）
 
     def save(self):
         with lock_mutex():                   # 別的程式不會讀到寫了一半的登記
@@ -908,7 +937,8 @@ class ParallelJob(JobLock):
             self.seen, self.last = len(idx['incidents']), idx
             self.std = {p: h for p, h in idx['files'].items() if base_standard(p)}
             if self.info['counted']:                        # 會執行 AI 的工作才需要：快照從現在起握在手上，直到結束
-                self.start.write_text(json.dumps({p: h for p, h in idx['files'].items() if base_fixed(p)}, ensure_ascii=False), 'utf-8')
+                self.mine = {p: h for p, h in idx['files'].items() if base_fixed(p) or p in self.info['locks']}
+                self.start.write_text(json.dumps(self.mine, ensure_ascii=False), 'utf-8')
                 self.held.add(self.start, *(BASE_DIR / 'files' / h for h in set(idx['files'].values()) if (BASE_DIR / 'files' / h).exists()))
             JOB = self
         return self
@@ -2597,7 +2627,7 @@ def cmd_add_check(args):
     p = (MODELS / args.model / 'checklist.md') if args.model else (P / 'checks' / 'visual-checklist.md')
     if args.model:
         model_dir(args.model)
-    with own_write(p), p.open('a', encoding='utf-8') as f:
+    with user_write(p), p.open('a', encoding='utf-8') as f:
         f.write(f"\n- {args.text}（{datetime.date.today()} 加入）")
     log('已加入驗收清單：', rel(p), '←', args.text)    # rel：模型資料夾設在工具資料夾外面也能顯示
 
@@ -2676,9 +2706,9 @@ def dispatch(a):
         return cmd(a)
 
 
-def take_lock(what, resources, exclude=(), counted=True):
+def take_lock(what, resources, exclude=(), counted=True, locks=()):
     """一次只跑一個工作時拿整個工具的鎖；max_parallel_jobs 大於 1 時只登記自己佔用的東西"""
-    return ParallelJob(what, PNAME, resources, exclude, counted) if max_jobs() > 1 else JobLock(what, PNAME)
+    return ParallelJob(what, PNAME, resources, exclude, counted, locks) if max_jobs() > 1 else JobLock(what, PNAME)
 
 
 if __name__ == '__main__':

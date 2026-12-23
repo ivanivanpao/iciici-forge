@@ -749,7 +749,7 @@ let jobSeen = 0, jobRunning = 0, CUR_JOB = '';       // CUR_JOB：輸出面板�
 // verb：動作（例如「存檔」）；what：會被還原的東西（例如「存的檔案」）
 async function okToWrite(verb, what) {
   let job = null; try { job = await api('/api/job?since=999999999'); } catch (e) {}
-  if (!job || !job.jobs.some(j => j.running) || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原
+  if (!job || !job.jobs.some(j => j.running) || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原；工作正在用的規格和清單，伺服器會擋下並說明
   return confirm(`目前有工作在跑：${job.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n下方輸出最後一段已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
 async function cmd(body) {

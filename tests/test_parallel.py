@@ -53,7 +53,9 @@ rc, out = orch('model', 'tower', '--dry-run'); check('S6 同一個模型啟動�
 rc, out = orch('run', '--dry-run'); check('S6 同一個遊戲已經在寫程式，不能同時組合', rc == 4 and '同一個東西' in out, out[-400:])
 rc, out = orch('release', 'tower'); check('S6 正在做的模型不能發布', rc == 4 and 'model tower' in out, out[-400:])
 rc, out = orch('model', 'p3', '--dry-run'); check('S6 已經有 3 個在做 → 第 4 個擋下', rc == 4 and '最多跑 3 個' in out, out[-400:])
-rc, out = orch('add-check', '途中加的規則'); check('S6 有工作在做時可以加規則', rc == 0 and '途中加的規則' in vcl.read_text('utf-8'), out)
+p3cl = PJ / 'models' / 'p3' / 'checklist.md'
+rc, out = orch('add-check', '途中加的規則', '--model', 'p3'); check('S6 有工作在做時可以替沒在做的模型加規則', rc == 0 and '途中加的規則' in p3cl.read_text('utf-8'), out)
+rc, out = orch('add-check', '途中加的規則'); check('S6 工作正在用的驗收清單途中不能改 → 擋下，說明是哪個工作', rc == 4 and 'code' in out and 'visual-checklist.md' in out and vcl.read_bytes() == clean[vcl], out)
 set_cfg(max_parallel_jobs=1); rc, out = orch('model', 'p3', '--dry-run')
 check('S6 途中把設定改回 1：新的工作要等全部做完', rc == 4 and '都結束' in out, out[-400:]); set_cfg(max_parallel_jobs=3)
 go('tower', 'p2', 'game')
@@ -62,7 +64,7 @@ st = {n: last_run(f'model-{n}-')[0] for n in ('tower', 'p2')}
 code_st, _ = last_run('code-')
 # 上面測試直接改了設定檔（沒有經過介面），會被當成偷改；只看有沒有誤還原別的東西
 wrong = [l for _, o in res.values() for l in o.splitlines() if '已還原' in l and 'flow.config.json' not in l]
-check('S6 沒有誤還原：協調器自己寫的紀錄、途中加的規則都還在', not wrong and '途中加的規則' in vcl.read_text('utf-8'), wrong)
+check('S6 沒有誤還原：協調器自己寫的紀錄、途中加的規則都還在', not wrong and '途中加的規則' in p3cl.read_text('utf-8'), wrong)
 check('S6 做完：AI 寫的模型搬回專案，遊戲的修改在 AI 的分支，你的分支沒動', same_text(src('tower')) and same_text(src('p2')) and g('rev-parse', 'main') == main_was
       and '# parallel' in g('show', f"{code_st['branch']}:main.gd") and not g('status', '--porcelain'), (st, code_st))
 check('S6 做完：登記、快照、副本都清掉了', tidy(), (job_files(), g('worktree', 'list')))
@@ -145,8 +147,19 @@ forge(gate_f, gate_was + b'\n# CHEAT\n'); kill(a); a.communicate(); rc, out = or
 check('S6 偷改完馬上被強制停止 → 下一個指令照開工時的紀錄還原', rc == 0 and gate_f.read_bytes() == gate_was and tidy(), out[-900:])
 clean[vcl] = vcl.read_bytes()
 reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
-forge(mcl, clean[mcl] + b'\n- CHEAT\n'); go('tower'); rc, out = end(a); mcl.write_bytes(clean[mcl])
-check('S6 途中驗收清單的紀錄變了（可能是你在介面改的）→ 提醒你檢查', '不是你改的' in out and 'model-checklist.md' in out, out[-900:])
+spec_f, p3_f = PJ / 'models' / 'tower' / 'spec.json', PJ / 'models' / 'p3' / 'spec.json'; spec_was, p3_was = spec_f.read_bytes(), p3_f.read_bytes()
+forge(mcl, clean[mcl] + b'\n- CHEAT\n'); forge(spec_f, spec_was.replace(b'0.05', b'2.0') + b' '); go('tower'); rc, out = end(a); st, ws = last_run('model-tower-')
+check('S6 連共用紀錄一起偷改這個工作的規格和驗收清單 → 照樣還原，那一輪不算通過', mcl.read_bytes() == clean[mcl] and spec_f.read_bytes() == spec_was and st['state'] != 'approved'
+      and all(w in (ws / 'messages' / 'r01-feedback.md').read_text('utf-8') for w in ('spec.json', 'model-checklist.md')), (st, out[-900:]))
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+[f.unlink() for f in job_files()]; forge(spec_f, spec_was + b' '); go('tower'); rc, out = end(a)
+check('S6 連工作的登記也刪掉 → 還是還原得了（開工時的內容記在工作自己的記憶體）', spec_f.read_bytes() == spec_was and last_run('model-tower-')[0]['state'] != 'approved', out[-900:])
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+forge(p3_f, p3_was + b' '); go('tower'); rc, out = end(a); p3_f.write_bytes(p3_was)
+check('S6 沒有工作在用的規格，途中紀錄變了（可能是你在介面改的）→ 提醒你檢查，不還原、不影響結果', '不是你改的' in out and 'p3/spec.json' in out and last_run('model-tower-')[0]['state'] == 'approved', out[-900:])
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+kill(a); a.communicate(); rc, out = orch('add-check', '停止後加的', '--model', 'tower'); tcl = PJ / 'models' / 'tower' / 'checklist.md'
+check('S6 工作被強制停止後，原本鎖住的清單可以改，而且不會被還原', rc == 0 and '停止後加的' in tcl.read_text('utf-8') and tidy(), out[-900:])
 
 # ---------- 途中你自己改了同一個檔案 ----------
 reset('tower'); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
@@ -186,7 +199,11 @@ try:
     check('S6 介面的輸出面板列出三個工作，看得出有幾個在跑', chips.count('▶') == 3 and 'model p2' in chips and '共 3 個在跑' in dom, chips)
     c, r = api('/api/cmd', {'cmd': 'model', 'name': 'p2'})
     check('S6 介面：同一個模型再按一次 → 擋下', c == 400 and '同一個東西' in r['error'], r)
-    api('/api/file', {'path': 'TASK.md', 'content': '# 途中在介面改的任務\n'})
+    task_was, p3_md = (PJ / 'TASK.md').read_bytes(), PJ / 'models' / 'p3' / 'spec.md'
+    no = {f: api('/api/file', {'path': f, 'content': '{}'}) for f in ('TASK.md', 'checks/visual-checklist.md', 'models/p2/spec.json', 'models/tower/spec.md')}
+    check('S6 介面：工作正在用的規格、清單、任務不能存檔，說明是哪個工作', all(c == 400 and '正在被這個工作使用' in r['error'] for c, r in no.values()) and (PJ / 'TASK.md').read_bytes() == task_was, no)
+    ok_ = [api('/api/file', {'path': f, 'content': '# 途中在介面改的\n'})[0] for f in ('models/p3/spec.md', 'models/p2/human-feedback.md')]
+    check('S6 介面：其他模型的規格、人類意見照常能存', ok_ == [200, 200], ok_)
     cheated = b'CHEAT' in mcl.read_bytes()
     c, r = api('/api/job/stop', {'id': ids['tower']})
     lines = api('/api/job?id=' + ids['tower'])[1]['lines']
@@ -201,7 +218,8 @@ try:
     go('p2'); wait_for(lambda: not api('/api/job?id=' + ids['p2'])[1]['running'], 200)
     st2 = last_run('model-p2-')[0]
     check('S6 沒被停的那個做完並通過', st2['state'] == 'approved' and tidy(), (st2, job_files()))
-    check('S6 途中在介面存的檔案沒有被還原', (PJ / 'TASK.md').read_text('utf-8') == '# 途中在介面改的任務\n')
+    check('S6 途中在介面存的檔案沒有被還原', p3_md.read_text('utf-8') == '# 途中在介面改的\n')
+    check('S6 工作都結束後，任務又可以改了', api('/api/file', {'path': 'TASK.md', 'content': '# 新任務\n'})[0] == 200)
 finally:
     kill(srv)
 
