@@ -11,7 +11,7 @@
 import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import heavy_slot, run_godot, run_tree
+from godot_common import NOTES, heavy_slot, run_godot, run_tree
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -104,6 +104,7 @@ def main():
             if step(f"截圖 {s['name']}", r):
                 res['shots'].append({'name': s['name'], 'file': png.name, 'describe': s.get('describe', '')})
     res['ok'] = not res['errors']
+    res['notes'] = NOTES
     (out / 'gate-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')
     print(json.dumps({k: res[k] for k in ('ok', 'mode', 'steps', 'errors')}, ensure_ascii=False))
     return 0 if res['ok'] else 1

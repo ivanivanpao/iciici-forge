@@ -108,8 +108,24 @@ def run_tree(cmd, timeout=None, input=None, keep=False, **kw):
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
-def run_godot(project, args, log_file, must_see=None, window=False, timeout=180, ignore=()):
-    """回傳 {'ok', 'errors', 'log'}。window=True 才會真的畫畫面（截圖用）；否則加 --headless。
+HEAP_CRASH = 3221226356         # Windows 的 0xC0000374：程式自己把記憶體弄壞而被系統結束，跟專案內容無關
+NOTES = []                      # 這次檢查途中要讓你知道的事，各個關卡會寫進結果檔的 notes
+
+
+def run_godot(project, args, log_file, *a, **kw):
+    """執行一次 Godot，參數和結果見 run_godot_once。
+    Godot 匯入素材時偶爾會自己當掉（回傳碼 HEAP_CRASH），再跑一次就好。只有「匯入時、這個回傳碼」才重試，而且只重試一次；
+    過不過完全看第二次的結果，真正的匯入錯誤第二次照樣會出現"""
+    r = run_godot_once(project, args, log_file, *a, **kw)
+    if r['rc'] == HEAP_CRASH and '--import' in args:
+        shutil.copyfile(log_file, Path(log_file).with_suffix('.crash.log'))
+        NOTES.append(f'Godot 匯入時自己當掉（回傳碼 {HEAP_CRASH}），已重試一次。當掉那次的紀錄在 {Path(log_file).stem}.crash.log')
+        r = run_godot_once(project, args, log_file, *a, **kw)
+    return r
+
+
+def run_godot_once(project, args, log_file, must_see=None, window=False, timeout=180, ignore=()):
+    """回傳 {'ok', 'errors', 'log', 'rc'}。window=True 才會真的畫畫面（截圖用）；否則加 --headless。
     ignore：要忽略的錯誤（正規表示式），只能放已確認無害的引擎訊息。"""
     cmd = [godot_bin(), '--path', str(project)] + ([] if window else ['--headless']) + list(args)
     if window and sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
@@ -135,4 +151,4 @@ def run_godot(project, args, log_file, must_see=None, window=False, timeout=180,
             errors.append(line[:400])
     if must_see and not re.search(must_see, text):
         errors.append(f'log 裡找不到預期的標記：{must_see}（可能根本沒跑起來）')
-    return {'ok': not errors, 'errors': errors, 'log': text}
+    return {'ok': not errors, 'errors': errors, 'log': text, 'rc': rc}

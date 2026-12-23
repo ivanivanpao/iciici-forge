@@ -106,6 +106,35 @@ beat = (loop / 'beat.txt').read_text('utf-8'); time.sleep(1.5)
 check('Godot 裡的遊戲停不下來 → 時間到就真的結束，沒有留在背景', used < 30 and not r['ok'] and '逾時' in r['errors'][0] and beat and (loop / 'beat.txt').read_text('utf-8') == beat, (used, r))
 set_cfg(agent_timeout_sec=120)
 
+# ---------- Godot 匯入時自己當掉 ----------
+# 假的 Godot：照 plan.txt 一次做一件事。crash＝記憶體弄壞的回傳碼、bad＝真的匯入錯誤、other＝別種當掉、ok＝正常
+fg = TMP / 'fakegodot'; fg.mkdir()
+(fg / 'fg.py').write_text("""import ctypes, pathlib, sys
+f = pathlib.Path(__file__).with_name('plan.txt'); todo = f.read_text().split(); f.write_text(' '.join(todo[1:]))
+do = todo[0]
+print('ERROR: res://a.png 讀不到' if do == 'bad' else do, flush=True)
+ctypes.windll.kernel32.ExitProcess({'crash': 0xC0000374, 'other': 0xC0000005, 'bad': 1}.get(do, 0))
+""", 'utf-8')
+(fg / 'godot.cmd').write_text(f'@"{PY}" "%~dp0fg.py" %*\r\n', 'mbcs')
+
+
+def fake_import(plan, args=('--import',)):
+    (fg / 'plan.txt').write_text(plan); GC.NOTES.clear()
+    was, os.environ['GODOT'] = os.environ['GODOT'], str(fg / 'godot.cmd')
+    try:
+        r = GC.run_godot(fg, list(args), fg / 'import.log')
+    finally:
+        os.environ['GODOT'] = was
+    return r['ok'], (fg / 'plan.txt').read_text(), len(GC.NOTES), r['errors']
+
+
+check('Godot 匯入時當掉一次 → 重試後通過，有留下說明和當掉那次的紀錄', fake_import('crash ok ok')[:3] == (True, 'ok', 1) and (fg / 'import.crash.log').exists())
+r = fake_import('crash crash ok'); check('連續當掉兩次 → 只重試一次，照樣不過', r[:2] == (False, 'ok') and str(GC.HEAP_CRASH) in r[3][0], r)
+r = fake_import('crash bad ok'); check('重試後出現真正的匯入錯誤 → 不過', r[:2] == (False, 'ok') and any('a.png' in e for e in r[3]), r)
+r = fake_import('bad ok'); check('真正的匯入錯誤 → 不重試', r[:3] == (False, 'ok', 0), r)
+r = fake_import('other ok'); check('別種當掉 → 不重試', r[:3] == (False, 'ok', 0), r)
+r = fake_import('crash ok', ('--quit-after', '1')); check('不是匯入（例如開機、情境測試）時當掉 → 不重試，遊戲的問題不會被蓋掉', r[:3] == (False, 'ok', 0), r)
+
 # ---------- 工具結束：它開的程式一起結束，連躲到背景的也是 ----------
 BEAT = TMP / 'beat.txt'
 bg = f"import os, time\nfor i in range(600):\n    open(r'{BEAT}', 'w').write(str(os.getpid()) + ' ' + str(time.time())); time.sleep(0.1)"

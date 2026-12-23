@@ -9,7 +9,7 @@
 import argparse, json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import ERROR_RE, NO_CONSOLE, heavy_slot, run_godot, run_tree
+from godot_common import NOTES, ERROR_RE, NO_CONSOLE, heavy_slot, run_godot, run_tree
 
 PRESET = 'Windows Desktop'
 MUST_EXCLUDE = ('test/*', 'acceptance/*', 'addons/gut/*')          # 測試用的檔案不放進正式版
@@ -79,6 +79,7 @@ def main():
             and step('匯出', export()):
         step('開一次匯出的遊戲', run_godot(out, ['--main-pack', str(target), '--quit-after', '120'], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log'))
     res['ok'] = not res['errors']
+    res['notes'] = NOTES
     (out / 'export-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')
     print(json.dumps(res, ensure_ascii=False))
     return 0 if res['ok'] else 1

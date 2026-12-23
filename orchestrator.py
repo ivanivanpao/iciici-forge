@@ -1348,6 +1348,14 @@ def gate_cmd(*args):
     return [sys.executable, str(ROOT / 'gates' / 'model_gate.py'), *map(str, args), '--viewport', CFG.get('model_viewport', '900x700')]
 
 
+def gate_result(f):
+    """讀關卡的結果檔；裡面有要讓你知道的事（例如 Godot 當掉、重試過）就印出來"""
+    res = json.loads(Path(f).read_text('utf-8'))
+    for n in res.get('notes') or []:
+        log('  注意：' + n)
+    return res
+
+
 def gate_model(name, shots_dir, src=None):
     """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir。src：要檢查的來源檔，不寫就是專案裡的那一份"""
     d = model_dir(name); src = src or source_file(d)
@@ -1359,7 +1367,7 @@ def gate_model(name, shots_dir, src=None):
     rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir), ROOT, gate_wait(1500), tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return fail('模型關卡當掉：' + tail(o, 1500))
-    return json.loads(f.read_text('utf-8'))
+    return gate_result(f)
 
 
 def model_gate_guarded(name, shots_dir, src=None):
@@ -1998,7 +2006,7 @@ def gate_game(game, out, mode):
     rc, o = sh(game_gate_cmd(game, out, mode), ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return {'ok': False, 'errors': ['遊戲關卡當掉：' + tail(o, 1500)], 'steps': [], 'shots': []}
-    return json.loads(f.read_text('utf-8'))
+    return gate_result(f)
 
 
 def extra_cmd(c):
@@ -2607,7 +2615,7 @@ def cmd_export(args):
         log('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…')
         rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
         f = ws / 'export-result.json'
-        res = json.loads(f.read_text('utf-8')) if f.exists() else {'ok': False, 'steps': [], 'errors': ['匯出程式當掉：' + tail(o, 1500)]}
+        res = gate_result(f) if f.exists() else {'ok': False, 'steps': [], 'errors': ['匯出程式當掉：' + tail(o, 1500)]}
         for x in res['steps']:
             log(x['name'], '通過' if x['ok'] else '失敗')
         if not res['ok']:

@@ -10,7 +10,7 @@
 import argparse, ast, contextlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import NO_CONSOLE, godot_bin, heavy_slot, run_godot, run_tree
+from godot_common import NO_CONSOLE, NOTES, godot_bin, heavy_slot, run_godot, run_tree
 
 HERE = Path(__file__).resolve().parent
 BLENDER_TIMEOUT = 600
@@ -172,6 +172,7 @@ def main():
                         res['stats'], res['shots'] = d['stats'], d['shots']
                         res['failed_checks'], res['passed_checks'] = check_spec(d['stats'], spec)
     res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
+    res['notes'] = NOTES
     (out / 'gate-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')
     print(json.dumps({k: res[k] for k in ('ok', 'errors', 'violations', 'failed_checks', 'stats')}, ensure_ascii=False))
     return 0 if res['ok'] else 1
