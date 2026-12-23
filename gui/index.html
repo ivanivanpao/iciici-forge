@@ -152,6 +152,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel-2)}
 .steps .help{margin:0}
 .stack{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .push{margin-top:auto}
+.fb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
+.fb:first-child{border-top:0}.fb>*{grid-column:2}.fb>input{grid-column:1;grid-row:1;margin-top:5px}
+.fb input[type=number]{width:92px}
+.fb pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;font:12px/1.55 "Cascadia Code",Consolas,monospace;margin:6px 0 0}
 
 /* 報告內文（Markdown）與截圖 */
 .md{line-height:1.75}.md h2,.md h3,.md h4{margin:18px 0 8px}.md>h2:first-child{margin-top:0}
@@ -253,13 +257,24 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
       <div class="card" id="pt-card" hidden>
         <div class="card-head"><h2>試玩</h2><span id="pt-now"></span><span class="spacer"></span><button class="b p" onclick="cmd({cmd:'play'})">試玩</button></div>
         <p class="help">開遊戲視窗自己玩最近通過檢查的那一版。用的是暫存副本，不會動到你的遊戲資料夾；玩的時候可以繼續用這個介面。</p>
+        <div id="pt-last"></div>
         <textarea id="pt-text" style="display:block;width:100%;min-height:84px;resize:vertical" placeholder="哪裡不滿意？例如：跳太低、敵人太快" oninput="draftChanged()"></textarea>
         <div class="row" style="margin-top:10px">
           <button class="b p" onclick="verdict('good')">好玩，收下這一版</button>
-          <button class="b" onclick="verdict('change')">收下這一版，但要改</button>
+          <button class="b" id="pt-change" onclick="verdict('change')">收下這一版，但要改（用 AI 整理）</button>
+          <button class="b" id="pt-raw" onclick="verdict('change', true)" title="不整理成驗收條件，你的話原樣交給下一次寫程式的 AI">不用整理，原話交給 AI</button>
           <button class="b" id="pt-reject" onclick="verdict('reject')">這一版不要</button>
           <span id="pt-saved" class="muted"></span></div>
         <p class="help" style="margin-top:10px">「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。</p>
+      </div>
+      <div class="card" id="fb-card" hidden>
+        <div class="card-head"><h2>確認驗收條件</h2></div>
+        <p class="help">AI 把你的話整理成這些條件，並在你剛玩的那一版試跑過。按「確認」之前，驗收標準不會改變；之後寫遊戲的 AI 也不能改它們。</p>
+        <div id="fb-items"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="b p" id="fb-apply" onclick="applyFeedback()">確認，寫進驗收標準</button>
+          <button class="b" id="fb-try" onclick="tryFeedback()" hidden>用新數字再試跑（不用 AI）</button>
+          <button class="b" onclick="askFeedback()">重新整理（用 AI）</button></div>
       </div>
       <div class="card">
         <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="document.getElementById('dlg-new').showModal()">＋ 新增模型</button></div>
@@ -553,7 +568,10 @@ function nextSteps(o) {
   const pt = o.playtest, v = pt.now;
   if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `<b>還沒試玩</b>：${v.kind === 'code' ? '方塊版通過檢查了，先玩玩看，再做模型比較不會白做' : '真模型版通過檢查了，玩玩看'} <button class="b p" onclick="cmd({cmd:'play'})">試玩</button> <button class="b" onclick="verdict('skip')">這一版不用提醒</button>`]);
   else if (v && v.played && !v.verdict) s.push(['', '玩過了 → 在下面的「試玩」選擇要不要收下這一版。']);
-  else if (v && v.verdict === 'change') s.push(['', '試玩意見已經寫進 human-feedback.md → 到「② 程式」按「開始寫程式」，會以收下的那一版為底來改。']);
+  const fb = pt.feedback;
+  if (fb && fb.state === 'draft') s.push(['warn', '試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。']);
+  else if (fb && fb.pending) s.push(['warn', `有 ${fb.pending} 條試玩意見還沒改完 → 到「② 程式」按「開始寫程式」，會以你收下的那一版為底來改。`]);
+  else if (v && v.verdict === 'change' && pt.draft.trim()) s.push(['warn', `試玩意見還沒整理${fb && fb.error ? '（上次沒有完成：' + esc(fb.error.slice(0, 200)) + '）' : ''} → 按下面的「整理意見」。`]);
   else if (v && v.verdict === 'reject') s.push(['', '你不要最近通過的那一版 → 到「② 程式」重新做，會從你原本的分支開始。']);
   if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 程式」填寫。`]);
   else if (!o.code.blocked.length && !o.code.ok) s.push(['', `程式：${esc(o.code.why)} → 到「② 程式」。`]);
@@ -610,6 +628,7 @@ async function loadOverview() {
     : '<p class="muted">遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。</p>';
   $('r-export').disabled = !OV.run.ok;
   renderPlay();
+  renderFeedback();
   renderQueue();
   renderModelList();
 }
@@ -753,22 +772,73 @@ function renderPlay() {
     ${v.errors.length ? `<div class="notice bad">上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}</div>` : ''}`;
   if (draftFor !== key) { ta.value = pt.draft; draftFor = key; }       // 同一版就不動輸入框，免得蓋掉你正在打的字
   $('pt-reject').disabled = v.merged;
+  $('pt-change').textContent = v.verdict === 'change' ? '整理意見（用 AI）' : '收下這一版，但要改（用 AI 整理）';
+  const last = pt.feedback ? pt.feedback.last : [];
+  $('pt-last').innerHTML = last.length ? '<div class="notice"><b>你上次說的，這一版改好了嗎？</b>' + last.map(i => `<div class="row" style="margin-top:6px"><span>「${esc(i.said)}」<span class="muted">${esc(i.line)}</span></span>
+    <button class="b" onclick="this.parentNode.remove()">解決了</button><button class="b" data-said="${esc(i.said)}" onclick="stillWrong(this)">還是不對</button></div>`).join('') +
+    `<div class="row" style="margin-top:8px"><button class="b" data-id="${esc(pt.feedback.id)}" onclick="seenFeedback(this.dataset.id)">都看過了，不用再列</button></div></div>` : '';
 }
+// ---------- 確認試玩意見 ----------
+let FB_KEY = '';                                       // 畫面上是哪一份草稿：同一份就不重畫，免得蓋掉你改到一半的數字和勾選
+function renderFeedback() {
+  const fb = OV.playtest.feedback, show = !!fb && fb.state === 'draft';
+  $('fb-card').hidden = !show;
+  if (!show) { FB_KEY = ''; return; }
+  const key = OV.project + JSON.stringify(fb);
+  if (key === FB_KEY) return;
+  FB_KEY = key;
+  $('fb-items').innerHTML = fb.items.map((i, n) => {
+    const bad = i.try && ['broken', 'unstable'].includes(i.try.state), ask = i.type === 'question';
+    const line = esc(i.text).replace(/\{(\w+)\}/g, (m, k) => { const p = (i.params || []).find(p => p.name === k); return p ? `<input type="number" step="any" data-n="${n + 1}" data-p="${esc(k)}" data-was="${p.value}" value="${p.value}" oninput="numbersChanged()">` : m; });
+    return `<div class="fb"><input type="checkbox" data-pick="${n + 1}" ${bad || ask ? 'disabled' : ''} ${i.type !== 'question' && !bad && (!i.try || i.try.state === 'fails') ? 'checked' : ''} aria-label="採用">
+      <div class="muted">你說：「${esc(i.said)}」 <span class="tag">${esc(i.kind)}</span></div><div>${line}</div>
+      ${i.replaces ? `<div class="notice">會取代原本的條件：${i.type === 'scenario' ? '' : esc(i.replaces)}${i.old_code ? `<pre>${esc(i.old_code)}</pre>` : ''}</div>` : ''}
+      ${i.try ? `<div><span class="tag ${i.try.state === 'fails' ? 'ok' : bad ? 'bad' : 'warn'}">${esc(i.try_text)}</span> ${i.try.measured.length ? '量到：' + i.try.measured.map(esc).join('；') : ''}${bad ? `<div class="muted">${i.try.errors.map(esc).join('<br>')}</div>` : ''}</div>` : ''}
+      ${i.try && i.try.state === 'passes' ? '<div class="muted">改一下數字再試跑；要當成以後的防護也可以直接勾選。</div>' : ''}
+      ${ask ? `<div class="row"><button class="b" data-said="${esc(i.said)}" data-q="${esc(i.text)}" onclick="answerFeedback(this)">回答</button></div>` : ''}
+      ${i.shot ? `<div class="muted">會多拍一張截圖：${esc(i.shot.describe)}</div>` : ''}
+      ${i.final ? `<details><summary class="muted">看程式碼</summary><pre>${esc(i.final)}</pre></details>` : ''}</div>`;
+  }).join('');
+  numbersChanged();
+}
+const fbNumbers = () => [...document.querySelectorAll('#fb-items [data-p]')].filter(x => x.value !== x.dataset.was).map(x => `${x.dataset.n}.${x.dataset.p}=${x.value}`).join(',');
+function numbersChanged() { const c = !!fbNumbers(); $('fb-try').hidden = !c; $('fb-apply').disabled = c; }
+async function askFeedback() {
+  if (!$('pt-text').value.trim()) return alert('先在「試玩」寫下你的意見');
+  if (!confirm('要呼叫 Claude 整理你的意見嗎？通常 1 次，最多 4 次，會花用量。\n\n整理完會先試跑，再讓你逐條確認。')) return;
+  try { await saveDraft(); } catch (e) { return alert(e.message); }
+  await cmd({cmd: 'feedback'}); loadOverview();
+}
+async function tryFeedback() { await cmd({cmd: 'feedback', action: 'try', id: OV.playtest.feedback.id, numbers: fbNumbers()}); }
+async function applyFeedback() {
+  const pick = [...document.querySelectorAll('#fb-items [data-pick]:checked')].map(x => x.dataset.pick);
+  if (!pick.length) return alert('先勾選要採用的條件');
+  if (!confirm(`把勾選的 ${pick.length} 條寫進驗收標準？\n\n之後每一次檢查都會照它們判斷。`)) return;
+  try { const r = await api('/api/cmd', {cmd: 'feedback', action: 'apply', id: OV.playtest.feedback.id, pick: pick.join(',')}); alert((r.output || '').trim()); if (r.rc === 0) draftFor = null; }
+  catch (e) { alert(e.message); }
+  refreshAll();
+}
+function addToDraft(text) { const ta = $('pt-text'); ta.value = (ta.value.trim() ? ta.value.trimEnd() + '\n' : '') + text; draftChanged(); ta.focus(); }
+function stillWrong(btn) { addToDraft(`上次說過「${btn.dataset.said}」，還是不對：`); btn.parentNode.remove(); }
+function answerFeedback(btn) { addToDraft(`「${btn.dataset.said}」我的意思是（你問：${btn.dataset.q}）：`); }
+async function seenFeedback(id) { try { await api('/api/feedback/seen', {id}); } catch (e) { alert(e.message); } loadOverview(); }
 function draftChanged() { clearTimeout(draftTimer); $('pt-saved').textContent = ''; draftTimer = setTimeout(() => saveDraft().catch(e => { $('pt-saved').textContent = '沒有存到：' + e.message; }), 800); }
 async function saveDraft() {
   clearTimeout(draftTimer);
   await api('/api/playtest/draft', {text: $('pt-text').value}); $('pt-saved').textContent = '草稿已存';
 }
-async function verdict(v) {
+async function verdict(v, raw) {
+  if (v === 'change' && !raw && OV.playtest.now.verdict === 'change') return askFeedback();      // 已經收下了，只差整理
   const id = OV.playtest.now.id, text = $('pt-text').value.trim();
   if (v === 'change' && !text) return alert('先寫下哪裡要改');
-  const ask = {good: '收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。', change: '收下這一版，並把意見交給下一次「寫程式」？\n\n會以這一版為底繼續改，不會從頭來過。',
+  const ask = {good: '收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。', change: '收下這一版，' + (raw ? '並把你的話原樣交給下一次「寫程式」？' : '再呼叫 Claude 把意見整理成驗收條件？\n\n通常呼叫 1 次，最多 4 次，會花用量。整理完會先試跑，再讓你逐條確認。') + '\n\n會以這一版為底繼續改，不會從頭來過。',
     reject: '不要這一版？\n\n你的遊戲維持原樣，下一次「寫程式」會重做。'}[v];
   if (ask && !confirm(ask)) return;
   try {
     if (v !== 'skip') await saveDraft();
-    const r = await api('/api/cmd', {cmd: 'playtest', verdict: v, version: id});
+    const r = await api('/api/cmd', {cmd: 'playtest', verdict: v, version: id, raw: !!raw});
     if (r.rc !== 0) alert((r.output || '').trim()); else if (v !== 'skip') draftFor = null;
+    if (r.rc === 0 && v === 'change' && !raw) await cmd({cmd: 'feedback'});
   } catch (e) { alert(e.message); }
   loadOverview();
 }
@@ -845,7 +915,7 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩'};
+  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩', feedback: '整理意見'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
     <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
@@ -885,7 +955,7 @@ function zoom(src) { $('zoom-img').src = src; $('zoom').showModal(); }
 // ---------- 設定 ----------
 // 每個欄位：[設定路徑, 標籤, 型別, 說明]；型別 text / num / bool / model / list
 const SLOTS = [['model_dev', '模型開發者'], ['model_visual', '模型視覺審查者'], ['model_code', '模型程式審查者'],
-  ['game_dev', '遊戲開發者'], ['game_visual', '遊戲視覺審查者'], ['game_code', '遊戲程式審查者']];
+  ['game_dev', '遊戲開發者'], ['game_visual', '遊戲視覺審查者'], ['game_code', '遊戲程式審查者'], ['feedback', '試玩意見整理者']];
 const FIELDS = [
   ['#', 'AI 模型（留空＝沿用上一層：角色 → 全部 → Claude Code 預設）'],
   ['model', '全部角色（預設）', 'model', '角色沒有單獨設定時用這個'],

@@ -109,6 +109,9 @@ if mode == 'acceptEdits':                       # 開發者
             subprocess.Popen([sys.executable, '-c', os.environ['FAKE_BG']], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x8 | 0x200)
         time.sleep(120)
     print('## 這一輪做了什麼\n- （假的開發者）')
+elif prompt.startswith('# 角色：試玩意見整理者'):   # 測試把要回的內容依序放在 FAKE_FB 資料夾，一次拿走一份
+    f = sorted(Path(os.environ['FAKE_FB']).glob('*.md'))[0]
+    print(f.read_text('utf-8')); f.unlink()
 elif tools == 'Read':                            # 視覺審查者
     if sc == 'par':
         hold('review')

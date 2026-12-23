@@ -18,7 +18,8 @@
     "model_code": null,
     "game_dev": null,
     "game_visual": null,
-    "game_code": null
+    "game_code": null,
+    "feedback": null
   },
   "max_budget_usd_per_call": null,
   "viewport": "1280x720",

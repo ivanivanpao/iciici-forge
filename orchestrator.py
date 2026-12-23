@@ -25,6 +25,9 @@
   run [--rounds N] [--dry-run]            組合：換成已發布的模型做整體檢查，沒過就讓 AI 修
   play [--models placeholder|real]        開遊戲視窗自己玩最近通過的那一版（不呼叫 AI，不動你的遊戲資料夾）
   playtest good|change|reject|skip        記下試玩的決定：收下這一版、收下但要改（--note "哪裡要改"）、不要、這一版不用提醒
+  feedback [--note "…"]                   叫 AI 把試玩意見整理成驗收條件的草稿，並先試跑。還不會寫進驗收標準
+  feedback try --numbers "1.名稱=2.5"     改草稿裡的數字，再試跑一次（不呼叫 AI）
+  feedback apply --pick 1,3               你確認的那幾條寫進驗收標準
   export                                  匯出成 Windows 執行檔（要先通過 run），並開一次確認開得起來
   gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
@@ -861,7 +864,7 @@ def job_locks(cmd, names):
     used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))]
     if cmd == 'gates':
         return [shots_file(), *used]
-    return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *used] if cmd in ('code', 'run') else []
+    return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *used] if cmd in ('code', 'run', 'feedback') else []
 
 
 def job_needs(cmd, names, project):
@@ -871,7 +874,7 @@ def job_needs(cmd, names, project):
     if cmd in ('model', 'lab'):
         return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / SOURCES['script']] if cmd == 'model' else (),
                 'locks': job_locks(cmd, names)}
-    if cmd in ('code', 'run', 'gates', 'export'):
+    if cmd in ('code', 'run', 'gates', 'export', 'feedback'):
         return {'resources': {f'game:{project}'}, 'locks': job_locks(cmd, names)}                             # 同一個遊戲一次只能有一個工作
     target = names[0] if names else None                                      # 發布、撤回、加規則：馬上做完，只擋同一個模型
     return {'resources': {f'model:{project}/{target}'} if target else set(), 'counted': False}
@@ -1053,7 +1056,7 @@ def guard_settings():
 
 
 SLOT_TEXT = {'model_dev': '模型開發者', 'model_visual': '模型視覺審查者', 'model_code': '模型程式審查者',
-             'game_dev': '遊戲開發者', 'game_visual': '遊戲視覺審查者', 'game_code': '遊戲程式審查者'}
+             'game_dev': '遊戲開發者', 'game_visual': '遊戲視覺審查者', 'game_code': '遊戲程式審查者', 'feedback': '試玩意見整理者'}
 USAGE = []                  # 這次流程每一次叫 AI 的用量；開工時換成 status['usage']，跟著紀錄一起存
 
 
@@ -1112,11 +1115,11 @@ def usage_report(us):
 
 def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None):
     """
-    role    : dev / visual / code
+    role    : dev / visual / code / feedback
     prompt  : 完整提示詞（用 stdin 傳入，避免命令列長度限制）
     tools   : --tools 的值，限制這個 agent 能用的工具集合
     allowed : --allowedTools 的清單，這些工具不需要詢問就能用
-    slot    : 角色代號（model_dev / model_visual / model_code / game_dev / game_visual / game_code），用來查要用哪個模型
+    slot    : 角色代號（model_dev / model_visual / model_code / game_dev / game_visual / game_code / feedback），用來查要用哪個模型
     guard   : 開發者用。改檔規則 {allow_files, allow_dirs, deny_files, deny_dirs, commands, hint}，有給就掛上改檔守門員（gates/guard.py），
               不准改的檔案在改之前就擋下。它擋不到其他寫檔方式，所以呼叫端仍要用 Protect 做事後還原
     """
@@ -2657,7 +2660,7 @@ def toast(title, text):
 
 
 STATE_TEXT = {'approved': '通過了，等你確認', 'max_rounds': '達到輪數上限，還沒通過', 'stalled': '卡住了，需要你看一下', 'error': '出錯停下了',
-              'needs_fix': '沒過，有問題要你修', 'blocked_on_model': '被模型擋住，要先處理模型'}
+              'needs_fix': '沒過，有問題要你修', 'feedback': '意見整理好了，等你逐條確認', 'blocked_on_model': '被模型擋住，要先處理模型'}
 
 
 def notify(state, report, what, dry=False):
@@ -2929,17 +2932,20 @@ def cmd_playtest(args):
         print(f'沒有完成：{e}')
         return 3
     now = datetime.datetime.now()
-    if args.verdict == 'change':
+    if args.verdict == 'change' and not args.raw:
+        play_draft().write_text(note, 'utf-8')                      # 留著給 feedback 整理
+    if args.verdict == 'change' and args.raw:
         f = P / 'human-feedback.md'
         with user_write(f), f.open('a', encoding='utf-8', newline='') as h:
             h.write(f"\n## 試玩意見（{now:%Y-%m-%d %H:%M}）\n\n{note}\n")
     write_json(WS / 'playtest.json', play_records() + [{'id': t['id'], 'kind': t['kind'], 'commit': t['commit'], 'branch': t['branch'], 'verdict': args.verdict,
                                                          'note': note if args.verdict != 'skip' else '', 'at': now.isoformat(timespec='seconds')}])
-    if args.verdict != 'skip':
+    if args.verdict in ('good', 'reject') or args.raw:
         play_draft().unlink(missing_ok=True)
     log(f'已記下：{PLAY_TEXT[args.verdict]}')
     if args.verdict == 'change':
-        log('意見已加進 human-feedback.md，下一次「寫程式」會以這一版為底，把意見交給開發者')
+        log('意見已原樣加進 human-feedback.md，下一次「寫程式」會以這一版為底，把意見交給開發者' if args.raw else
+            '意見留著了。接著執行 feedback：AI 整理成驗收條件，你確認後才會寫進去（會用 AI 額度，通常 1 次，最多 4 次）')
     if args.verdict == 'reject':
         log('沒有合併。下一次「寫程式」會從你原本的分支重做')
     return 0
@@ -2958,6 +2964,382 @@ def play_accept(t):
         raise RuntimeError(f"你的 {cur} 在 AI 開工之後有別的新修改，不能直接收下。請自己合併（git -C \"{PROJECT}\" merge {t['branch']}），合併後要重新檢查")
     git_ok('merge', '--ff-only', t['commit'])
     log(f"已把 {t['branch']} 收進 {cur}")
+
+
+# ---------- 試玩意見變成修改 ----------
+# 你寫的話 → AI 整理成條件草稿 → 工具在你剛玩的那一版試跑 → 你逐條確認 → 工具寫進驗收標準。
+# AI 只有唯讀工具，草稿放在 workspace/feedback-<時間>/；在你確認之前，驗收情境、清單、任務都不會變。
+FEEDBACK_MARK = ('<!-- 試玩意見：開始（工具寫的，下次確認意見時會換掉這一段） -->', '<!-- 試玩意見：結束 -->')
+FEEDBACK_TYPES = {'scenario': '驗收情境', 'checklist': '視覺驗收清單', 'task': '這次的任務', 'model': '模型的意見', 'question': '要問你'}
+TRY_TEXT = {'fails': '現在沒過：抓得到你說的問題', 'passes': '現在就會過：沒抓到你說的問題', 'unstable': '兩次結果不一樣：不穩定，不能用', 'broken': '跑不起來：不能用'}
+SCENARIO_BAN = re.compile(r'\b(OS|FileAccess|DirAccess|ResourceSaver|ConfigFile|JavaScriptBridge|HTTPRequest|HTTPClient|TCPServer|StreamPeerTCP|PacketPeerUDP|Thread|Expression|GDScript|ProjectSettings)\b|\bEngine\.\w+\s*[-+*/]?=(?!=)|\bquit\s*\(|\bload\s*\(')
+PARAM_RE = re.compile(r'\{\{(\w+)\}\}')
+
+
+def parse_feedback(text, scenarios, checklist, models):
+    """解析整理者輸出的 JSON，回傳 (條件清單, 錯誤說明)。格式不對就整份不用。scenarios 現有情境名稱、checklist 現有清單、models 模型名稱"""
+    blocks = list(REVIEW_JSON_RE.finditer(text or ''))
+    if not blocks:
+        return [], '找不到 ```json 區塊'
+    try:
+        items = json.loads(blocks[-1].group(1))['items']
+        if not isinstance(items, list) or not items:
+            return [], 'items 要是陣列，而且至少一筆'
+    except (ValueError, KeyError, TypeError) as e:
+        return [], f'JSON 解析失敗：{type(e).__name__}: {e}'
+    errs, clean, names = [], [], set()
+    is_text = lambda v: isinstance(v, str) and v.strip()
+    for i, d in enumerate(items, 1):
+        bad = lambda e: errs.append(f'第 {i} 筆：{e}')
+        if not isinstance(d, dict) or d.get('type') not in FEEDBACK_TYPES:
+            bad(f"type 只能是 {'、'.join(FEEDBACK_TYPES)}"); continue
+        if not is_text(d.get('said')) or not is_text(d.get('text')) or '\n' in d['text'].strip():
+            bad('said 和 text 都要是文字，text 只能一行'); continue
+        t, old = d['type'], d.get('replaces')
+        it = {'type': t, 'said': d['said'].strip(), 'text': d['text'].strip()}
+        if t == 'scenario':
+            name, code, params = d.get('name'), d.get('code'), d.get('params') or []
+            if not (isinstance(name, str) and re.fullmatch(r'[a-z][a-z0-9_]{0,40}', name)):
+                bad('name 要是小寫英文、數字、底線'); continue
+            if name in names:
+                bad(f'情境名稱 {name} 重複')
+            names.add(name)
+            if old not in (None, name) or (old is None) == (name in scenarios):
+                bad(f'情境 {name} ' + ('已經有了：要取代它，replaces 就填同一個名稱；不是的話換一個名稱' if name in scenarios else '不存在，不能取代：replaces 要填 null'))
+            if not (isinstance(params, list) and all(isinstance(p, dict) and isinstance(p.get('name'), str) and re.fullmatch(r'[a-z][a-z0-9_]*', p['name']) and type(p.get('value')) in (int, float)
+                                                     and abs(p['value']) < 1e9 and isinstance(p.get('unit', ''), str) for p in params)):
+                bad('params 每一筆要有 name（小寫英文、底線）、value（數字）、unit（文字）'); continue
+            if not is_text(code) or 'func run(' not in code or '量到：' not in code:
+                bad('code 要是完整的情境，有 func run(t)，而且用 print("量到：…") 印出實際數字'); continue
+            want = {p['name'] for p in params}
+            if set(PARAM_RE.findall(code)) != want or set(re.findall(r'\{(\w+)\}', it['text'])) != want or len(want) != len(params):
+                bad('params 的每個名稱都要出現在 code（寫成 {{名稱}}）和 text（寫成 {名稱}）裡，而且不能有多的')
+            ban = SCENARIO_BAN.search(code)
+            if ban:
+                bad(f'情境裡不可以用 {ban.group(0).strip()}')
+            it.update(name=name, replaces=old, code=code.replace('\r\n', '\n').rstrip() + '\n', params=[{'name': p['name'], 'value': p['value'], 'unit': p.get('unit', '')} for p in params])
+        if t == 'checklist':
+            if old is not None and (not is_text(old) or checklist.splitlines().count(old.rstrip()) != 1):
+                bad('replaces 要跟清單裡的某一整行一字不差，不取代就填 null')
+            s = d.get('shot')
+            if s is not None and not (isinstance(s, dict) and all(is_text(s.get(k)) for k in ('name', 'scenario', 'describe')) and re.fullmatch(r'[\w-]+', s['name'])):
+                bad('shot 要有 name、scenario、describe，不需要新截圖就填 null'); s = None
+            it.update(replaces=old, shot=s and {k: s[k].strip() for k in ('name', 'scenario', 'describe')})
+        if t == 'model':
+            if d.get('model') not in models:
+                bad(f"model 只能是 {'、'.join(models) or '（這個遊戲沒有用到模型）'}")
+            it['model'] = d.get('model')
+        clean.append(it)
+    for it in clean:
+        if it.get('shot') and it['shot']['scenario'] not in {*scenarios, *names}:
+            errs.append(f"截圖 {it['shot']['name']} 用的情境 {it['shot']['scenario']} 不存在")
+    return clean, '；'.join(errs)
+
+
+def scenario_code(it):
+    """把草稿裡的 {{名稱}} 換成現在的數字"""
+    v = {p['name']: p['value'] for p in it['params']}
+    return PARAM_RE.sub(lambda m: repr(v[m[1]]), it['code'])
+
+
+def feedback_line(it):
+    """給人看的一句話，數字已經填進去"""
+    v = {p['name']: f"{p['value']:g}" for p in it.get('params', [])}
+    return re.sub(r'\{(\w+)\}', lambda m: v.get(m[1], m[0]), it['text'])
+
+
+def acceptance_dir():
+    return PROJECT / 'acceptance'
+
+
+def feedback_try(st, ws, items):
+    """在剛玩的那一版的暫時副本裡試跑情境草稿，結果記在每一筆的 try。遊戲程式會執行，所以跟關卡一樣要比對、還原受保護的檔案"""
+    items = [i for i in items if i['type'] == 'scenario']
+    if not items:
+        return
+    log(f'試跑 {len(items)} 個情境，每個兩次…')
+    tmp, out = own_temp('flow-game-'), ws / 'try'
+    protected = protect(game_protected, game_denied_files)
+    try:
+        play_copy(st, tmp / 'game')
+        for i in items:
+            f = tmp / 'game' / 'acceptance' / f"{i['name']}.gd"
+            f.parent.mkdir(exist_ok=True); f.write_text(scenario_code(i), 'utf-8', newline='\n')
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'try_gate.py'), '--game', str(tmp / 'game'), '--names', ','.join(i['name'] for i in items),
+                    '--models', 'real' if st['version_kind'] == 'run' else 'placeholder', '--out', str(out)], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
+    finally:
+        changed, _ = protected.restore(PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}')
+        drop_temp(tmp)
+    if changed:
+        raise RuntimeError(f"試跑時有程式改了受保護的檔案，已還原，這次的草稿不能用：{'、'.join(changed)}")
+    f = out / 'try-result.json'
+    if not f.exists():
+        raise RuntimeError('試跑的程式當掉：' + tail(o, 1500))
+    res = json.loads(f.read_text('utf-8'))
+    for i in items:
+        i['try'] = res[i['name']]
+        log(f"  {feedback_line(i)}：{TRY_TEXT[i['try']['state']]}" + (f"（{'；'.join(i['try']['measured'])}）" if i['try']['measured'] else ''))
+
+
+def feedback_ask(st, prompt, cwd, known):
+    """叫 AI 整理一次；格式不對就告訴它錯在哪，再叫一次。回傳條件清單"""
+    ask = lambda p: run_agent('feedback', p, cwd, 'Read,Grep,Glob', ['Read(./**)'], CFG['agent_timeout_sec'], False, 'feedback')
+    out = ask(prompt)
+    items, err = parse_feedback(out, *known)
+    if err and not agent_failed('feedback', out):
+        log(f'  輸出格式不對（{err}），重叫一次…')
+        out = ask(prompt + f'\n\n---\n{RETRY_MARK}\n錯在：{err}\n請重新完整整理一次，最後照「輸出格式」附上那段 ```json 區塊。')
+        items, err = parse_feedback(out, *known)
+    (WS / st['run'] / 'answer.md').write_text(out, 'utf-8')
+    if err:
+        raise RuntimeError(tail(out, 500).strip() if agent_failed('feedback', out) else f'AI 整理的格式兩次都不對：{err}')
+    return items
+
+
+def cmd_feedback(args):
+    """試玩意見。draft：叫 AI 整理成草稿並試跑；try：改數字後再試跑（不叫 AI）；apply：你確認的那幾條寫進驗收標準"""
+    try:
+        return {'draft': feedback_draft, 'try': feedback_retry, 'apply': feedback_apply}[args.action](args)
+    except (RuntimeError, ValueError, KeyError) as e:
+        print(f'沒有完成：{e}')
+        return 3
+
+
+def feedback_draft(args):
+    note = (args.note if args.note is not None else read(play_draft())).strip()
+    t = play_target()
+    if not t:
+        raise RuntimeError('還沒有通過檢查的版本，先玩過再寫意見')
+    if not note:
+        raise RuntimeError('先寫下試玩的意見（介面的「試玩」，或 --note "…"）')
+    if game_problems('code'):
+        raise RuntimeError('；'.join(game_problems('code')))
+    if not play_merged(t):
+        raise RuntimeError('要先收下這一版，才能以它為底來改（playtest change）')
+    run_id, ws = new_run_dir('feedback-')
+    st = {'kind': 'feedback', 'run_id': run_id, 'run': ws.name, 'state': 'running', 'version': t['id'], 'version_kind': t['kind'], 'commit': t['commit'], 'note': note, 'items': []}
+    new_usage(st)
+    save = lambda: write_json(ws / 'status.json', st)
+    save()
+    tmp = own_temp('flow-game-')
+    try:
+        play_copy(t, tmp / 'game')
+        scenarios = sorted(p.stem for p in acceptance_dir().glob('*.gd'))
+        checklist = read(P / 'checks' / 'visual-checklist.md')
+        models = sorted(CFG.get('uses_models', []))
+        known = (scenarios, checklist, models)
+        errors = (play_state() or {}).get('errors')
+        prompt = (agent_md('feedback.md') + '\n\n---\n# 玩家的意見\n' + note +
+                  '\n\n---\n# 現有的驗收情境（acceptance/）\n' + ('、'.join(scenarios) or '（沒有）') +
+                  '\n\n---\n# 現有的視覺驗收清單\n' + checklist + '\n\n---\n# 現有的截圖\n' + read(shots_file()) +
+                  '\n\n---\n# 遊戲用到的模型\n' + ('、'.join(models) or '（沒有）') + '\n\n---\n# 這次的任務\n' + read(P / 'TASK.md') +
+                  '\n\n---\n# 試玩時遊戲印出的錯誤\n' + ('\n'.join(errors) if errors else '（沒有）'))
+        log('整理意見中…')
+        st['items'] = feedback_ask(st, prompt, tmp / 'game', known)
+        save()
+        feedback_try(st, ws, st['items'])
+        broken = [i for i in st['items'] if i.get('try', {}).get('state') in ('broken', 'unstable')]
+        if broken:
+            log(f'有 {len(broken)} 個情境不能用，請 AI 重寫一次…')
+            why = '\n\n'.join(f"## {i['name']}：{TRY_TEXT[i['try']['state']]}\n" + '\n'.join(i['try']['errors'] + i['try']['measured']) + f"\n```gdscript\n{scenario_code(i)}```" for i in broken)
+            again = feedback_ask(st, prompt + '\n\n---\n# 你上一次寫的情境不能用\n下面這幾個實際跑過，請修好。JSON 只要列這幾個情境，名稱不變。\n\n' + why, tmp / 'game', known)
+            new = {i['name']: i for i in again if i['type'] == 'scenario'}
+            st['items'] = [new.get(i['name'], i) if i in broken else i for i in st['items']]
+            feedback_try(st, ws, [i for i in st['items'] if 'try' not in i])
+        st['state'] = 'draft'
+    except (RuntimeError, OSError, zipfile.BadZipFile) as e:
+        st['state'], st['error'] = 'error', str(e)
+        print(f'沒有完成，你的意見還留著：{e}')
+    finally:
+        drop_temp(tmp)
+        if st['state'] == 'running':
+            st['state'], st['error'] = 'error', '流程被中斷'
+        save()
+        feedback_report(ws, st)
+    if st['state'] == 'error':
+        return 1
+    log('整理好了，還沒寫進驗收標準。到介面的「總覽」逐條確認，或看 ' + rel(ws / 'REPORT.md'))
+    notify('feedback', ws / 'REPORT.md', f'{PNAME}：試玩意見')
+    return 0
+
+
+def feedback_report(ws, st):
+    L = ['# 試玩意見：' + {'draft': '等你確認', 'applied': '已寫進驗收標準', 'error': '沒有完成'}.get(st['state'], st['state']), '', '你寫的：', '', *('> ' + l for l in st['note'].splitlines()), '']
+    if st.get('error'):
+        L += ['停下的原因：', '```', st['error'], '```', '']
+    for n, i in enumerate(st['items'], 1):
+        L += [f"## {n}. 「{i['said']}」", '', f"- 整理成（{FEEDBACK_TYPES[i['type']]}）：{feedback_line(i)}"]
+        if i.get('replaces'):
+            L += [f"- 會取代舊的：{i['replaces']}"]
+        if i.get('try'):
+            L += [f"- 試跑：{TRY_TEXT[i['try']['state']]}", *(f'- 量到：{m}' for m in i['try']['measured']), *(f'- {e}' for e in i['try']['errors'])]
+        if 'code' in i:
+            L += ['', '```gdscript', scenario_code(i).rstrip(), '```']
+        if 'picked' in i:
+            L += ['- ' + ('**採用**' if i['picked'] else '沒有採用')]
+        L += ['']
+    if st['state'] == 'draft':
+        L += ['在介面的「總覽」逐條確認，或用指令：`python orchestrator.py feedback apply --pick 1,2`。改數字：`python orchestrator.py feedback try --numbers "1.名稱=2.5"`']
+    (ws / 'REPORT.md').write_text('\n'.join(L + usage_report(st.get('usage'))), 'utf-8')
+
+
+def feedback_latest():
+    """最近一次整理意見的紀錄；沒有就是 None"""
+    for f in sorted(WS.glob('feedback-*/status.json'), key=lambda f: f.parent.name, reverse=True):
+        with contextlib.suppress(ValueError):
+            return json.loads(f.read_text('utf-8'))
+    return None
+
+
+def feedback_open(args):
+    """拿出要處理的草稿，確認還是同一份、還沒確認過、遊戲還是那一版"""
+    st = feedback_latest()
+    if not st or st['state'] != 'draft':
+        raise RuntimeError('沒有等你確認的意見草稿')
+    if args.id and args.id != st['run']:
+        raise RuntimeError('意見剛剛又重新整理過，畫面上的是舊的。請重新整理畫面再確認')
+    if git_ok('merge-base', st['commit'], user_ref()) != st['commit']:
+        raise RuntimeError('你的遊戲已經不是整理意見時的那一版，請重新整理意見')
+    return st, WS / st['run']
+
+
+def feedback_numbers(st, text):
+    """把「1.min_height=2.5,2.speed=3」套進草稿，回傳數字有變的那幾筆"""
+    changed = []
+    for part in filter(None, (text or '').split(',')):
+        m = re.fullmatch(r'\s*(\d+)\.(\w+)=(-?\d+(?:\.\d+)?)\s*', part)
+        it = st['items'][int(m[1]) - 1] if m and 0 < int(m[1]) <= len(st['items']) else {}
+        p = next((p for p in it.get('params', []) if p['name'] == m[2]), None) if m else None
+        if not p:
+            raise ValueError(f'看不懂要改哪個數字：{part}')
+        v = float(m[3])
+        if isinstance(p['value'], int):              # 原本是整數就維持整數（例如次數），程式裡的型別才不會變
+            if v != int(v):
+                raise ValueError(f"「{it['said']}」的數字要是整數")
+            v = int(v)
+        if v != p['value']:
+            p['value'] = v
+            changed += [it] if it not in changed else []
+    return changed
+
+
+def feedback_retry(args):
+    st, ws = feedback_open(args)
+    changed = feedback_numbers(st, args.numbers)
+    if not changed:
+        log('數字沒有變，不用再試跑')
+        return 0
+    feedback_try(st, ws, changed)
+    write_json(ws / 'status.json', st)
+    feedback_report(ws, st)
+    return 0
+
+
+def feedback_apply(args):
+    """把你採用的條件寫進驗收標準。先檢查全部條件再動手，途中失敗就全部改回去"""
+    st, ws = feedback_open(args)
+    if feedback_numbers(st, args.numbers):
+        raise RuntimeError('有數字改過但還沒試跑，請先按「用新數字再試跑」')
+    try:
+        pick = sorted({int(x) for x in (args.pick or '').split(',') if x.strip()})
+    except ValueError:
+        raise ValueError('--pick 要寫編號，例如 1,3')
+    if any(not 0 < n <= len(st['items']) for n in pick):
+        raise ValueError('沒有這個編號')
+    chosen = [st['items'][n - 1] for n in pick if st['items'][n - 1]['type'] != 'question']
+    if not chosen:
+        raise RuntimeError('沒有採用任何一條')
+    for i in chosen:
+        if i['type'] == 'scenario' and i.get('try', {}).get('state') not in ('fails', 'passes'):
+            raise RuntimeError(f"「{i['said']}」的情境不能用（{TRY_TEXT[i['try']['state']]}），請先不要勾")
+    if dirty_files():
+        raise RuntimeError('遊戲資料夾有還沒 commit 的修改，請先 commit 或還原：\n' + tail('\n'.join(dirty_files()), 1500))
+    if git_ok('rev-parse', '--abbrev-ref', 'HEAD') in ('HEAD',) or user_ref() != 'HEAD':
+        raise RuntimeError('遊戲資料夾不在你的分支上，請先切回去')
+    today = datetime.date.today()
+    new = {}                                                        # {檔案: 新內容}
+    cur = lambda f: new.get(f, read(f))
+    for i in chosen:
+        if i['type'] == 'scenario':
+            f = acceptance_dir() / f"{i['name']}.gd"
+            old = git(*['show', f"{st['commit']}:./acceptance/{i['name']}.gd"])
+            if f.exists() != bool(i['replaces']) or (f.exists() and (old[0] != 0 or read(f).strip() != old[1].strip())):
+                raise RuntimeError(f"acceptance/{i['name']}.gd 在整理意見之後改過，請重新整理意見")
+            new[f] = scenario_code(i)
+    have = {p.stem for d in (acceptance_dir(), PROJECT / 'test' / 'scenarios') for p in d.glob('*.gd')} | {f.stem for f in new}
+    checklist = P / 'checks' / 'visual-checklist.md'
+    for i in chosen:
+        if i['type'] == 'checklist':
+            line, lines = f"- {feedback_line(i)}（{today} 試玩意見）", cur(checklist).splitlines()
+            if i['replaces']:
+                if lines.count(i['replaces'].rstrip()) != 1:
+                    raise RuntimeError('要取代的那一條驗收清單已經改過，請重新整理意見：' + i['replaces'])
+                lines[lines.index(i['replaces'].rstrip())] = line
+            else:
+                lines.append(line)
+            new[checklist] = '\n'.join(lines) + '\n'
+            if i['shot']:
+                if i['shot']['scenario'] not in have:
+                    raise RuntimeError(f"「{i['said']}」的截圖要用情境 {i['shot']['scenario']}，請一起採用那一條")
+                shots = json.loads(cur(shots_file()))
+                if any(s.get('name') == i['shot']['name'] for s in shots['shots']):
+                    raise RuntimeError(f"截圖名稱 {i['shot']['name']} 已經有了，請重新整理意見")
+                shots['shots'].append(i['shot'])
+                new[shots_file()] = json.dumps(shots, ensure_ascii=False, indent=2) + '\n'
+        if i['type'] == 'model':
+            f = MODELS / i['model'] / 'human-feedback.md'
+            new[f] = cur(f).rstrip() + f"\n\n- {i['text']}（{today} 試玩時說：「{i['said']}」）\n"
+    game = [i for i in chosen if i['type'] != 'model']
+    if game:
+        where = lambda i: {'scenario': f"驗收情境 acceptance/{i.get('name')}.gd", 'checklist': '視覺驗收清單', 'task': '量不出來，玩家下次試玩會再確認'}[i['type']]
+        block = '\n'.join([FEEDBACK_MARK[0], f'## 試玩意見（{today}）', '玩家玩過之後提出的，這一輪要改好：',
+                           *(f"- [ ] 「{i['said']}」：{feedback_line(i)}（{where(i)}）" for i in game), FEEDBACK_MARK[1]])
+        task, a, b = read(P / 'TASK.md'), *FEEDBACK_MARK
+        new[P / 'TASK.md'] = task[:task.index(a)] + block + task[task.index(b) + len(b):] if a in task and b in task[task.index(a):] else task.rstrip() + '\n\n' + block + '\n'
+    was = {f: f.read_bytes() if f.exists() else None for f in new}
+    (ws / 'before').mkdir(exist_ok=True)
+    for n, (f, b) in enumerate(was.items(), 1):                     # 舊的內容另存在這次的紀錄裡
+        if b is not None:
+            (ws / 'before' / f'{n}-{f.name}').write_bytes(b)
+    tracked = [str(f) for f in new if inside(f, PROJECT)]
+    for i in st['items']:
+        i['picked'] = i in chosen
+    st.update(state='applied', applied_at=datetime.datetime.now().isoformat(timespec='seconds'))
+    try:
+        with user_write(*new):
+            for f, text in new.items():
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text, 'utf-8', newline='\n')
+        if tracked:
+            git_ok('add', '--', *tracked)
+            git_ok('commit', '-m', '驗收條件：試玩意見（你確認過的）', '--', *tracked)
+        write_json(ws / 'status.json', st)
+    except BaseException as e:
+        if tracked:
+            git('reset', '-q', '--', *tracked)
+        for f, b in was.items():
+            f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
+        raise RuntimeError(f'寫到一半失敗，已經全部改回去：{e}') if isinstance(e, Exception) else e
+    feedback_report(ws, st)
+    if read(play_draft()).strip() == st['note']:                    # 整理之後又寫了新的意見就留著
+        play_draft().unlink(missing_ok=True)
+    log(f"已寫進驗收標準：{len(chosen)} 條。" + ('下一步：寫程式（code），會以你剛玩的那一版為底來改' if game else '下一步：重新做模型'))
+    return 0
+
+
+def feedback_state():
+    """介面用：等你確認的草稿、還沒改完的意見、上次的意見改得怎麼樣"""
+    st = feedback_latest()
+    if not st:
+        return None
+    t = play_target()
+    game = [i for i in st['items'] if i.get('picked') and i['type'] != 'model']
+    pending = st['state'] == 'applied' and bool(game) and not (t and t['approved_at'] > st['applied_at'])
+    olds = {i['name']: read(acceptance_dir() / f"{i['name']}.gd") for i in st['items'] if i['type'] == 'scenario' and i['replaces']} if st['state'] == 'draft' else {}
+    return {'id': st['run'], 'state': st['state'], 'error': st.get('error'), 'pending': len(game) if pending else 0,
+            'items': [{**i, 'line': feedback_line(i), 'kind': FEEDBACK_TYPES[i['type']], 'try_text': TRY_TEXT[i['try']['state']] if i.get('try') else '',
+                       'final': scenario_code(i) if 'code' in i else '', 'old_code': olds.get(i.get('name'), '')} for i in st['items']] if st['state'] == 'draft' else [],
+            'last': [{'said': i['said'], 'line': feedback_line(i)} for i in st['items'] if i.get('picked')] if st['state'] == 'applied' and not pending and not (WS / st['run'] / 'seen.txt').exists() else []}
 
 
 def cmd_add_check(args):
@@ -3008,6 +3390,9 @@ def main():
     sub.add_parser('export', parents=[common])
     sub.add_parser('play', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), help='placeholder 方塊版、real 真模型版；不寫就是最近通過的那一版')
     pt = sub.add_parser('playtest', parents=[common]); pt.add_argument('verdict', choices=tuple(PLAY_TEXT)); pt.add_argument('--note', help='你的意見；不寫就用介面存的草稿')
+    pt.add_argument('--raw', action='store_true', help='選 change 時：不整理成驗收條件，把你的話原樣寫進 human-feedback.md')
+    fb = sub.add_parser('feedback', parents=[common]); fb.add_argument('action', nargs='?', choices=('draft', 'try', 'apply'), default='draft'); fb.add_argument('--note', help='你的意見；不寫就用介面存的草稿')
+    fb.add_argument('--pick', help='採用第幾條，例如 1,3'); fb.add_argument('--numbers', help='改數字，例如 "1.min_height=2.5"'); fb.add_argument('--id', help='介面用：畫面上看到的是哪一份草稿')
     pt.add_argument('--version', help='介面用：畫面上看到的是哪一版，跟最近通過的不同就不做')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
@@ -3034,11 +3419,11 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest}[a.cmd]
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback}[a.cmd]
     if a.cmd in ('status', 'lab', 'play'):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
-    if a.cmd == 'playtest':                        # 會改你的分支：同時跑多個工作時也要等全部停下來
-        with JobLock(f'playtest {a.verdict}', name):
+    if a.cmd == 'playtest' or (a.cmd == 'feedback' and a.action == 'apply'):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
+        with JobLock(f"{a.cmd} {getattr(a, 'verdict', 'apply')}", name):
             return cmd(a)
     names = getattr(a, 'name', None) or []
     names = [names] if isinstance(names, str) else names

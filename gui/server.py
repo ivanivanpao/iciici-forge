@@ -225,9 +225,9 @@ def stage_state(O, kind):
 def playtest_state(O):
     """試玩：最近通過的那一版玩過沒、你決定了什麼、還沒送出的意見、該不該提醒"""
     try:
-        return {'now': O.play_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_model': O.play_note(), 'before_export': O.play_note('run')}
+        return {'now': O.play_state(), 'feedback': O.feedback_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_model': O.play_note(), 'before_export': O.play_note('run')}
     except Exception as e:                       # 紀錄檔壞掉也不讓整頁壞掉
-        return {'now': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
+        return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
 
 
 def overview():
@@ -474,7 +474,17 @@ def do_cmd(b):
         v, ver = b.get('verdict'), b.get('version')
         if v not in orch().PLAY_TEXT or not re.fullmatch(r'[0-9a-f]{12}', str(ver)):
             raise ValueError('試玩的決定不正確')
-        return run_quick(['playtest', v, '--version', ver])         # 意見用已經存好的草稿
+        return run_quick(['playtest', v, '--version', ver] + (['--raw'] if b.get('raw') else []))         # 意見用已經存好的草稿
+    if cmd == 'feedback':
+        act, fid, num, pick = b.get('action') or 'draft', b.get('id'), b.get('numbers') or '', b.get('pick') or ''
+        if act == 'draft':
+            return {'started': True, 'id': start_job(['feedback'], 'feedback')}
+        if act not in ('try', 'apply') or not re.fullmatch(r'feedback-[\d-]+', str(fid)) or not re.fullmatch(r'(\d+\.\w+=-?\d+(\.\d+)?,?)*', str(num)) or not re.fullmatch(r'[\d,]*', str(pick)):
+            raise ValueError('意見的參數不正確')
+        args = ['feedback', act, '--id', fid, '--numbers=' + num]
+        if act == 'try':
+            return {'started': True, 'id': start_job(args, 'feedback try')}
+        return run_quick(args + ['--pick', pick])
     if cmd == 'export':
         return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
@@ -588,7 +598,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'run'
+        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
                      'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -741,6 +751,11 @@ class H(BaseHTTPRequestHandler):
                 f = ws_dir() / 'playtest-draft.md'
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(text, 'utf-8')
+                return self._send(200, {'saved': True})
+            if u.path == '/api/feedback/seen':           # 上次的意見你看過了，不用再列出來
+                st = orch().feedback_latest()
+                if st and st['run'] == b.get('id'):
+                    (ws_dir() / st['run'] / 'seen.txt').write_text('', 'utf-8')
                 return self._send(200, {'saved': True})
             if u.path == '/api/job/stop':
                 return self._send(200, {'stopped': stop_job(b.get('id'))})
