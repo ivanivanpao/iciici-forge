@@ -101,6 +101,9 @@ try:
     api('/api/newmodel', {'name': 'gm2', 'source': 'manual'})
     check('S4 新增模型可以選自己在 Blender 做；做法亂填會被拒絕', json.loads((PJ / 'models' / 'gm2' / 'spec.json').read_text('utf-8'))['source'] == 'manual'
           and api('/api/newmodel', {'name': 'gm3', 'source': 'x'})[0] == 400 and not (PJ / 'models' / 'gm3').exists())
+    check('新增模型：步驟預設是空的（只做粗模）；搭配不起來的勾選會被拒絕，沒有建立資料夾', gspec['steps'] == {}
+          and api('/api/newmodel', {'name': 'gm3', 'steps': {'texture': 'script'}})[0] == 400 and not (PJ / 'models' / 'gm3').exists()
+          and {m['name']: m['steps'] for m in api('/api/overview')[1]['models']}.items() >= {'gm1': {}, 'handmade': None}.items())
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1'); rm(PJ / 'models' / 'gm2')
     check('S4 .blend 不能當文字開啟', api('/api/file?path=models/handmade/source.blend')[0] in (400, 403, 404))
 

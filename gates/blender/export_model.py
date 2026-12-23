@@ -1,15 +1,20 @@
 """在 Blender 裡執行：把模型檢查後匯出成 .glb。AI 不能改這支。
 
-  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb>
+  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb> <spec.json>
 
 來源是 .py（AI 寫的 build_model.py，要有 build()）或 .blend（人手動做的）。兩種走同一套檢查。
 結果最後一行印 MODEL_OK 或 MODEL_FAIL。
 """
-import runpy, sys, traceback
+import json, runpy, sys, traceback
 from pathlib import Path
 import bpy
 
-src, out = [Path(a).resolve() for a in sys.argv[sys.argv.index('--') + 1:][:2]]
+src, out, spec_file = [Path(a).resolve() for a in sys.argv[sys.argv.index('--') + 1:][:3]]
+steps = json.loads(spec_file.read_text('utf-8')).get('steps')          # None：沒有 steps 的舊規格，照舊檢查
+
+# 帶得進 .glb 的材質節點。其他的（雜訊、波紋、漸層、凹凸…）只有 Blender 自己看得懂，匯出後會整個不見
+EXPORTABLE_NODES = {'OUTPUT_MATERIAL', 'BSDF_PRINCIPLED', 'EMISSION', 'BSDF_TRANSPARENT', 'MIX_SHADER', 'TEX_IMAGE', 'NORMAL_MAP', 'UVMAP', 'TEX_COORD', 'MAPPING',
+                    'SEPARATE_COLOR', 'SEPRGB', 'COMBINE_COLOR', 'COMBRGB', 'MIX', 'MIX_RGB', 'MATH', 'RGB', 'VALUE', 'VERTEX_COLOR', 'ATTRIBUTE', 'GROUP', 'REROUTE'}
 
 
 def problems():
@@ -24,7 +29,26 @@ def problems():
             bad.append(f'{o.name}：沒有材質')
         if len(o.data.polygons) == 0:
             bad.append(f'{o.name}：沒有任何面')
-    return bad
+    if steps is not None:
+        for m in {s.material for o in visible for s in o.material_slots if s.material}:
+            lost = lost_nodes(m)
+            if lost:
+                bad.append(f"材質 {m.name}：節點花紋（{'、'.join(lost)}）匯出後會不見，要先烘焙成圖片，或改用單純的顏色")
+    return sorted(set(bad), key=bad.index)
+
+
+def lost_nodes(m):
+    """真的接到材質輸出、卻帶不進 .glb 的節點名稱"""
+    if not m.node_tree:
+        return []
+    todo, seen = [n for n in m.node_tree.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output], {}
+    while todo:
+        n = todo.pop()
+        if n.name not in seen:
+            seen[n.name] = n
+            todo += [link.from_node for i in n.inputs for link in i.links]
+    inside = [n for g in seen.values() if g.type == 'GROUP' and g.node_tree for n in g.node_tree.nodes if n.type not in ('GROUP_INPUT', 'GROUP_OUTPUT')]
+    return sorted({n.bl_label for n in [*seen.values(), *inside] if n.type not in EXPORTABLE_NODES})
 
 
 def is_collision(o):

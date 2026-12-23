@@ -268,6 +268,9 @@ def overview():
         return out                         # 還沒有專案：介面只顯示「新增專案」
     c = O.CFG
     uses = c.get('uses_models', [])
+    import model_steps as S              # gates/model_steps.py（協調器已經把 gates/ 加進搜尋路徑）
+    out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'ready': S.READY, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
+                    'choices': {src: {k: S.choices(k, src) for k in S.STEPS} for src in O.SOURCES}}
     models = []
     for name in model_names():
         d = O.MODELS / name
@@ -280,7 +283,7 @@ def overview():
                  'newer': not (src.exists() and O.sha256(src) == rel.get('source_sha256'))}
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
-        models.append({'name': name, 'source': O.source_kind(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
+        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
@@ -559,6 +562,7 @@ png／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參�
 SPEC_JSON = {
     "name": None,
     "source": "script",
+    "steps": {},
     "ground_y": 0,
     "contract": {
         "bbox_min": ["【最小 x】", "【最小 y】", "【最小 z】"],
@@ -590,12 +594,15 @@ def new_model(b):
     source = b.get('source') or 'script'
     if source not in ('script', 'manual'):
         raise ValueError('做法只能是 script 或 manual')
+    spec = json.loads(json.dumps(SPEC_JSON)); spec.update(name=name, source=source, steps=b.get('steps') or {})
+    bad = orch().step_problems(spec)
+    if bad:
+        raise ValueError('\n'.join(bad))
     d = models_dir() / name
     if d.exists():
         raise ValueError(f'models/{name} 已經存在')
     d.mkdir(parents=True)
     write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title))
-    spec = json.loads(json.dumps(SPEC_JSON)); spec.update(name=name, source=source)
     write_text(d / 'spec.json', json.dumps(spec, ensure_ascii=False, indent=2) + '\n')
     write_text(d / 'checklist.md', f'# {title}的專屬驗收清單（累積式）\n')
     if b.get('add_to_uses'):

@@ -43,6 +43,7 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
+from model_steps import step_problems, steps_of
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -1340,6 +1341,14 @@ def source_kind(d):
     return k if k in SOURCES else 'script'
 
 
+def model_steps(d):
+    """這個模型勾了哪些步驟 {步驟: 誰做}；沒有 steps 的舊規格、讀不懂的規格是 None"""
+    try:
+        return steps_of(json.loads(read(Path(d) / 'spec.json')))
+    except ValueError:
+        return None
+
+
 def source_file(d):
     return Path(d) / SOURCES[source_kind(d)]
 
@@ -1369,7 +1378,7 @@ def spec_problems(d):
         bad.append('contract.collision 要是 true 或 false')
     if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
         bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
-    return bad
+    return bad + step_problems(spec)
 
 
 NO_VIEWS = '截圖角度清單（views）是空的，沒有截圖可以審查。至少要有一個角度；從介面新增的模型預設有 6 個，寫法見 docs/conventions.md'

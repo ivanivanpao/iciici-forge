@@ -10,6 +10,7 @@
 import argparse, ast, contextlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+import glb as GLB, model_steps as MS
 from godot_common import NO_CONSOLE, NOTES, drop_temp, godot_bin, heavy_slot, own_temp, run_godot, run_tree
 
 HERE = Path(__file__).resolve().parent
@@ -73,11 +74,11 @@ def blender_cmd():
     return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / 'export_model.py'), '--']
 
 
-def export_glb(source, glb, log_file):
+def export_glb(source, glb, log_file, spec):
     """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）"""
     glb.unlink(missing_ok=True)
     try:
-        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb)], BLENDER_TIMEOUT, **NO_CONSOLE)
+        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb), str(Path(spec).resolve())], BLENDER_TIMEOUT, **NO_CONSOLE)
         log, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
@@ -140,6 +141,15 @@ def check_spec(st, spec):
     return bad, good
 
 
+def check_steps(spec, glb):
+    """對照勾選的步驟檢查 .glb 的內容。沒有 steps 的舊規格不檢查"""
+    steps = MS.steps_of(spec)
+    if steps is None:
+        return [], []
+    bad = MS.unselected(steps, GLB.facts(glb))
+    return bad, [] if bad else ['沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）']
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
@@ -160,7 +170,7 @@ def main():
     if Path(a.source).suffix == '.py':
         res['violations'] = source_violations(a.source)          # 有違規就不執行，避免腳本真的去讀寫檔案或連網
     if not res['violations']:
-        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log')
+        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec)
         if not res['errors']:
             with Lab(out / 'model.glb') as lab:
                 imp = run_godot(lab, ['--import'], out / 'import.log')
@@ -171,7 +181,8 @@ def main():
                     if g['ok']:
                         d = json.loads((out / 'lab.json').read_text('utf-8'))
                         res['stats'], res['shots'] = d['stats'], d['shots']
-                        res['failed_checks'], res['passed_checks'] = check_spec(d['stats'], spec)
+                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, out / 'model.glb')):
+                            res['failed_checks'] += bad; res['passed_checks'] += good
     res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
     res['notes'] = NOTES
     (out / 'gate-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')

@@ -16,6 +16,8 @@ game-dev-flow/                  ← 工具本身
 ├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
 ├── gates/
 │   ├── model_gate.py           ← 模型關卡 1A（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
+│   ├── model_steps.py          ← 可選步驟的規則（哪些步驟、怎麼搭配）
+│   ├── glb.py                  ← 直接讀 .glb 的內容（圖片、骨架、動作）
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
 │   ├── blender/export_model.py ← 在 Blender 裡檢查並匯出 .glb
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
@@ -102,6 +104,7 @@ game-dev-flow/                  ← 工具本身
 {
   "name": "tower",
   "source": "script",
+  "steps": {},
   "ground_y": 0,
   "contract": { "bbox_min": [-1, 0, -1], "bbox_max": [1, 4, 1], "collision": true, "tolerance": 0.05 },
   "checks": { "max_triangles": 500, "max_materials": 3 },
@@ -111,6 +114,7 @@ game-dev-flow/                  ← 工具本身
 
 | 欄位 | 意思 |
 |---|---|
+| `steps` | 粗模以外多做哪些步驟，見下面「可選步驟」。`{}` 是只做粗模 |
 | `contract` | 接合規格，**遊戲依賴它**，改了要重新通過、重新發布 |
 | `contract.bbox_min`、`bbox_max` | 包住可見模型的最小方框的兩個角（公尺）。尺寸和原點位置都由它決定 |
 | `contract.collision` | 要不要碰撞 |
@@ -122,6 +126,38 @@ game-dev-flow/                  ← 工具本身
 | `views[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
 
 門的位置、握把這類方框表達不了的約定，寫在 spec.md。
+
+### 可選步驟（steps）
+
+新增模型時在介面勾選，之後可以在 spec.json 改。寫法是「步驟: 誰做」：
+
+```json
+"steps": { "uv": "script", "texture": "asset" }
+```
+
+| 步驟 | 名稱 | 規則 |
+|---|---|---|
+| `high` | 高模 | 要搭配拓撲或烘焙，不然細節進不了遊戲 |
+| `retopo` | 拓撲 | 要搭配高模 |
+| `uv` | 展 UV | |
+| `bake` | 烘焙 | 要搭配展 UV |
+| `texture` | 貼圖 | 要搭配展 UV |
+| `rig` | 綁骨架 | |
+| `anim` | 做動畫 | 可以不綁骨架，例如會開的門 |
+
+**這些步驟正在分批加入，還沒做好的先不能勾**，工具會在開工前說明。
+
+| 誰做 | 意思 |
+|---|---|
+| `script` | AI 寫腳本 |
+| `manual` | 你做 |
+| `asset` | 現成素材 |
+
+- `source` 是 `manual` 時，全部由你在 `source.blend` 做好，所以只能寫 `manual` 或 `asset`。
+- 搭配不起來的勾選，開工前就會停下，不會叫 AI。
+- **沒勾卻做了也不會過**：沒勾貼圖、烘焙卻有圖片，沒勾骨架卻有骨頭，沒勾動畫卻有動作。
+- 用 Blender 節點做的花紋（雜訊、波紋、漸層…）匯出後會不見，要先烘焙成圖片，沒烘焙會被擋。
+- **沒有 `steps` 的舊規格照原本的方式檢查**，通過和發布紀錄都還有效。替舊模型加上 `steps` 等於改規格，要重新過關、重新發布。
 
 ## 遊戲的約定
 
