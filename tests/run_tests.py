@@ -13,6 +13,9 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'gates'))
+from godot_common import clean_temps
+clean_temps()                                       # 超過一天的測試副本（測試沒過時留下的）
 
 
 def run(f):

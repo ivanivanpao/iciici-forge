@@ -7,10 +7,10 @@
 --source 是 .py（AI 寫的 build_model.py）或 .blend（人手動做的），走同一套檢查。
 輸出 <out>/model.glb、截圖、gate-result.json。全部通過回傳 0，沒過回傳 1。
 """
-import argparse, ast, contextlib, json, os, shutil, subprocess, sys, tempfile
+import argparse, ast, contextlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import NO_CONSOLE, NOTES, godot_bin, heavy_slot, run_godot, run_tree
+from godot_common import NO_CONSOLE, NOTES, drop_temp, godot_bin, heavy_slot, own_temp, run_godot, run_tree
 
 HERE = Path(__file__).resolve().parent
 BLENDER_TIMEOUT = 600
@@ -97,14 +97,14 @@ class Lab:
         self.glb = glb
 
     def __enter__(self):
-        self.dir = Path(tempfile.mkdtemp(prefix='flow-lab-'))
+        self.dir = own_temp('flow-lab-')
         shutil.copytree(HERE / 'godot_lab', self.dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot', 'incoming'))
         (self.dir / 'incoming').mkdir()
         shutil.copy(self.glb, self.dir / 'incoming' / 'model.glb')
         return self.dir
 
     def __exit__(self, *_):
-        shutil.rmtree(self.dir, ignore_errors=True)
+        drop_temp(self.dir)
 
 
 def view(glb, spec, viewport):

@@ -10,8 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOWER = ROOT / 'tests' / 'fixtures' / 'models' / 'tower'
-T = Path(tempfile.mkdtemp(prefix='flow-gates-'))
 sys.path.insert(0, str(ROOT / 'gates'))
+from godot_common import drop_temp, own_temp
+T = own_temp('flow-gates-', keep=True)
 import model_gate as G
 sys.stdout.reconfigure(encoding='utf-8')
 bad, total = [], 0

@@ -135,6 +135,26 @@ r = fake_import('bad ok'); check('真正的匯入錯誤 → 不重試', r[:3] ==
 r = fake_import('other ok'); check('別種當掉 → 不重試', r[:3] == (False, 'ok', 0), r)
 r = fake_import('crash ok', ('--quit-after', '1')); check('不是匯入（例如開機、情境測試）時當掉 → 不重試，遊戲的問題不會被蓋掉', r[:3] == (False, 'ok', 0), r)
 
+# ---------- 自動清掉沒收尾的暫存資料夾 ----------
+tdir = (TMP / 'systemp').resolve(); tdir.mkdir(); tenv = {'TEMP': str(tdir), 'TMP': str(tdir)}       # 用自己的暫存區，不碰真的
+make = f"import sys, time; sys.path.insert(0, r'{SB / 'gates'}'); import godot_common as G; d = G.own_temp('flow-%s-', keep=%s); (d / 'x.txt').write_text('x'); print(d, flush=True); time.sleep(%s)"
+made = lambda kind, keep=False: Path(subprocess.run([PY, '-c', make % (kind, keep, 0)], capture_output=True, text=True, env=dict(os.environ, **tenv)).stdout.strip())
+dead, kept, old = made('lab'), made('test', True), made('test', True)
+os.utime(old / GC.TEMP_MARK, (time.time() - 2 * 86400,) * 2)
+live_p = subprocess.Popen([PY, '-c', make % ('game', False, 60)], stdout=subprocess.PIPE, text=True, env=dict(os.environ, **tenv)); live = Path(live_p.stdout.readline().strip())
+nomark = tdir / 'flow-game-nomark'; nomark.mkdir(); (nomark / 'mine.txt').write_text('x')
+other = tdir / 'flow-other'; other.mkdir(); (other / GC.TEMP_MARK).write_text('{"by": "game-dev-flow"}')
+fake_m = tdir / 'flow-lab-fake'; fake_m.mkdir(); (fake_m / GC.TEMP_MARK).write_text('{"by": "someone"}')
+outside = TMP / 'outside'; outside.mkdir(); (outside / 'mine.txt').write_text('x'); (outside / GC.TEMP_MARK).write_text('{"by": "game-dev-flow"}')
+link = tdir / 'flow-lab-link'; subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(outside)], capture_output=True)
+rc, out = orch('add-check', '清暫存', **tenv)
+check('暫存：沒收尾的、放超過一天的測試副本 → 下一個工作開始時清掉，並說清了幾個', rc == 0 and not dead.exists() and not old.exists() and '清掉 2 個' in out, out[-500:])
+check('暫存：正在用的、剛留下來查原因的 → 不清', (live / 'x.txt').exists() and (kept / 'x.txt').exists())
+check('暫存：沒有記號、記號不對、名稱不對的 → 不碰', all(p.exists() for p in (nomark / 'mine.txt', other, fake_m)))
+check('暫存：連結到別處的資料夾 → 不碰，裡面的檔案還在', link.exists() and (outside / 'mine.txt').exists() and (outside / GC.TEMP_MARK).exists())
+kill(live_p); live_p.wait(); rc, out = orch('add-check', '再清一次', **tenv)
+check('暫存：用完之後就會清', not live.exists() and '清掉 1 個' in out, out[-500:])
+
 # ---------- 工具結束：它開的程式一起結束，連躲到背景的也是 ----------
 BEAT = TMP / 'beat.txt'
 bg = f"import os, time\nfor i in range(600):\n    open(r'{BEAT}', 'w').write(str(os.getpid()) + ' ' + str(time.time())); time.sleep(0.1)"

@@ -3,7 +3,7 @@
 為什麼不能只看回傳碼：Godot 4 在腳本壞掉、場景載不起來時，常常還是回傳 0。
 所以要同時符合：回傳碼 0、log 有預期的標記、log 沒有錯誤、沒有逾時。
 """
-import contextlib, os, re, shutil, subprocess, sys, time
+import contextlib, json, os, re, shutil, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
@@ -47,6 +47,65 @@ def godot_bin():
     if not exe:
         raise SystemExit('找不到 Godot：請設定環境變數 GODOT（Windows 用檔名帶 _console 的執行檔）')
     return exe
+
+
+# ---------- 系統暫存區裡的資料夾 ----------
+# 平常用完就刪。被強制停止、當掉時會留下來，所以建立時放一個記號檔並一直開著：
+# 有記號才是這套工具建的；記號還開著（Windows 上改不了名字）代表有程式正在用。兩個都確定了才清。
+TEMP_MARK = '.flow-temp.json'
+TEMP_RE = re.compile(r'flow-(visual|lab|game|gate|gates|test)-[^\\/]+$')
+KEEP_SEC = 24 * 3600            # 測試沒過時特地留下來查原因的，留一天
+_marks = {}
+
+
+def rmtree(p):
+    """刪掉工具自己建的資料夾。Windows 上 git 的檔案是唯讀的，要先改成可寫才刪得掉"""
+    def retry(f, path, _):
+        os.chmod(path, stat.S_IWRITE); f(path)
+    shutil.rmtree(p, onerror=retry)
+
+
+def own_temp(prefix, keep=False, name=None):
+    """在系統暫存區建一個資料夾並放上記號。keep：程式結束後先留一天再清。name：用固定的名稱；已經有同名的就照用，但那不是這次建的，不放記號"""
+    if name:
+        d = Path(tempfile.gettempdir()) / name
+        if d.exists():
+            return d
+        d.mkdir()
+    else:
+        d = Path(tempfile.mkdtemp(prefix=prefix))
+    f = open(d / TEMP_MARK, 'w', encoding='utf-8')
+    json.dump({'by': 'game-dev-flow', 'keep': keep}, f); f.flush()
+    _marks[d] = f
+    return d
+
+
+def drop_temp(d):
+    """用完了：放開記號並刪掉。不是這個程式建的就不動；刪不掉（有程式還開著裡面的檔案）留給下次 clean_temps"""
+    f = _marks.pop(d, None)
+    if f:
+        f.close()
+        with contextlib.suppress(OSError):
+            rmtree(d)
+
+
+def clean_temps():
+    """清掉以前沒收尾、留在系統暫存區的資料夾，回傳清掉幾個。只清有記號、名稱符合、直接在暫存區底下、而且沒有程式在用的"""
+    base, n = Path(tempfile.gettempdir()).resolve(), 0
+    if os.name != 'nt':                          # 別的系統看不出記號還有沒有人開著
+        return 0
+    for m in sorted(base.glob('flow-*/.flow-temp.*')):
+        d = m.parent
+        try:
+            info = json.loads(m.read_text('utf-8'))
+            if not TEMP_RE.match(d.name) or d.resolve() != base / d.name or not isinstance(info, dict) or info.get('by') != 'game-dev-flow' \
+                    or (info.get('keep') and time.time() - m.stat().st_mtime < KEEP_SEC):
+                continue
+            os.replace(m, d / '.flow-temp.old')   # 還有程式開著記號就會失敗；清到一半沒清完的，下次看到 .old 再清
+            rmtree(d); n += 1
+        except (OSError, ValueError):
+            continue
+    return n
 
 
 class Leash:

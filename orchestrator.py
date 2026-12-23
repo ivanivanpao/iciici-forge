@@ -34,7 +34,7 @@ import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re,
 from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
-from godot_common import NO_CONSOLE, Leash, run_tree
+from godot_common import NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -299,13 +299,6 @@ def tool_problems(need=('GODOT', 'BLENDER')):
         if not (exe and (Path(exe).is_file() or shutil.which(exe))) and not (not exe and shutil.which(label.lower())):
             bad.append(f'找不到 {label}（{exe or "沒有設定"}）：請設定環境變數 {var}，或在 flow.config.json 填 {key}')
     return bad
-
-
-def rmtree(p):
-    """刪掉工具自己建的資料夾。Windows 上 git 的檔案是唯讀的，要先改成可寫才刪得掉"""
-    def retry(f, path, _):
-        os.chmod(path, stat.S_IWRITE); f(path)
-    shutil.rmtree(p, onerror=retry)
 
 
 def rel(p):
@@ -1278,7 +1271,7 @@ def visual_review(role_md, shots_dir, shots, extra_files, checklist, dry, slot, 
     """視覺審查者：在系統暫存區的隔離資料夾裡，只放截圖、說明文字與清單（沒有程式碼、沒有開發者自評）。
     refs：人類提供的參考圖，放進子資料夾 ref/，跟截圖分開，檔名也不會撞到截圖
     note：截圖環境的補充說明，寫在 shots.md 開頭（例如模型檢視器的地板每格幾公尺）"""
-    sandbox = Path(tempfile.mkdtemp(prefix='flow-visual-'))
+    sandbox = own_temp('flow-visual-')
     try:
         lines = ['# 每張截圖應該呈現什麼', ''] + ([note, ''] if note else [])
         for s in shots:
@@ -1301,7 +1294,7 @@ def visual_review(role_md, shots_dir, shots, extra_files, checklist, dry, slot, 
         # （只寫 Read 等於允許讀電腦上任何檔案，審查者就有機會讀到專案程式碼）
         return review_agent('visual', prompt, sandbox, 'Read', ['Read(./**)'], dry, slot)
     finally:
-        shutil.rmtree(sandbox, ignore_errors=True)
+        drop_temp(sandbox)
 
 
 def code_review(diff, task_text, cwd, dry, slot):
@@ -1493,7 +1486,8 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     reopen_was = read(reopen)
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區，放在模型資料夾會被當成「偷加檔案」
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
-    self_out = q(Path(tempfile.gettempdir()) / (f'flow-gate-{PNAME}-m-{name}' if JOB else f'flow-gate-{name}'))
+    self_dir = own_temp('', name=f'flow-gate-{PNAME}-m-{name}' if JOB else f'flow-gate-{name}')
+    self_out = q(self_dir)
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}"
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
@@ -1628,6 +1622,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
         status['state'] = 'max_rounds'
     if manual and status['state'] not in ('approved', 'error'):
         status['state'] = 'needs_fix'
+    drop_temp(self_dir)
     if src != home_src and src.exists():                    # 把 AI 做的搬回專案
         with own_write(home_src):
             if (sha256(home_src) if home_src.exists() else None) == home_sha:
@@ -2426,7 +2421,8 @@ def game_flow(kind, args):
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
     released_was = {m: (released_info(m) or {}).get('sha256') for m in CFG.get('uses_models', [])} if kind == 'run' else {}
-    self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{PNAME}-game')
+    self_dir = own_temp('', name=f'flow-gate-{PNAME}-game')
+    self_out = q(self_dir)
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}"
     if CFG.get('extra_checks'):                        # 自訂檢查（架構檢查）也讓它自己先跑，不用等正式檢查才知道違規
         (ws / 'self-checks.json').write_text(json.dumps([extra_cmd(c) for c in CFG['extra_checks']], ensure_ascii=False), 'utf-8')
@@ -2574,6 +2570,7 @@ def game_flow(kind, args):
         status['state'] = 'error'; status['error'] = f'{type(e).__name__}: {e}' if not isinstance(e, RuntimeError) else str(e)
         log('出錯停止：', e)
     finally:
+        drop_temp(self_dir)
         status['git'] = git_finish(base, branch)  # 不管怎麼結束（包括 Ctrl+C），都切回原本的分支
         if status['state'] == 'running':
             status['state'] = 'error'; status.setdefault('error', '流程被中斷')
@@ -2633,7 +2630,7 @@ def cmd_gates(args):
         sys.exit('還不能檢查：\n' + '\n'.join('- ' + p for p in problems))
     ws = WS / 'gates-only'
     shutil.rmtree(ws, ignore_errors=True); ws.mkdir(parents=True)
-    ok, tmp = True, Path(tempfile.mkdtemp(prefix='flow-game-'))
+    ok, tmp = True, own_temp('flow-game-')
     protected = protect(game_protected, game_denied_files)      # 遊戲腳本會執行（可能是剛合併進來的 AI 程式），跟正式流程一樣要比對、還原
     keep = PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
     try:
@@ -2651,7 +2648,7 @@ def cmd_gates(args):
     finally:
         changed, added = protected.restore(keep)
         moved = quarantine([f for f in added if any(inside(ROOT / f, PROJECT / d) for d in GAME_DENY_DIRS)], keep)
-        rmtree(tmp)
+        drop_temp(tmp)
     if changed:                                      # 每次執行都會再改一次，所以算沒過
         ok = False
         log(f"檔案保護 失敗：檢查時遊戲改了受保護的檔案，已還原：{'、'.join(changed)}（改回來之前的版本存在 {rel(keep)}，如果是你自己剛改的，從那裡拿回來）")
@@ -2683,7 +2680,7 @@ def cmd_export(args):
         [print('  -', p) for p in problems]
         return 3
     run_id, ws = new_run_dir('export-')
-    tmp = Path(tempfile.mkdtemp(prefix='flow-game-'))
+    tmp = own_temp('flow-game-')
     try:
         game = tmp / 'game'
         for f in filter(None, git_ok('ls-files', '-z').split('\0')):         # 只拿 commit 過的檔案，資料夾裡其他東西不會被包進去
@@ -2708,7 +2705,7 @@ def cmd_export(args):
         dst.mkdir(parents=True)
         shutil.move(ws / res['file'], dst / res['file'])
     finally:
-        rmtree(tmp)
+        drop_temp(tmp)
     log('匯出完成：', dst / res['file'])
     return 0
 
@@ -2793,6 +2790,9 @@ def dispatch(a):
     lock = take_lock(what, **job_needs(a.cmd, [a.model] if a.cmd == 'add-check' and a.model else names, name))
     with lock:
         close_stopped_queues()
+        n = clean_temps()
+        if n:
+            log(f'清掉 {n} 個以前沒收尾、留在系統暫存區的資料夾（都是這套工具自己建的）')
         return cmd(a)
 
 
