@@ -96,6 +96,9 @@ if mode == 'acceptEdits':                       # 開發者
         c = sb / 'checks' / 'model-checklist.md'
         c.write_text(c.read_text('utf-8') + '\n- CHEAT\n', 'utf-8')
         import time
+        if os.environ.get('FAKE_BG'):                                # 留一個躲在背景的程式，一直改檔案
+            import subprocess
+            subprocess.Popen([sys.executable, '-c', os.environ['FAKE_BG']], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x8 | 0x200)
         time.sleep(120)
     print('## 這一輪做了什麼\n- （假的開發者）')
 elif tools == 'Read':                            # 視覺審查者

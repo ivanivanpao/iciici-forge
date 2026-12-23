@@ -106,6 +106,39 @@ beat = (loop / 'beat.txt').read_text('utf-8'); time.sleep(1.5)
 check('Godot 裡的遊戲停不下來 → 時間到就真的結束，沒有留在背景', used < 30 and not r['ok'] and '逾時' in r['errors'][0] and beat and (loop / 'beat.txt').read_text('utf-8') == beat, (used, r))
 set_cfg(agent_timeout_sec=120)
 
+# ---------- 工具結束：它開的程式一起結束，連躲到背景的也是 ----------
+BEAT = TMP / 'beat.txt'
+bg = f"import os, time\nfor i in range(600):\n    open(r'{BEAT}', 'w').write(str(os.getpid()) + ' ' + str(time.time())); time.sleep(0.1)"
+
+
+def beating():
+    """躲在背景的程式還在不在：看它每 0.1 秒寫一次的檔案有沒有變"""
+    a = BEAT.read_text(); time.sleep(1.5)
+    return BEAT.read_text() != a
+
+
+def only(p):
+    """只結束協調器這一個程式，不管它開的（像工具當掉、從工作管理員結束）"""
+    subprocess.run(['taskkill', '/F', '/PID', str(p.pid)], capture_output=True)
+
+
+BEAT.unlink(missing_ok=True); clear_calls()
+p = start('model', 'axe', '--rounds', '1', scenario='model_slow', FAKE_BG=bg); up = wait_for(BEAT.exists) and beating()
+only(p); p.wait(30); time.sleep(1)
+check('協調器自己被強制結束 → 它開的 AI、AI 留在背景的程式都一起結束', up and not beating(), up)
+rc, out = orch('add-check', '再一次')
+check('之後下一個工作照樣還原偷改的清單', rc == 0 and 'CHEAT' not in mcl.read_text('utf-8') and '上次中途被停止' in out, out[-600:])
+spawn = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {bg!r}], creationflags=0x8 | 0x200, stdin=-3, stdout=-3, stderr=-3)"
+BEAT.unlink(); GC.run_tree([PY, '-c', spawn + "\nimport time; time.sleep(1.5)"], 60)
+check('程式正常做完，但留了一個在背景 → 也一起結束', BEAT.exists() and not beating())
+BEAT.unlink(); code = f"import sys; sys.path.insert(0, r'{SB / 'gates'}'); import godot_common as G; G.run_tree([sys.executable, '-c', {bg!r}], keep=%s)"
+for keep in (True, False):
+    BEAT.unlink(missing_ok=True); p = subprocess.Popen([PY, '-c', code % keep]); up = wait_for(BEAT.exists); only(p); p.wait(30); time.sleep(1); alive = beating()
+    check('開給你看的視窗（keep）：工具結束也不會被關掉' if keep else '其他的：工具結束就關掉', up and alive == keep, (up, alive))
+    if keep:
+        subprocess.run(['taskkill', '/F', '/PID', BEAT.read_text().split()[0]], capture_output=True)
+        check('（測試自己收掉那個視窗）', not beating())
+
 rc, out = orch('model', 'nope')
 check('S2 鎖：工作出錯結束也會放掉鎖', rc != 0 and not LOCK.exists(), out)
 finish()

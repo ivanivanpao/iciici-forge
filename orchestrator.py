@@ -34,7 +34,7 @@ import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re,
 from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
-from godot_common import run_tree
+from godot_common import Leash, run_tree
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -243,10 +243,10 @@ def log(*a):
     print(time.strftime('[%H:%M:%S]'), *a, flush=True)
 
 
-def sh(cmd, cwd, timeout=900, env=None):
-    """執行一行指令，回傳 (回傳碼, 輸出文字)"""
+def sh(cmd, cwd, timeout=900, env=None, keep=False):
+    """執行一行指令，回傳 (回傳碼, 輸出文字)。keep：開給你看的視窗，工具結束時不要跟著關掉"""
     try:
-        r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env)
+        r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env, keep=keep)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
     except subprocess.TimeoutExpired:
         return 124, f'逾時（{timeout} 秒）'
@@ -1707,15 +1707,16 @@ def queue_parallel(ws, q, max_rounds, dry):
                 cmd = [sys.executable, str(ROOT / 'orchestrator.py'), 'model', item['name'], '--project', PNAME, *(['--rounds', str(max_rounds)] if max_rounds else []), *(['--dry-run'] if dry else [])]
                 p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
                                      env=dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', FLOW_RESULT=str(ws / f"{item['name']}.result.json")))
+                leash = Leash(p)                       # 排隊的程式被強制結束時，它開的這些也一起結束
                 t = threading.Thread(target=pump, args=(item['name'], p), daemon=True); t.start()
-                running[item['name']] = (item, p, t)
-            for name, (item, p, t) in list(running.items()):
+                running[item['name']] = (item, p, t, leash)
+            for name, (item, p, t, leash) in list(running.items()):
                 res = read_result(item)
                 if res.get('run'):
                     item['run'] = res['run']
                 if p.poll() is None:
                     continue
-                t.join(5); del running[name]
+                t.join(5); leash.close(); del running[name]
                 if p.returncode == 4:                  # 別的工作佔滿了，或正在做同一個模型：等一下再試
                     item['state'], wait_until = 'waiting', time.time() + 5
                     if name not in told:
@@ -1731,8 +1732,8 @@ def queue_parallel(ws, q, max_rounds, dry):
                 save_queue(ws, q)
             time.sleep(0.3)
     finally:
-        for _, p, _ in running.values():
-            p.kill()
+        for _, p, _, leash in running.values():
+            p.kill(); leash.close()
 
 
 def model_queue(names, max_rounds, dry):
@@ -1847,7 +1848,7 @@ def cmd_lab(args):
         if not glb.exists():
             sys.exit('模型匯出失敗，沒有東西可以看。')
     log('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，關掉視窗就結束')
-    rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json'), ROOT, None, tool_env())
+    rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json'), ROOT, None, tool_env(), keep=True)
     if rc != 0:
         sys.exit('檢視器開啟失敗：' + tail(o, 1500))
 

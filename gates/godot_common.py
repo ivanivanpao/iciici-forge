@@ -49,11 +49,45 @@ def godot_bin():
     return exe
 
 
-def run_tree(cmd, timeout=None, input=None, **kw):
+class Leash:
+    """把開出去的程式「綁」在自己身上（Windows 的 Job Object）：放手時，它和它開的所有程式都會被系統結束，躲到背景的也一樣。
+    自己被強制結束、當掉時，系統會自動放手。不然 AI 寫的程式留在背景，可以趁工具不在時改保護快照，或在還原之後又改檔案。
+    只綁這裡開的程式，不綁自己；給你看的視窗（模型檢視器）不要綁，見 run_tree 的 keep"""
+    def __init__(self, p):
+        self.job = None
+        if os.name != 'nt':
+            return
+        import ctypes
+        from ctypes import wintypes as w
+
+        class Limits(ctypes.Structure):          # JOBOBJECT_EXTENDED_LIMIT_INFORMATION：只用到 flags，其他欄位是湊大小
+            _fields_ = [('times', ctypes.c_int64 * 2), ('flags', w.DWORD), ('sizes', ctypes.c_size_t * 2), ('active', w.DWORD), ('affinity', ctypes.c_size_t),
+                        ('priority', w.DWORD * 2), ('io', ctypes.c_uint64 * 6), ('memory', ctypes.c_size_t * 4)]
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = w.HANDLE, [w.LPVOID, w.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        k.CloseHandle.argtypes = [w.HANDLE]
+        self.release = k.CloseHandle
+        info = Limits(flags=0x2000)              # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE：最後一個握著它的人放手，就結束裡面所有程式
+        self.job = k.CreateJobObjectW(None, None)
+        ok = self.job and k.SetInformationJobObject(self.job, 9, ctypes.byref(info), ctypes.sizeof(info)) and k.AssignProcessToJobObject(self.job, int(p._handle))
+        if not ok and p.poll() is None:          # 已經自己結束的綁不了，沒關係
+            print(f'注意：程式 {p.pid} 綁不住（Windows 錯誤 {ctypes.get_last_error()}），工具被強制結束時它可能留在背景', file=sys.stderr, flush=True)
+
+    def close(self):
+        if self.job:
+            self.release(self.job)
+        self.job = None
+
+
+def run_tree(cmd, timeout=None, input=None, keep=False, **kw):
     """跟 subprocess.run(capture_output=True) 一樣，但逾時會連同它開的子程序一起結束。
-    只結束最外層的話，Godot 本體、AI 開的程式會繼續跑，還會讓工具一直等它們放開輸出，等於逾時沒有作用"""
+    只結束最外層的話，Godot 本體、AI 開的程式會繼續跑，還會讓工具一直等它們放開輸出，等於逾時沒有作用。
+    正常結束、或工具自己被強制結束時也一樣，它留在背景的程式會一起結束（見 Leash）。keep=True：開給你看的視窗，不要跟著工具關掉"""
     kw.setdefault('stdin', subprocess.PIPE if input is not None else subprocess.DEVNULL)
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    leash = None if keep else Leash(p)
     try:
         out, err = p.communicate(input, timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -68,6 +102,9 @@ def run_tree(cmd, timeout=None, input=None, **kw):
     except BaseException:                    # Ctrl+C
         p.kill()
         raise
+    finally:
+        if leash:
+            leash.close()
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
