@@ -5,7 +5,7 @@
   python game_gate.py --game <遊戲資料夾> --out <輸出資料夾> --models real          # 關卡 2
 
 --extra <清單.json>：先跑這些自訂檢查（例如架構檢查）。AI 自己檢查時用；協調器正式檢查時是另外跑的。
-順序由便宜到貴，前一步沒過就不跑後面（自訂檢查沒過還是會繼續，一次看到所有問題）：匯入 → 開機 → 全部腳本可編譯 → 單元測試 → 情境測試 → 截圖。
+順序由便宜到貴，前一步沒過就不跑後面（自訂檢查、音效用法沒過還是會繼續，一次看到所有問題）：匯入 → 開機 → 全部腳本可編譯 → 單元測試 → 情境測試 → 截圖。
 截圖那一步會跳出遊戲視窗，不要最小化。輸出 <out>/gate-result.json 和截圖；全部通過回傳 0，沒過回傳 1。
 """
 import argparse, json, os, re, subprocess, sys
@@ -32,6 +32,43 @@ def load_shots(game, spec):
     return shots, bad or ([] if shots else ['沒有任何截圖，視覺審查者沒有東西可以看'])
 
 
+SOUND_CALL_RE = re.compile(r'\bSounds\s*\.\s*(play|play_at|play_music|stop|count)\s*\(\s*')
+SOUND_BYPASS_RE = re.compile(r'\bAudioStream\w*|assets[/\\]+audio|\.(?:wav|ogg|mp3)\b|/root/Sounds')
+
+
+def sound_problems(game):
+    """程式用音效的方式對不對：名稱都在清單上、清單上的都有用到、沒有繞過 Sounds 自己播。只看文字，不執行"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'templates' / 'checks'))
+    from arch_check import strip_gd
+    names, used, bad = set(json.loads((game / 'assets' / 'audio' / 'sounds.json').read_text('utf-8'))), set(), []
+    for f in sorted(game.rglob('*')):
+        r = f.relative_to(game).as_posix()
+        if r.startswith(('addons/', '.godot/', '.git/', 'build/', 'assets/audio/')) or r in ('core/sounds.gd', 'core/test_driver.gd'):
+            continue
+        if f.suffix.lower() in ('.wav', '.ogg', '.mp3'):
+            bad.append(f'{r}：音檔不能自己放進遊戲，要先加進音效清單並發布')
+        if f.suffix not in ('.gd', '.tscn', '.tres'):
+            continue
+        text = f.read_text('utf-8', errors='replace')
+        text = strip_gd(text) if f.suffix == '.gd' else text
+        at = lambda i: f"{r}:{text.count(chr(10), 0, i) + 1}"
+        for m in SOUND_BYPASS_RE.finditer(text):
+            bad.append(f'{at(m.start())} 出現 {m[0]}：聲音只能用 Sounds.play("名稱")、Sounds.play_at("名稱", 位置)、Sounds.play_music("名稱")')
+        if f.suffix != '.gd':
+            continue
+        for m in re.finditer(r'(?<![\w.])Sounds\b(?!\s*\.\s*\w)', strip_gd(text, strings=True)):
+            bad.append(f'{at(m.start())} 不能把 Sounds 存進變數或傳出去，請直接寫 Sounds.play("名稱")')
+        for m in SOUND_CALL_RE.finditer(text):
+            n = re.compile(r'(["\'])(\w+)\1\s*[,)]').match(text, m.end())
+            if not n:
+                bad.append(f'{at(m.start())} Sounds.{m[1]}( 後面要直接寫音效名稱的字串，不能用變數或算出來的')
+            elif n[2] not in names:
+                bad.append(f'{at(m.start())} 音效清單裡沒有「{n[2]}」。清單上有：{"、".join(sorted(names)) or "（空的）"}')
+            elif m[1] in ('play', 'play_at', 'play_music') and not r.startswith(('test/', 'acceptance/')):
+                used.add(n[2])
+    return bad + [f'音效清單上的「{n}」沒有用到' for n in sorted(names - used)]
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding='utf-8')          # 輸出有中文；Windows 終端機預設不是 UTF-8
@@ -42,6 +79,7 @@ def main():
     ap.add_argument('--viewport', default='1280x720')
     ap.add_argument('--no-shots', action='store_true')
     ap.add_argument('--extra', help='自訂檢查的清單檔（JSON，一串指令），在遊戲資料夾裡執行')
+    ap.add_argument('--sounds', action='store_true', help='這個遊戲有音效功能：多檢查程式怎麼用音效')
     a = ap.parse_args()
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -82,6 +120,12 @@ def main():
 
     for cmd in json.loads(Path(a.extra).read_text('utf-8')) if a.extra else []:
         step('自訂檢查', extra(cmd))
+    if a.sounds:
+        try:
+            bad = sound_problems(game)
+        except (OSError, ValueError) as e:
+            bad = [f'讀不到 assets/audio/sounds.json：{e}']
+        step('音效用法', {'ok': not bad, 'errors': bad})
     names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')})
     ok = step('匯入', run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
         and step('開機', run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK')) \

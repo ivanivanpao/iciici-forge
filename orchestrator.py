@@ -28,6 +28,9 @@
   feedback [--note "…"]                   叫 AI 把試玩意見整理成驗收條件的草稿，並先試跑。還不會寫進驗收標準
   feedback try --numbers "1.名稱=2.5"     改草稿裡的數字，再試跑一次（不呼叫 AI）
   feedback apply --pick 1,3               你確認的那幾條寫進驗收標準
+  sound list                              音效清單和狀態（舊專案先用 sound setup 加入音效功能）
+  sound synth <名稱> --recipe jump --seed 3   用工具合成短音效（不用 AI）
+  sound check <名稱> / sound release <名稱>    檢查音檔有沒有壞 / 你聽過後發布
   export                                  匯出成 Windows 執行檔（要先通過 run），並開一次確認開得起來
   gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
@@ -217,6 +220,7 @@ def new_project(name, game='game', path=None):
         shutil.copytree(TEMPLATES / 'game', g, ignore=shutil.ignore_patterns('.godot', 'build'))
         pg = g / 'project.godot'
         pg.write_text(pg.read_text('utf-8').replace('config/name="New Game"', f'config/name="{name}"'), 'utf-8')
+        shutil.copytree(TEMPLATES / 'sounds', p / 'sounds')
         shutil.copytree(gut, g / 'addons' / 'gut')          # 連同它的授權檔 LICENSE.md
         rc, out = sh(['git', 'init', '-b', 'main'], g, 60)  # 做遊戲時會開 auto/ 分支，遊戲資料夾必須是 git 專案；只初始化，不 commit
         PROJECTS.mkdir(exist_ok=True)
@@ -678,7 +682,7 @@ def base_blob(h):
     return b if hashlib.sha256(b).hexdigest() == h else None
 
 
-FIXED_RE = re.compile(r'/(acceptance|addons/gut)/|/core/(models|model_slot|test_driver)\.gd$|/checks/[^/]+\.py$')
+FIXED_RE = re.compile(r'/(acceptance|addons/gut)/|/core/(models|model_slot|test_driver|sounds)\.gd$|/checks/[^/]+\.py$')
 
 
 def base_fixed(p):
@@ -861,7 +865,7 @@ def job_locks(cmd, names):
     if cmd == 'model':
         d = MODELS / names[0]
         return [P / 'checks' / 'model-checklist.md', *(d / f for f in ('spec.md', 'spec.json', 'checklist.md')), *ref_images(d)[0]]
-    used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))]
+    used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))] + ([sounds_file()] if sounds_on() else [])
     if cmd == 'gates':
         return [shots_file(), *used]
     return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *used] if cmd in ('code', 'run', 'feedback') else []
@@ -876,6 +880,8 @@ def job_needs(cmd, names, project):
                 'locks': job_locks(cmd, names)}
     if cmd in ('code', 'run', 'gates', 'export', 'feedback'):
         return {'resources': {f'game:{project}'}, 'locks': job_locks(cmd, names)}                             # 同一個遊戲一次只能有一個工作
+    if cmd == 'sound':
+        return {'resources': {f'sound:{project}'}, 'counted': False}
     target = names[0] if names else None                                      # 發布、撤回、加規則：馬上做完，只擋同一個模型
     return {'resources': {f'model:{project}/{target}'} if target else set(), 'counted': False}
 
@@ -2007,6 +2013,14 @@ GAME_DENY_DIRS = ('acceptance', 'assets/models', 'addons/gut', '.git')
 GAME_DENY_FILES = ('core/models.gd', 'core/model_slot.gd', 'core/test_driver.gd')
 
 
+def deny_dirs():
+    return GAME_DENY_DIRS + (('assets/audio',) if sounds_on() else ())
+
+
+def deny_files():
+    return GAME_DENY_FILES + (('core/sounds.gd',) if sounds_on() else ())
+
+
 def shots_file():
     f = (P / CFG['shots_spec']).resolve()
     return PROJECT / f.relative_to(HOME) if PROJECT != HOME and inside(f, HOME) else f       # 在副本裡做時，用副本裡的那一份
@@ -2014,10 +2028,10 @@ def shots_file():
 
 def game_denied_files():
     """遊戲資料夾裡 AI 不能改的檔案。.import、.uid 是 Godot 自動產生的，.git 是 git 自己在用的，都不列"""
-    files = [f for d in GAME_DENY_DIRS if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
+    files = [f for d in deny_dirs() if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
     hooks = HOME / '.git' / 'hooks'                     # git 在 commit 時會自動執行這裡的程式，不能讓 AI 放東西進去
     files += [f for f in [*(hooks.iterdir() if hooks.is_dir() else ()), HOME / '.git' / 'config'] if f.is_file()]
-    return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
+    return files + [f for f in [*(PROJECT / x for x in deny_files()), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
 
 
 def game_protected():
@@ -2086,7 +2100,7 @@ def verify_models(game):
 def game_gate_cmd(game, out, mode):
     """執行遊戲關卡（gates/game_gate.py）的指令。mode：placeholder 用方塊、real 用真模型"""
     return [sys.executable, str(ROOT / 'gates' / 'game_gate.py'), '--game', str(game), '--out', str(out), '--models', mode,
-            '--shots-spec', str(shots_file()), '--viewport', CFG['viewport']]
+            '--shots-spec', str(shots_file()), '--viewport', CFG['viewport'], *(['--sounds'] if sounds_on() else [])]
 
 
 def gate_game(game, out, mode):
@@ -2118,6 +2132,8 @@ def check_game(kind, out):
     if kind == 'run':
         log('關卡：模型是否已發布且沒被換過…')
         put('模型', verify_models(PROJECT))
+        if sounds_on():
+            put('音效', verify_sounds(PROJECT))
     for x in gate_extra():
         put(f"自訂檢查 `{x['cmd']}`", [] if x['rc'] == 0 else [tail(x['output'], 2500).strip()])
     log('關卡 1B：Godot 檢查（模型用方塊代替）…')
@@ -2146,6 +2162,360 @@ def models_context(kind='run'):
     return '\n\n'.join(parts) or '（這個遊戲沒有用到模型）'
 
 
+# ---------- 音效 ----------
+# 清單在專案的 sounds/sounds.json，音檔放 sounds/<名稱>.wav（.ogg、.mp3）。檢查通過、你聽過並發布，遊戲才會用到。
+# 有這份清單的專案才有音效功能；舊專案用 sound setup 加入。沒加入的，下面每一處都不會有任何影響。
+SOUND_KINDS = {'sfx': '短音效', 'music': '音樂'}
+SOUND_LICENSES = {'CC0-1.0': 'CC0（可商用，不必標作者）', 'CC-BY-3.0': 'CC BY 3.0（要標作者）', 'CC-BY-4.0': 'CC BY 4.0（要標作者）', 'OGA-BY-3.0': 'OGA-BY 3.0（要標作者）'}
+# 每種來源要填哪些欄位才能發布。作者：CC0 可以不填，其他要標作者的授權必填
+SOUND_SOURCES = {'synth': ('工具合成', ()), 'self': ('自己做的', ('author',)), 'download': ('下載的素材', ('title', 'url', 'license', 'downloaded_at')),
+                 'bought': ('買的', ('title', 'author', 'url', 'receipt', 'downloaded_at'))}
+SOUND_FIELDS = {'title': '作品名稱', 'author': '作者', 'url': '網址', 'license': '授權', 'downloaded_at': '取得日期', 'receipt': '購買憑證（訂單編號或收據放在哪裡）', 'changes': '改了什麼'}
+SOUND_NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,30}$')
+SOUNDS_AUTOLOAD = 'Sounds="*res://core/sounds.gd"'
+
+
+def sounds_file():
+    return P / 'sounds' / 'sounds.json'
+
+
+def sounds_on():
+    """這個專案有沒有音效功能"""
+    return bool(P) and sounds_file().is_file()
+
+
+def clean_sounds(items):
+    """檢查音效清單的格式，回傳整理過的清單；不對就丟出錯誤。來源可以先不填，發布時才要填齊"""
+    if not isinstance(items, list):
+        raise ValueError('音效清單要是陣列')
+    out = []
+    for i, s in enumerate(items, 1):
+        if not isinstance(s, dict) or not isinstance(s.get('name'), str) or not SOUND_NAME_RE.match(s['name']):
+            raise ValueError(f'第 {i} 個音效的名稱只能用小寫英文、數字、底線，開頭是英文')
+        n, vol, src = s['name'], s.get('volume_db', 0), s.get('source') or {}
+        if n in [x['name'] for x in out]:
+            raise ValueError(f'音效名稱 {n} 重複')
+        if s.get('kind') not in SOUND_KINDS:
+            raise ValueError(f'音效 {n} 的種類只能是 sfx 或 music')
+        if type(vol) not in (int, float) or not -60 <= vol <= 12:
+            raise ValueError(f'音效 {n} 的音量要在 -60 到 12（dB）之間')
+        if not isinstance(src, dict) or src.get('type') not in (None, *SOUND_SOURCES) or not all(isinstance(v, (str, int)) for v in src.values()):
+            raise ValueError(f'音效 {n} 的來源格式不對')
+        if src.get('license') and src['license'] not in SOUND_LICENSES:
+            raise ValueError(f"音效 {n} 的授權 {src['license']} 不能用，只收：{'、'.join(SOUND_LICENSES)}")
+        out.append({'name': n, 'kind': s['kind'], 'when': str(s.get('when') or '').strip(), 'loop': bool(s.get('loop')), 'volume_db': vol, 'source': {k: v for k, v in src.items() if v != ''}})
+    return out
+
+
+def sound_list():
+    """音效清單；沒有音效功能就是空的。格式壞掉會丟出 ValueError"""
+    if not sounds_on():
+        return []
+    try:
+        return clean_sounds(json.loads(sounds_file().read_text('utf-8'))['sounds'])
+    except (KeyError, TypeError, json.JSONDecodeError) as e:
+        raise ValueError(f'sounds/sounds.json 的格式不對：{type(e).__name__}: {e}')
+
+
+def save_sounds(items):
+    items = clean_sounds(items)
+    with user_write(sounds_file()):
+        sounds_file().write_text(json.dumps({'sounds': items}, ensure_ascii=False, indent=2) + '\n', 'utf-8', newline='\n')
+
+
+def sound_source_problems(s):
+    """來源和授權還缺什麼"""
+    src = s['source']
+    if not src.get('type'):
+        return ['還沒選來源']
+    need = SOUND_SOURCES[src['type']][1] + (('author',) if str(src.get('license', '')).find('BY') >= 0 else ())
+    miss = [SOUND_FIELDS[k] for k in dict.fromkeys(need) if not str(src.get(k, '')).strip()]
+    return [f"來源還沒填：{'、'.join(miss)}"] if miss else []
+
+
+def sound_audio(name):
+    """你放的音檔 sounds/<名稱>.<副檔名>；沒有就是 None"""
+    return next((f for e in ('.wav', '.ogg', '.mp3') for f in [P / 'sounds' / (name + e)] if f.is_file()), None)
+
+
+def sound_released(name):
+    """發布紀錄；沒發布就是 None"""
+    try:
+        return json.loads(read(P / 'sounds' / '_released' / name / 'release.json'))
+    except ValueError:
+        return None
+
+
+def sound_checks():
+    """最近一次檢查的結果 {名稱: {sha256, kind, ok, errors, …}}"""
+    try:
+        return json.loads(read(WS / 'sound-checks.json', '{}'))
+    except ValueError:
+        return {}
+
+
+def released_sound_file(s):
+    """已發布、而且沒被換掉的音檔；不能用就丟出原因"""
+    r = sound_released(s['name'])
+    if not r:
+        raise ValueError(f"音效 {s['name']} 還沒發布")
+    f = P / 'sounds' / '_released' / s['name'] / r['file']
+    if not f.is_file() or sha256(f) != r['sha256']:
+        raise ValueError(f"音效 {s['name']} 的發布檔與紀錄不符（被改動過）")
+    if r['kind'] != s['kind']:
+        raise ValueError(f"音效 {s['name']} 發布之後改過種類，請重新檢查並發布")
+    return f
+
+
+def released_sound_problems():
+    bad = []
+    for s in sound_list():
+        try:
+            released_sound_file(s)
+        except ValueError as e:
+            bad.append(str(e))
+    return bad
+
+
+def put_sounds(game, items):
+    """把清單和已發布的音檔放進遊戲的 assets/audio/（整個資料夾都由工具管）。items：{名稱: {kind, loop, volume_db}}。還沒發布的先空著，遊戲會用短嗶聲代替"""
+    from sound_gate import EXTS, WAV_IMPORT
+    d = Path(game) / 'assets' / 'audio'
+    d.mkdir(parents=True, exist_ok=True)
+    out, keep = {}, {'sounds.json'}
+    for n, s in items.items():
+        try:
+            src = released_sound_file({'name': n, **s})
+        except ValueError:
+            src = None
+        dst = d / (n + src.suffix) if src else None
+        if src:
+            shutil.copyfile(src, dst)
+            imp = dst.with_name(dst.name + '.import')
+            if src.suffix == '.wav' and not imp.exists():
+                imp.write_text(WAV_IMPORT, 'utf-8', newline='\n')
+            keep |= {dst.name, imp.name}
+        out[n] = {**s, 'file': dst.name if dst else ''}
+    for f in d.iterdir():                                   # 清單上拿掉的、換了格式的舊檔
+        if f.name not in keep and f.name.removesuffix('.import').endswith(EXTS):
+            f.unlink()
+    (d / 'sounds.json').write_text(json.dumps(out, ensure_ascii=False, indent=2, sort_keys=True) + '\n', 'utf-8', newline='\n')
+
+
+def sound_spec():
+    """程式要照著寫的部分 {名稱: {kind, loop, volume_db}}，不含來源、說明"""
+    return {s['name']: {k: s[k] for k in ('kind', 'loop', 'volume_db')} for s in sound_list()}
+
+
+def sync_sounds(game):
+    if sounds_on():
+        put_sounds(game, sound_spec())
+
+
+def game_sounds(game):
+    """遊戲裡實際放了哪些音效 {名稱: {kind, loop, volume_db, sha256}}"""
+    d = Path(game) / 'assets' / 'audio'
+    items = json.loads(read(d / 'sounds.json', '{}')) if sounds_on() else {}
+    return {n: {**{k: s[k] for k in ('kind', 'loop', 'volume_db')}, 'sha256': sha256(d / s['file']) if s['file'] and (d / s['file']).is_file() else None} for n, s in items.items()}
+
+
+def verify_sounds(game):
+    """遊戲裡的音檔要跟發布的一模一樣"""
+    bad, have = released_sound_problems(), game_sounds(game)
+    return bad or [f"遊戲裡的音效 {s['name']} 跟發布的版本不一樣（assets/audio/）" for s in sound_list() if have.get(s['name'], {}).get('sha256') != sound_released(s['name'])['sha256']]
+
+
+def sounds_changed(old, kind):
+    """通過之後音效改過哪些。名稱、種類、循環影響程式，兩關都要重來；音量和音檔只影響關卡 2"""
+    now = {n: {**s, 'sha256': (sound_released(n) or {}).get('sha256')} for n, s in sound_spec().items()}
+    keys = ('kind', 'loop') + (('volume_db', 'sha256') if kind == 'run' else ())
+    pick = lambda d, n: d.get(n) and {k: d[n].get(k) for k in keys}
+    return sorted(n for n in {*old, *now} if pick(old, n) != pick(now, n))
+
+
+def sounds_context():
+    """給遊戲開發者看的音效說明；沒有音效功能就是空的"""
+    if not sounds_on():
+        return ''
+    use = lambda s: f'Sounds.play_music("{s["name"]}")' if s['kind'] == 'music' else f'Sounds.play("{s["name"]}")，有位置的用 Sounds.play_at("{s["name"]}", 位置)'
+    rows = [f"- `{s['name']}`（{SOUND_KINDS[s['kind']]}{'，循環播放' if s['loop'] else ''}）：{s['when'] or '（沒寫什麼時候播）'}。用 {use(s)}" for s in sound_list()]
+    return '\n\n# 遊戲用到的音效\n' + ('\n'.join(rows) or '（清單是空的：這個遊戲目前沒有音效，不要自己加）') + '\n'
+
+
+def cmd_sound(args):
+    """音效：setup 加入功能；list 看狀態；synth 用工具合成；check 檢查；release 發布"""
+    try:
+        if args.action != 'setup' and not sounds_on():
+            raise ValueError('這個專案還沒有音效功能。先執行 sound setup（或介面的「音效」頁按「加入音效功能」）')
+        if args.action in ('synth', 'check', 'release'):
+            s = next((s for s in sound_list() if s['name'] == args.name), None)
+            if not s:
+                raise ValueError(f'清單裡沒有音效 {args.name}。先加進 sounds/sounds.json（或介面的「音效」頁）')
+            return {'synth': sound_synth, 'check': sound_check, 'release': sound_release}[args.action](s, args)
+        return {'setup': sound_setup, 'list': sound_show}[args.action]()
+    except (ValueError, RuntimeError) as e:
+        print(f'沒有完成：{e}')
+        return 3
+
+
+def sound_state(s):
+    """一個音效現在到哪一步：none 沒有音檔、unchecked 還沒檢查、failed 沒過、ready 等你聽過發布、released 已發布"""
+    f, rel_, chk = sound_audio(s['name']), sound_released(s['name']), sound_checks().get(s['name'])
+    try:
+        ok = bool(released_sound_file(s))
+    except ValueError:
+        ok = False
+    if ok and (not f or sha256(f) == rel_['sha256']):
+        return 'released'
+    if not f:
+        return 'none'
+    if not chk or chk['sha256'] != sha256(f) or chk['kind'] != s['kind']:
+        return 'unchecked'
+    return 'ready' if chk['ok'] else 'failed'
+
+
+SOUND_STATE = {'none': '還沒有音檔', 'unchecked': '還沒檢查', 'failed': '檢查沒過', 'ready': '通過檢查，等你聽過再發布', 'released': '已發布'}
+
+
+def sound_show():
+    for s in sound_list():
+        print(f"  {s['name']:16s} {SOUND_KINDS[s['kind']]}  {SOUND_STATE[sound_state(s)]}", '；'.join(sound_source_problems(s)))
+    if not sound_list():
+        print('  （清單是空的）')
+    return 0
+
+
+def keep_old_sound(name):
+    """要換音檔了：舊的搬到 sounds/_old/，不刪除"""
+    f = sound_audio(name)
+    if f:
+        d = P / 'sounds' / '_old'; d.mkdir(exist_ok=True)
+        dst = d / f'{name}-{datetime.datetime.now():%Y%m%d-%H%M%S-%f}{f.suffix}'
+        with own_write(f, dst):
+            shutil.move(f, dst)
+
+
+def set_sound(name, data, ext, source=None):
+    """放進一個音檔（介面上傳、工具合成都用這個）。source：順便更新清單上的來源"""
+    items = sound_list()
+    s = next((s for s in items if s['name'] == name), None)
+    if not s:
+        raise ValueError(f'清單裡沒有音效 {name}，請先存清單')
+    if ext not in ('.wav', '.ogg', '.mp3'):
+        raise ValueError('音檔只收 .wav、.ogg、.mp3')
+    if source or s['source'].get('type') == 'synth':
+        s['source'] = source or {}                          # 本來是合成的，換成別的檔案，來源要重填
+        save_sounds(items)
+    keep_old_sound(name)
+    f = P / 'sounds' / (name + ext)
+    with own_write(f):
+        f.write_bytes(data)
+
+
+def sound_synth(s, args):
+    import synth
+    if args.recipe not in synth.RECIPES or args.seed is None or args.seed < 1:
+        raise ValueError(f"--recipe 要是 {'、'.join(synth.RECIPES)} 其中一個，--seed 是 1 以上的編號")
+    if s['kind'] != 'sfx':
+        raise ValueError('工具只會合成短音效，音樂請用自己的檔案或下載的素材')
+    set_sound(s['name'], synth.render(args.recipe, args.seed), '.wav', {'type': 'synth', 'recipe': args.recipe, 'seed': args.seed})
+    log(f"已合成 {s['name']}（{synth.RECIPES[args.recipe][0]}，編號 {args.seed}）")
+    return sound_check(s, args)
+
+
+def sound_check(s, args=None):
+    """用程式檢查音檔有沒有壞。好不好聽要你自己聽"""
+    f = sound_audio(s['name'])
+    if not f:
+        raise ValueError(f"還沒有音檔，請放 sounds/{s['name']}.wav（或 .ogg、.mp3）")
+    out = own_temp('flow-gate-')
+    try:
+        h = sha256(f)
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'sound_gate.py'), '--file', str(f), '--kind', s['kind'], '--out', str(out)], ROOT, gate_wait(600), tool_env())
+        r = out / 'sound-result.json'
+        res = json.loads(r.read_text('utf-8')) if r.exists() else {'ok': False, 'errors': ['檢查程式當掉：' + tail(o, 800)]}
+    finally:
+        drop_temp(out)
+    WS.mkdir(exist_ok=True)
+    write_json(WS / 'sound-checks.json', {**sound_checks(), s['name']: {**res, 'sha256': h, 'kind': s['kind']}})
+    log(f"{s['name']}：" + (f"通過檢查（{res['length']:.2f} 秒，最大音量 {res['peak_db']} dB）。聽過覺得可以，再發布" if res['ok'] else '沒過'))
+    [print('  -', e) for e in res['errors']]
+    return 0 if res['ok'] else 1
+
+
+def sound_release(s, args=None):
+    """你聽過、確認可以用：把這個音檔放進發布區。遊戲只會用發布區的"""
+    f, state = sound_audio(s['name']), sound_state(s)
+    if state == 'released':
+        log(f"{s['name']} 已經是發布的版本了")
+        return 0
+    if state != 'ready':
+        raise ValueError(f"{s['name']} 不能發布：{SOUND_STATE[state]}" + ('：' + '；'.join(sound_checks()[s['name']]['errors']) if state == 'failed' else ''))
+    if sound_source_problems(s):
+        raise ValueError(f"{s['name']} 不能發布：{'；'.join(sound_source_problems(s))}")
+    d, old = P / 'sounds' / '_released' / s['name'], sound_released(s['name']) or {'version': 0}
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / f"v{old['version'] + 1}{f.suffix}"
+    with own_write(dst):
+        shutil.copyfile(f, dst)
+    write_json(d / 'release.json', {'version': old['version'] + 1, 'file': dst.name, 'sha256': sha256(dst), 'kind': s['kind'], 'source': s['source'],
+                                    'released_at': datetime.datetime.now().isoformat(timespec='seconds')})
+    log(f"已發布 {s['name']} v{old['version'] + 1}")
+    return 0
+
+
+def sound_setup():
+    """幫舊專案加入音效功能：遊戲多 core/sounds.gd 和一行 Autoload，架構檢查允許它。你改過的檔案只加需要的那一行，加不進去就停下說明"""
+    if sounds_on():
+        log('這個專案已經有音效功能了')
+        return 0
+    if dirty_files() or user_ref() != 'HEAD' or git_ok('rev-parse', '--abbrev-ref', 'HEAD') == 'HEAD':
+        raise RuntimeError('遊戲資料夾要在你的分支上，而且沒有還沒 commit 的修改。請先處理：\n' + tail('\n'.join(dirty_files()), 1500))
+    new, tpl = {}, TEMPLATES / 'game'
+    for f in ('core/sounds.gd', 'assets/audio/sounds.json'):
+        if (PROJECT / f).exists() and read(PROJECT / f).strip() != read(tpl / f).strip():
+            raise RuntimeError(f'遊戲裡已經有別的 {f}，不能覆蓋。請先改名或移走')
+        new[PROJECT / f] = read(tpl / f)
+    pg = read(PROJECT / 'project.godot')
+    if not re.search(r'^Sounds\s*=', pg, re.M):
+        new[PROJECT / 'project.godot'] = re.sub(r'^\[autoload\][^\n]*\n\n?', lambda m: m[0] + SOUNDS_AUTOLOAD + '\n', pg, count=1, flags=re.M) if re.search(r'^\[autoload\]', pg, re.M) else pg.rstrip() + f'\n\n[autoload]\n\n{SOUNDS_AUTOLOAD}\n'
+    elif SOUNDS_AUTOLOAD not in pg:
+        raise RuntimeError('project.godot 已經有別的 Autoload 叫 Sounds，請先改名')
+    arch = P / 'checks' / 'arch_check.py'
+    text = read(arch)
+    if any('arch_check.py' in c for c in CFG.get('extra_checks', [])) and 'core/sounds.gd' not in text:
+        was = "'TestDriver': 'core/test_driver.gd'}"
+        if text.count(was) != 1:
+            raise RuntimeError("你的 checks/arch_check.py 改過，工具不知道要加在哪裡，所以什麼都沒動。請在 RULES 的 autoloads 裡自己加上這一項，再按一次：\n  'Sounds': 'core/sounds.gd'")
+        new[arch] = text.replace(was, was[:-1] + ", 'Sounds': 'core/sounds.gd'}")
+    new[sounds_file()] = read(TEMPLATES / 'sounds' / 'sounds.json')
+    put_files(new, '加入音效功能')
+    log('已加入音效功能，動到的檔案：' + '、'.join(rel(f) for f in new) + '。程式有變，下次要重新通過關卡 1B')
+    return 0
+
+
+def credits_text(game):
+    """CREDITS.txt：音效的來源和授權，加上 Godot 自己的授權文字"""
+    L = [f'{PNAME}', '', '== 音效 Sounds ==', '']
+    for s in sound_list():
+        f, r = sound_audio(s['name']), sound_released(s['name'])
+        src = r['source'] if f and sha256(f) != r['sha256'] else s['source']       # 換了音檔但還沒發布：遊戲裡還是舊的，要列舊的來源
+        t = src.get('type')
+        L += [f"{s['name']}（{s['when']}）" if s['when'] else s['name']]
+        L += ['  由開發工具合成，沒有使用外部素材'] if t == 'synth' else [f"  {SOUND_SOURCES[t][0]}", *(f"  {SOUND_FIELDS[k]}：{src[k]}" for k in SOUND_FIELDS if src.get(k) and k != 'receipt')]
+    tmp = own_temp('flow-gate-')
+    try:
+        (tmp / 'project.godot').write_text('config_version=5\n', 'utf-8')
+        shutil.copyfile(ROOT / 'gates' / 'godot_licenses.gd', tmp / 'licenses.gd')
+        rc, out = sh([tool_env().get('GODOT') or shutil.which('godot'), '--headless', '--path', str(tmp), '-s', 'res://licenses.gd'], tmp, 120, tool_env())
+    finally:
+        drop_temp(tmp)
+    m = re.search(r'LICENSE_BEGIN\r?\n(.*)LICENSE_END', out, re.S)
+    if not m:
+        raise RuntimeError('拿不到 Godot 的授權文字：' + tail(out, 500))
+    return '\n'.join(L if sound_list() else L[:1]) + '\n\n== Godot Engine ==\n\n' + m[1].replace('\r\n', '\n')
+
+
 # ---------- 過關紀錄 ----------
 def approval_file(kind, dry=False):
     """關卡 1B 通過的紀錄是 code-approved.json，關卡 2 是 game-approved.json。乾跑另外存一份，不會蓋掉真的通過紀錄"""
@@ -2153,8 +2523,9 @@ def approval_file(kind, dry=False):
 
 
 def code_fingerprint(ref='HEAD'):
-    """某個版本的遊戲程式指紋：所有檔案的內容，不含 assets/models/（那是工具放進去的，另外比對）"""
-    lines = [l for l in git_ok('ls-tree', '-r', ref).splitlines() if '\tassets/models/' not in l]
+    """某個版本的遊戲程式指紋：所有檔案的內容，不含 assets/models/、assets/audio/（那是工具放進去的，另外比對）"""
+    skip = ('assets/models/', 'assets/audio/') if sounds_on() else ('assets/models/',)
+    lines = [l for l in git_ok('ls-tree', '-r', ref).splitlines() if not l.partition('\t')[2].startswith(skip)]
     return fingerprint('\n'.join(lines))
 
 
@@ -2163,7 +2534,7 @@ def save_approval(kind, status):
     assets = PROJECT / 'assets' / 'models'
     d = {'run_id': status['run_id'], 'branch': status['branch'], 'base': status['base'], 'commit': git_ok('rev-parse', 'HEAD'),
          'code': code_fingerprint(), 'contracts': json.loads(read(assets / 'contracts.json')), 'dry_run': status['dry_run'],
-         'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {},
+         'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {}, 'sounds': game_sounds(PROJECT),
          'approved_at': datetime.datetime.now().isoformat(timespec='seconds')}
     write_json(approval_file(kind, status['dry_run']), d)
 
@@ -2210,6 +2581,10 @@ def approval_problem(kind, dry=False):
         diff = sorted(m for m in {*now, *a['contracts']} if now.get(m) != a['contracts'].get(m))
         if diff:
             why = f"接合規格在通過{gate}之後改過：{'、'.join(diff)}。請重新執行 {cmd}"
+            continue
+        diff = sounds_changed(a.get('sounds', {}), kind)
+        if diff:
+            why = f"音效在通過{gate}之後改過：{'、'.join(diff)}。請重新執行 {cmd}"
             continue
         if kind == 'run' and a['models'] != {m: (released_info(m) or {}).get('sha256') for m in now}:
             why = '用到的模型在通過關卡 2 之後重新發布或撤回過。請重新執行 run'
@@ -2290,7 +2665,7 @@ def worktree_start(branch, cur):
     sub = Path(CFG['project_dir'])
     game = (JOB.work / (sub if not sub.is_absolute() and '..' not in sub.parts and sub.parts else 'game')).resolve()
     game.parent.mkdir(parents=True, exist_ok=True)
-    JOB.info.update(repo=str(HOME), game=str(game), deny=[d for d in GAME_DENY_DIRS if d != '.git'] + [*GAME_DENY_FILES, 'export_presets.cfg', os.path.relpath(shots_file(), HOME).replace('\\', '/')])
+    JOB.info.update(repo=str(HOME), game=str(game), deny=[d for d in deny_dirs() if d != '.git'] + [*deny_files(), 'export_presets.cfg', os.path.relpath(shots_file(), HOME).replace('\\', '/')])
     JOB.save()                                                              # 先登記，被強制停止時才收得乾淨
     git_ok('worktree', 'add', '-b', branch, str(game))
     base_check(JOB.id)                                                      # 複製之前先確認沒有被別的工作偷改
@@ -2343,7 +2718,7 @@ def game_problems(kind):
     """開工前的檢查：任何一項不符就不開始，回傳原因清單"""
     if not PROJECT.is_dir():
         return [f'找不到遊戲資料夾 {PROJECT}。請到介面的「設定」確認遊戲資料夾（flow.config.json 的 project_dir）']
-    need = ('project.godot', *GAME_DENY_FILES, 'addons/gut/gut_cmdln.gd')
+    need = ('project.godot', *deny_files(), 'addons/gut/gut_cmdln.gd')
     miss = [f for f in need if not (PROJECT / f).is_file()]
     if miss:
         return [f"遊戲資料夾缺少這些檔案：{'、'.join(miss)}。它要是用 new-project 建立的 Godot 專案（可以從 templates/game/ 和 GUT 補回）"]
@@ -2353,8 +2728,15 @@ def game_problems(kind):
     for m in CFG.get('uses_models', []):
         d = MODELS / m
         bad += [f'models/{m}/spec.json：{e}' for e in (spec_problems(d) if (d / 'spec.json').exists() else ['檔案不存在（uses_models 列了它，但沒有這個模型）'])]
+    if sounds_on():
+        if SOUNDS_AUTOLOAD not in read(PROJECT / 'project.godot'):
+            bad.append(f'project.godot 的 [autoload] 少了這一行：{SOUNDS_AUTOLOAD}')
+        try:
+            sound_list()
+        except ValueError as e:
+            bad.append(str(e))
     if kind == 'run' and not bad:
-        bad += released_problems()
+        bad += released_problems() + released_sound_problems()
     return bad
 
 
@@ -2427,7 +2809,7 @@ def game_flow(kind, args):
     def save():
         write_json(ws / 'status.json', status)
 
-    deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg']
+    no_dirs, no_files = [PROJECT / d for d in deny_dirs()], [*(PROJECT / f for f in deny_files()), shots_file(), PROJECT / 'export_presets.cfg']
     feedback = ''
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
@@ -2436,10 +2818,11 @@ def game_flow(kind, args):
     get_inputs = lambda: fingerprint(git_ok('rev-parse', 'HEAD^{tree}'), checklist(), read(shots_file()), read(P / 'TASK.md'), models_context(kind))
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
-    released_was = {m: (released_info(m) or {}).get('sha256') for m in CFG.get('uses_models', [])} if kind == 'run' else {}
+    released_now = lambda: {**{m: (released_info(m) or {}).get('sha256') for m in CFG.get('uses_models', [])}, **{f"音效 {s['name']}": (sound_released(s['name']) or {}).get('sha256') for s in sound_list()}}
+    released_was = released_now() if kind == 'run' else {}
     self_dir = own_temp('', name=f'flow-gate-{PNAME}-game')
     self_out = q(self_dir)
-    self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}"
+    self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}" + (' --sounds' if sounds_on() else '')
     if CFG.get('extra_checks'):                        # 自訂檢查（架構檢查）也讓它自己先跑，不用等正式檢查才知道違規
         (ws / 'self-checks.json').write_text(json.dumps([extra_cmd(c) for c in CFG['extra_checks']], ensure_ascii=False), 'utf-8')
         self_check += f" --extra {q(ws / 'self-checks.json')}"
@@ -2447,6 +2830,7 @@ def game_flow(kind, args):
         (ws / 'messages').mkdir()
         (WS / 'LATEST').write_text(ws.name, 'utf-8')
         sync_contracts(PROJECT)                        # 在 AI 的分支上做，你的分支不會有工具放進去的檔案
+        sync_sounds(PROJECT)
         if kind == 'run':
             sync_models(PROJECT)
         git_save('放入接合規格' + ('和已發布的模型' if kind == 'run' else ''))
@@ -2465,13 +2849,13 @@ def game_flow(kind, args):
                 dev_prompt = (agent_md('dev.md') + '\n\n---\n# TASK.md\n' + read(P / 'TASK.md') +
                               '\n\n---\n# prompt.md（設計文件）\n' + read(P / 'prompt.md') +
                               f"\n\n---\n# 這一階段：{KIND_TEXT[kind]}\n" + ('模型還沒放進來，畫面上會是照接合規格產生的粉紅色方塊，這是正常的。' if kind == 'code' else '模型是已發布的真模型，只能用，不能改。') +
-                              '\n\n# 遊戲用到的模型\n' + models_context(kind) +
+                              '\n\n# 遊戲用到的模型\n' + models_context(kind) + sounds_context() +
                               f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令，和用來看的 git status、git diff、git log；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                               '\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                               '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
                 protected = protect(game_protected, copy_denied_files)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
-                guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs, 'commands': [self_check],       # 不能改的檔案在改之前就擋下
-                         'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES, 'export_presets.cfg'])} 不能改。"}
+                guard = {'allow_dirs': [PROJECT], 'deny_files': no_files, 'deny_dirs': no_dirs, 'commands': [self_check],       # 不能改的檔案在改之前就擋下
+                         'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], *(d + '/' for d in deny_dirs() if d != '.git'), *deny_files(), 'export_presets.cfg'])} 不能改。"}
                 try:
                     dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*CFG['dev_allowed_tools'], f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
                 finally:
@@ -2480,7 +2864,7 @@ def game_flow(kind, args):
                 quarantine(added, ws / 'removed' / f'r{rnd:02d}')
                 git_ok('add', '-A'); git_ok('commit', '-m', f'round {rnd}', '--allow-empty')
             # 給審查者看的差異：不含 Godot 自動產生的檔案和工具放進去的東西
-            diff = git_ok('diff', before, 'HEAD', '--', '.', *(f':(exclude,glob)**/*{x}' for x in sorted(GENERATED)), ':(exclude)addons/gut', ':(exclude)assets/models')
+            diff = git_ok('diff', before, 'HEAD', '--', '.', *(f':(exclude,glob)**/*{x}' for x in sorted(GENERATED)), ':(exclude)addons/gut', ':(exclude)assets/models', *([':(exclude)assets/audio'] if sounds_on() else []))
             entry['changed'] = bool(diff)
 
             if prev and get_inputs() == prev['inputs'] and not reverted and not prev['reverted']:      # 上一輪有還原過就沒有審查，不能沿用
@@ -2510,9 +2894,9 @@ def game_flow(kind, args):
 
             if JOB:                                          # 審查期間也可能有別的工作偷改了清單
                 reverted = sorted({*reverted, *JOB.tampered()[0]})
-                changed_rel = [m for m, h in released_was.items() if (released_info(m) or {}).get('sha256') != h]
+                changed_rel = [m for m, h in released_now().items() if m in released_was and released_was[m] != h]
                 if changed_rel:
-                    raise RuntimeError(f"組合途中，這些模型重新發布或撤回過：{'、'.join(changed_rel)}。這次的結果不算數，請重新執行 run")
+                    raise RuntimeError(f"組合途中，這些重新發布或撤回過：{'、'.join(changed_rel)}。這次的結果不算數，請重新執行 run")
 
             # 缺陷分流：缺陷清單裡標了 [模型:名稱]、且嚴重度高或中的，退回模型工坊，不交給遊戲開發者。用方塊的階段沒有模型可退
             model_issues, unknown_tags = {}, {}
@@ -2690,13 +3074,13 @@ def cmd_gates(args):
                 print(tail(x['output'], 1200))       # 失敗原因（例如架構檢查列出的檔案與行號）
         game = tmp / 'game'
         shutil.copytree(PROJECT, game, ignore=shutil.ignore_patterns('.git', '.godot', 'build'))
-        sync_contracts(game)
+        sync_contracts(game); sync_sounds(game)
         if kind == 'run':
             sync_models(game)
         g = gate_game(game, ws, args.models)
     finally:
         changed, added = protected.restore(keep)
-        moved = quarantine([f for f in added if any(inside(ROOT / f, PROJECT / d) for d in GAME_DENY_DIRS)], keep)
+        moved = quarantine([f for f in added if any(inside(ROOT / f, PROJECT / d) for d in deny_dirs())], keep)
         drop_temp(tmp)
     if changed:                                      # 每次執行都會再改一次，所以算沒過
         ok = False
@@ -2740,9 +3124,9 @@ def cmd_export(args):
                 shutil.copyfile(PROJECT / f, game / f)
         if not (game / 'export_presets.cfg').exists():
             shutil.copyfile(TEMPLATES / 'game' / 'export_presets.cfg', game / 'export_presets.cfg')
-        sync_contracts(game); sync_models(game)
+        sync_contracts(game); sync_models(game); sync_sounds(game)
         log('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…')
-        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME, *(['--sounds'] if sounds_on() else [])], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
         f = ws / 'export-result.json'
         res = gate_result(f) if f.exists() else {'ok': False, 'steps': [], 'errors': ['匯出程式當掉：' + tail(o, 1500)]}
         for x in res['steps']:
@@ -2752,12 +3136,17 @@ def cmd_export(args):
             [print('  -', e) for e in res['errors']]
             log('詳細紀錄：', ws)
             return 1
+        credit = credits_text(game)
         dst = PROJECT / 'build' / run_id
         dst.mkdir(parents=True)
         shutil.move(ws / res['file'], dst / res['file'])
+        (dst / 'CREDITS.txt').write_text(credit, 'utf-8')
+    except RuntimeError as e:
+        print(f'匯出失敗：{e}')
+        return 1
     finally:
         drop_temp(tmp)
-    log('匯出完成：', dst / res['file'])
+    log('匯出完成：', dst / res['file']); log('給別人玩的時候，請把旁邊的 CREDITS.txt（素材來源和 Godot 的授權）一起附上')
     return 0
 
 
@@ -2773,8 +3162,8 @@ def play_draft():
 
 
 def play_id(a):
-    """哪一版：程式、接合規格、模型的內容都一樣就是同一版，跟在哪個分支無關"""
-    return fingerprint(a['code'], json.dumps(a['contracts'], sort_keys=True), json.dumps(a['models'], sort_keys=True))[:12]
+    """哪一版：程式、接合規格、模型、音效的內容都一樣就是同一版，跟在哪個分支無關"""
+    return fingerprint(a['code'], json.dumps(a['contracts'], sort_keys=True), json.dumps(a['models'], sort_keys=True), *([json.dumps(a['sounds'], sort_keys=True)] if a.get('sounds') else []))[:12]
 
 
 def play_target(kind=None):
@@ -2846,6 +3235,8 @@ def play_copy(t, game):
     with zipfile.ZipFile(z) as f:
         f.extractall(game)
     z.unlink()
+    if t['kind'] == 'code' and sounds_on() and (game / 'assets' / 'audio' / 'sounds.json').is_file():       # 通過之後才發布的音效，試玩時也聽得到
+        put_sounds(game, {n: {k: v for k, v in x.items() if k != 'file'} for n, x in json.loads(read(game / 'assets' / 'audio' / 'sounds.json')).items()})
     f = game / 'project.godot'
     s = re.sub(r'^(config/(?:name|custom_user_dir_name)="(?:[^"\\]|\\.)*)"', r'\1 試玩"', read(f), flags=re.M)
     f.write_text(s, 'utf-8')
@@ -2897,6 +3288,8 @@ def play_window(t, tmp):
     out = ANSI_RE.sub('', out)
     d['ended'], d['rc'] = datetime.datetime.now().isoformat(timespec='seconds'), rc
     d['errors'] = list(dict.fromkeys(m.group(0).strip()[:400] for m in ERROR_RE.finditer(out)))[:50]
+    if sounds_on():                                   # 聲音還在播就關視窗，Godot 一定會印這一行，跟遊戲寫得好不好無關（檢查時不播聲音，所以關卡不用放寬）
+        d['errors'] = [e for e in d['errors'] if not re.search(r'\d+ resources still in use at exit', e)]
     save()
     (ws / 'game.log').write_text(out, 'utf-8')
     after = play_watch()
@@ -3235,6 +3628,28 @@ def feedback_retry(args):
     return 0
 
 
+def put_files(new, msg, after=None):
+    """一次寫好幾個你的檔案 {檔案: 內容}，在遊戲資料夾裡的順便 commit（只有這幾個）。after：最後一步。途中任何一步失敗就全部改回去"""
+    was = {f: f.read_bytes() if f.exists() else None for f in new}
+    tracked = [str(f) for f in new if inside(f, PROJECT)]
+    try:
+        with user_write(*new):
+            for f, text in new.items():
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text, 'utf-8', newline='\n')
+        if tracked:
+            git_ok('add', '--', *tracked)
+            git_ok('commit', '-m', msg, '--', *tracked)
+        if after:
+            after()
+    except BaseException as e:
+        if tracked:
+            git('reset', '-q', '--', *tracked)
+        for f, b in was.items():
+            f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
+        raise RuntimeError(f'寫到一半失敗，已經全部改回去：{e}') if isinstance(e, Exception) else e
+
+
 def feedback_apply(args):
     """把你採用的條件寫進驗收標準。先檢查全部條件再動手，途中失敗就全部改回去"""
     st, ws = feedback_open(args)
@@ -3296,30 +3711,13 @@ def feedback_apply(args):
                            *(f"- [ ] 「{i['said']}」：{feedback_line(i)}（{where(i)}）" for i in game), FEEDBACK_MARK[1]])
         task, a, b = read(P / 'TASK.md'), *FEEDBACK_MARK
         new[P / 'TASK.md'] = task[:task.index(a)] + block + task[task.index(b) + len(b):] if a in task and b in task[task.index(a):] else task.rstrip() + '\n\n' + block + '\n'
-    was = {f: f.read_bytes() if f.exists() else None for f in new}
     (ws / 'before').mkdir(exist_ok=True)
-    for n, (f, b) in enumerate(was.items(), 1):                     # 舊的內容另存在這次的紀錄裡
-        if b is not None:
-            (ws / 'before' / f'{n}-{f.name}').write_bytes(b)
-    tracked = [str(f) for f in new if inside(f, PROJECT)]
+    for n, f in enumerate((f for f in new if f.exists()), 1):       # 舊的內容另存在這次的紀錄裡
+        shutil.copyfile(f, ws / 'before' / f'{n}-{f.name}')
     for i in st['items']:
         i['picked'] = i in chosen
     st.update(state='applied', applied_at=datetime.datetime.now().isoformat(timespec='seconds'))
-    try:
-        with user_write(*new):
-            for f, text in new.items():
-                f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(text, 'utf-8', newline='\n')
-        if tracked:
-            git_ok('add', '--', *tracked)
-            git_ok('commit', '-m', '驗收條件：試玩意見（你確認過的）', '--', *tracked)
-        write_json(ws / 'status.json', st)
-    except BaseException as e:
-        if tracked:
-            git('reset', '-q', '--', *tracked)
-        for f, b in was.items():
-            f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
-        raise RuntimeError(f'寫到一半失敗，已經全部改回去：{e}') if isinstance(e, Exception) else e
+    put_files(new, '驗收條件：試玩意見（你確認過的）', lambda: write_json(ws / 'status.json', st))
     feedback_report(ws, st)
     if read(play_draft()).strip() == st['note']:                    # 整理之後又寫了新的意見就留著
         play_draft().unlink(missing_ok=True)
@@ -3394,6 +3792,8 @@ def main():
     fb = sub.add_parser('feedback', parents=[common]); fb.add_argument('action', nargs='?', choices=('draft', 'try', 'apply'), default='draft'); fb.add_argument('--note', help='你的意見；不寫就用介面存的草稿')
     fb.add_argument('--pick', help='採用第幾條，例如 1,3'); fb.add_argument('--numbers', help='改數字，例如 "1.min_height=2.5"'); fb.add_argument('--id', help='介面用：畫面上看到的是哪一份草稿')
     pt.add_argument('--version', help='介面用：畫面上看到的是哪一版，跟最近通過的不同就不做')
+    sd = sub.add_parser('sound', parents=[common]); sd.add_argument('action', choices=('setup', 'list', 'synth', 'check', 'release')); sd.add_argument('name', nargs='?')
+    sd.add_argument('--recipe', help='合成的種類，例如 jump、coin、click'); sd.add_argument('--seed', type=int, help='合成的編號；同樣的種類和編號會做出一樣的聲音')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -3419,11 +3819,11 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback}[a.cmd]
-    if a.cmd in ('status', 'lab', 'play'):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound}[a.cmd]
+    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list'):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
-    if a.cmd == 'playtest' or (a.cmd == 'feedback' and a.action == 'apply'):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
-        with JobLock(f"{a.cmd} {getattr(a, 'verdict', 'apply')}", name):
+    if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
+        with JobLock(f"{a.cmd} {getattr(a, 'verdict', None) or a.action}", name):
             return cmd(a)
     names = getattr(a, 'name', None) or []
     names = [names] if isinstance(names, str) else names

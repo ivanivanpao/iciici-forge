@@ -16,6 +16,7 @@
 | ① 模型 | 新增模型（選 AI 寫腳本，或自己在 Blender 做）；編輯 spec.md／spec.json／checklist.md／human-feedback.md；看參考圖；做模型（可乾跑）；排隊做多個模型；開檢視器；發布／撤回；加規則 |
 | ② 程式 | 看程式能不能開始、過了沒；編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式（可乾跑）；只跑檢查；加規則 |
 | ③ 組合 | 看能不能組合、還缺什麼；組合（可乾跑）；用真模型只跑檢查；匯出執行檔 |
+| 音效 | 列出遊戲要用的聲音：用工具合成或選檔案、填來源和授權、檢查、試聽、發布 |
 | 執行紀錄 | 每次執行的報告、每一輪的訊息、截圖與「應該看到什麼」 |
 | 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾 |
 | 進階 | AI 角色指令（agents/*.md，唯讀；agents.local/ 的客製版可改）、模型通用清單、設定原始檔 |
@@ -219,6 +220,35 @@ python orchestrator.py run
 - 強制結束時，工具也來不及還原「AI 開發者這一輪改過的受保護檔案」（見 [rules.md](rules.md) 的保護機制）。介面按「停止」後會馬上照硬碟上的快照改回來，執行紀錄裡會列出還原了哪些檔案。如果是關掉視窗或當機，下次開始任何工作時會先還原。被改回來之前的版本另存在 `projects/.protect/recovered-<時間>/`，萬一那是你停止後自己改的，可以從那裡拿回來。
 - 結束後看 `workspace/<時間>/REPORT.md`（寫程式是 `workspace/code-<時間>/`），再用上面的「試玩」親自玩，滿意才收下。
 
+### 音效
+
+在介面的「音效」頁做。每個音效的步驟：**加進清單 → 放音檔 → 自動檢查 → 你聽 → 發布**。寫程式不用等：還沒發布的會用短嗶聲代替；「組合」之前才要全部發布。
+
+- **音檔從哪來**：
+  - **工具合成**（只有短音效）：選種類（跳、得分、按鈕、受傷、爆炸、發射、升級），一次聽 5 個，不喜歡就「再產生 5 個」。復古遊戲風，不用 AI、沒有外部素材。清單會記下種類和編號，同樣的編號一定做出一樣的檔案。
+  - **自己的檔案**：WAV、OGG、MP3，最大 30 MB。短音效建議 WAV，音樂建議 OGG。
+- **來源和授權**：下載的素材要填作品名稱、網址、授權、取得日期；要標作者的授權還要填作者。只收 CC0、CC BY、OGA-BY；不可商用（NC）、要求相同方式分享（SA）、GPL、來源不明的不收。工具只能檢查有沒有填，不能確認網站上寫的是真的。
+  找素材可以從 [Kenney](https://kenney.nl/assets)（CC0）開始；[Freesound](https://freesound.org/)、[OpenGameArt](https://opengameart.org/) 每個檔案的授權不同，要逐個看。
+- **檢查**（用 Godot，不用 AI）：讀得出來、不是無聲、沒有破音、開頭沒有長空白、長度合理（短音效 15 秒內、音樂 2 秒到 15 分鐘）。**好不好聽、音量搭不搭，要你自己聽**，試玩時也要留意。
+- **發布**：遊戲只會用發布過的。之後換了音檔，要重新檢查、聽過、再發布；舊音檔搬到 `sounds/_old/`，不會刪除。
+- 寫程式的 AI 只能播清單上的聲音：名稱寫錯、清單上的沒用到、不用 `Sounds` 自己播，都不會通過。
+- 改了什麼要重跑：
+
+  | 改了 | 要重跑 |
+  |---|---|
+  | 名稱、種類、循環 | 寫程式、組合 |
+  | 音量、換音檔並發布 | 組合 |
+  | 說明、來源 | 都不用 |
+
+**舊專案**（在有這個功能之前建立的）不受影響。想用的話，在「音效」頁按「加入音效功能」（或 `python orchestrator.py sound setup`）：遊戲多 `core/sounds.gd`、`assets/audio/sounds.json` 和 `project.godot` 裡的一行，`checks/arch_check.py` 允許 `Sounds`，並存成一個 commit。你改過 `arch_check.py`、工具不知道加在哪裡時，會停下告訴你要加哪一行，什麼都不動。`prompt.md` 不會自動改，請自己在「程式架構」補上 Sounds。
+
+```
+python orchestrator.py sound list                            # 每個音效的狀態
+python orchestrator.py sound synth jump --recipe jump --seed 3   # 合成
+python orchestrator.py sound check jump                      # 檢查
+python orchestrator.py sound release jump                    # 你聽過之後發布
+```
+
 ### 匯出成執行檔
 
 ```
@@ -228,6 +258,7 @@ python orchestrator.py export
 - 第一次要先下載 Godot 的匯出範本：Godot 選單「編輯器 > 管理匯出範本」，版本要跟你的 Godot 一樣。
 - 只有通過關卡 2（`run`），而且之後程式、接合規格、模型都沒再改過的版本才能匯出。遊戲資料夾有還沒 commit 的修改也會擋下。
 - 在暫時副本裡匯出，然後開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉），要印出 `BOOT_OK`、沒有任何錯誤才算成功。
+- 旁邊會有 `CREDITS.txt`：音效的來源和授權，加上 Godot 和它用到的元件的授權文字。給別人玩時要一起附上。圖片、模型、字型的來源工具不知道，請自己補。
 - 成品在遊戲資料夾的 `build/<時間>/<專案名>.exe`，單一檔案，每次匯出一個新資料夾，不會蓋掉舊的。測試、驗收情境、GUT 不會包進去。
 - 要改圖示、版本等設定，用 Godot 改 `export_presets.cfg`；設定名稱要留著 `Windows Desktop`，`exclude_filter` 裡的 `test/*, acceptance/*, addons/gut/*` 不能拿掉。
 

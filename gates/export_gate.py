@@ -30,12 +30,12 @@ def preset_errors(game):
     return [f'export_presets.cfg 裡沒有名稱是 {PRESET} 的匯出設定']
 
 
-def run_exe(exe, log):
+def run_exe(exe, log, more=()):
     """開一次匯出的執行檔。正式版沒有主控台可以讀，所以用 --log-file 把訊息寫進檔案"""
     log.unlink(missing_ok=True)
     errors = []
     try:
-        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120'], 120, cwd=exe.parent, **NO_CONSOLE)
+        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, cwd=exe.parent, **NO_CONSOLE)
         if r.returncode:
             errors.append(f'回傳碼 {r.returncode}')
     except subprocess.TimeoutExpired:
@@ -53,7 +53,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--game', required=True); ap.add_argument('--out', required=True); ap.add_argument('--name', required=True)
     ap.add_argument('--pack', action='store_true')
+    ap.add_argument('--sounds', action='store_true', help='這個遊戲有音效功能')
     a = ap.parse_args()
+    more = ['--', '--silent'] if a.sounds else []           # 開一次確認時不真的播聲音：Godot 關閉時聲音還在播，會印出錯誤訊息（見 core/sounds.gd）
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     target = out / (a.name + ('.zip' if a.pack else '.exe'))
@@ -77,7 +79,7 @@ def main():
     if step('匯出設定', {'ok': not bad, 'errors': bad}) \
             and step('匯入', run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
             and step('匯出', export()):
-        step('開一次匯出的遊戲', run_godot(out, ['--main-pack', str(target), '--quit-after', '120'], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log'))
+        step('開一次匯出的遊戲', run_godot(out, ['--main-pack', str(target), '--quit-after', '120', *more], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log', more))
     res['ok'] = not res['errors']
     res['notes'] = NOTES
     (out / 'export-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')

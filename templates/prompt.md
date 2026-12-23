@@ -7,7 +7,7 @@
 
 ## 二、限制（不能違反）
 - 技術：Godot 4.8 標準版、GDScript。不用 C#，不加其他外掛。
-- 模型只能用模型工坊發布的；其他素材（圖片、音效）【不使用外部檔案／可以用，要記下來源和授權】。
+- 模型只能用模型工坊發布的，聲音只能用音效清單上的；其他素材（圖片）【不使用外部檔案／可以用，要記下來源和授權】。
 - 所有亂數都用固定種子；同一個種子必須產生同一個世界。
 - 輸入動作：【例如：interact＝空白鍵、move_left＝A】。驗收情境會用這些名稱模擬按鍵。
 
@@ -26,11 +26,13 @@
 ├── core/                 底層：亂數、存檔、共用工具
 │   ├── models.gd         唯一拿模型的地方（Autoload：Models），不能改
 │   ├── model_slot.gd     場景裡放模型的插槽 ModelSlot，不能改
+│   ├── sounds.gd         唯一播聲音的地方（Autoload：Sounds），不能改
 │   └── test_driver.gd    情境測試驅動（Autoload：TestDriver），不能改
 ├── entities/             遊戲物件（玩家、樹、石頭…）：場景和它的腳本
 ├── systems/              遊戲規則（砍樹、背包、鏡頭…）：一個系統一個檔案；系統之間用 signal 或公開方法溝通，不直接改別的系統的內部狀態
 ├── ui/                   畫面上的介面（分數、選單、提示文字…）：只負責顯示和接收按鈕，不寫遊戲規則；要顯示的內容聽 systems/ 的 signal 更新
 ├── assets/models/        工具放進來的接合規格和已發布模型，不能改
+├── assets/audio/         工具放進來的音效清單和已發布音檔，不能改
 ├── acceptance/           你認可的驗收情境，AI 不能改
 └── test/                 AI 寫的測試：unit/（單元測試）、scenarios/（情境）
 ```
@@ -39,6 +41,9 @@
 - 只有 core/models.gd 能寫出 assets/models/；場景用 ModelSlot，程式用 Models.create("名稱")
 - core/ 不能引用 entities/、systems/、ui/；entities/ 不能引用 systems/、ui/；systems/ 不能引用 ui/（反過來通知請用 signal）
 - 腳本之間不能有循環引用（A preload B，B 又 preload A）
-- Autoload 只能有 Models 和 TestDriver
+- Autoload 只能有 Models、Sounds 和 TestDriver
+
+下面這些由關卡檢查：
+- 聲音只能用 Sounds.play("名稱")、Sounds.play_at、Sounds.play_music 播；名稱要在音效清單上，清單上的每一個都要用到
 
 （想換成別的架構：同時改這一節和 `checks/arch_check.py` 開頭的 RULES，兩邊要一致。）

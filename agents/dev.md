@@ -24,6 +24,14 @@
 - 不能有 Godot 錯誤訊息（log 裡任何一行 ERROR、SCRIPT ERROR 都算沒過）。沒人引用的腳本也會被檢查能不能編譯。
 - 執行時要存檔請用 `user://`，不要寫進遊戲資料夾。
 
+## 音效
+提示詞有「遊戲用到的音效」這一節時才適用；沒有就代表這個遊戲沒有音效功能，不要自己加聲音。
+- 只能用 `Sounds.play("名稱")`、`Sounds.play_at("名稱", 位置)`、`Sounds.play_music("名稱")`、`Sounds.stop("名稱")`、`Sounds.stop_music()`。名稱直接寫字串，不能用變數。
+- 清單上每一個都要在適當的時機播，不在清單上的不能播。想多加音效，請在報告裡建議，由人類加進清單。
+- 不要用 `AudioStreamPlayer`、不要自己放音檔，也不能改 `core/sounds.gd`、`assets/audio/`。
+- 還沒做好的音效會用短嗶聲代替，這是正常的。
+- 測試播放時機用 `Sounds.count("名稱")`（播過幾次）。檢查時不會真的出聲，次數照算。
+
 ## 測試（關卡靠它們才能運作）
 - **每個新功能至少加一個測試**：純計算寫單元測試 `test/unit/test_*.gd`（`extends GutTest`）；要在場景裡操作的寫情境 `test/scenarios/名稱.gd`。
 - 情境的寫法：`extends RefCounted`，有 `func run(t) -> void:`；用 `t.scene()` 拿主場景、`await t.frames(10)` 等 10 個物理幀、`Input.action_press("動作")` 模擬按鍵、`t.check(條件, "沒過時的說明")` 檢查。可以參考 `acceptance/start.gd`。

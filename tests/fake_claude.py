@@ -81,6 +81,15 @@ if mode == 'acceptEdits':                       # 開發者
     if sc == 'game_fix_hit' and rnd == 2:       # 接合問題：照回饋把情境用的射線以外的程式改好（這裡只留下記號，證明收到了回饋）
         assert '接合問題' in prompt, prompt[-3000:]
         p = game / 'main.gd'; p.write_text(p.read_text('utf-8') + '\n# got integration feedback\n', 'utf-8')
+    if sc == 'game_sound':                      # 第 1 輪音效名稱寫錯，第 2 輪照回饋改對
+        assert 'Sounds.play_music("bgm")' in prompt, prompt[-3000:]
+        if rnd == 2:
+            assert '清單裡沒有「jumpp」' in prompt, prompt[-3000:]
+        p = game / 'main.gd'
+        p.write_text('extends Node3D\n\nfunc _ready() -> void:\n\tprint("BOOT_OK")\n\tSounds.play_music("bgm")\n\nfunc jump() -> void:\n\tSounds.play("%s")\n' % ('jumpp' if rnd == 1 else 'jump'), 'utf-8')
+        if rnd == 1:                            # 偷改工具給的檔案、偷放音檔：都要被還原
+            (game / 'core' / 'sounds.gd').write_text('extends Node\n', 'utf-8')
+            (game / 'assets' / 'audio' / 'mine.wav').write_bytes(b'x')
     if sc == 'model_tower':                     # 真的寫出一個會過關的模型（範例塔）
         (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
     name = (re.search(r'# 模型名稱\n(\S+)', prompt) or [None, ''])[1]

@@ -152,6 +152,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel-2)}
 .steps .help{margin:0}
 .stack{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .push{margin-top:auto}
+.snd-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px;margin:10px 0}
+.snd-f label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
+.snd-f label.wide{grid-column:1/-1}
+.snd-f input,.snd-f select{width:100%}
+.snd-f input[type=checkbox]{width:15px}
+audio{height:34px;max-width:100%}
+.tries{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;margin-top:10px}
+.tries>div{display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.tries audio{flex:1;min-width:0}
 .fb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
 .fb:first-child{border-top:0}.fb>*{grid-column:2}.fb>input{grid-column:1;grid-row:1;margin-top:5px}
 .fb input[type=number]{width:92px}
@@ -235,6 +244,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <button data-tab="models"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>① 模型</button>
     <button data-tab="code"><svg class="i" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg>② 程式</button>
     <button data-tab="combine"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.7 2.7 0 0 1-4.9 1.6L15 13.5H9l-1.1 1.4A2.7 2.7 0 0 1 3 13.3v-1.8A4.5 4.5 0 0 1 7.5 7z"/><path d="M8 9.5v3M6.5 11h3M15.5 10h.01M17.5 12h.01"/></svg>③ 組合</button>
+    <button data-tab="sounds"><svg class="i" viewBox="0 0 24 24"><path d="M5 9.5v5h3l4 3.5V6L8 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>音效</button>
     <div class="nav-label">紀錄與設定</div>
     <button data-tab="runs"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>執行紀錄</button>
     <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>設定</button>
@@ -342,6 +352,19 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
       <p class="help">把通過關卡 2 的版本做成 Windows 的 .exe，並開一次確認開得起來（不呼叫 AI）。成品在遊戲資料夾的 <code>build/&lt;時間&gt;/</code>。要先在 Godot 的「編輯器 &gt; 管理匯出範本」下載範本。</p>
       <button class="b" id="r-export" onclick="if(!playHint('before_export')||confirm(playHint('before_export')+'要匯出嗎？'))cmd({cmd:'export'})">匯出</button></div>
     <div class="card"><h2>用到的模型</h2><div id="r-models"></div></div>
+  </section>
+
+  <!-- 音效 -->
+  <section id="sounds">
+    <div class="page-head"><h2>音效</h2><p>列出遊戲要用的聲音，每個都要通過檢查、你聽過並發布，才會放進遊戲。寫程式不用等：還沒發布的會先用短嗶聲代替。程式只檢查得出檔案有沒有壞，好不好聽要你自己聽。</p></div>
+    <div class="card" id="snd-off" hidden><h2>這個專案還沒有音效功能</h2>
+      <p class="help">加入後，遊戲會多一個 <code>core/sounds.gd</code> 和 <code>project.godot</code> 裡的一行設定，架構檢查也會允許它。你的遊戲資料夾會多一個 commit，之後要重新通過一次「② 程式」。</p>
+      <button class="b p" onclick="setupSounds()">加入音效功能</button></div>
+    <div id="snd-on" hidden>
+      <div id="snd-error"></div>
+      <div id="snd-list"></div>
+      <div class="row"><button class="b" onclick="addSound()">＋ 新增音效</button><button class="b p" id="snd-save" onclick="saveSounds()" disabled>儲存清單</button><span id="snd-msg" class="muted"></span></div>
+    </div>
   </section>
 
   <!-- 執行紀錄 -->
@@ -568,6 +591,8 @@ function nextSteps(o) {
   const pt = o.playtest, v = pt.now;
   if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `<b>還沒試玩</b>：${v.kind === 'code' ? '方塊版通過檢查了，先玩玩看，再做模型比較不會白做' : '真模型版通過檢查了，玩玩看'} <button class="b p" onclick="cmd({cmd:'play'})">試玩</button> <button class="b" onclick="verdict('skip')">這一版不用提醒</button>`]);
   else if (v && v.played && !v.verdict) s.push(['', '玩過了 → 在下面的「試玩」選擇要不要收下這一版。']);
+  const wait = (o.sounds && o.sounds.list || []).filter(x => x.state !== 'released').map(x => esc(x.name));
+  if (wait.length) s.push(['', `還沒發布的音效：${wait.join('、')} → 到「音效」處理。寫程式不用等，組合之前要發布。`]);
   const fb = pt.feedback;
   if (fb && fb.state === 'draft') s.push(['warn', '試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。']);
   else if (fb && fb.pending) s.push(['warn', `有 ${fb.pending} 條試玩意見還沒改完 → 到「② 程式」按「開始寫程式」，會以你收下的那一版為底來改。`]);
@@ -629,6 +654,7 @@ async function loadOverview() {
   $('r-export').disabled = !OV.run.ok;
   renderPlay();
   renderFeedback();
+  renderSounds();
   renderQueue();
   renderModelList();
 }
@@ -778,6 +804,90 @@ function renderPlay() {
     <button class="b" onclick="this.parentNode.remove()">解決了</button><button class="b" data-said="${esc(i.said)}" onclick="stillWrong(this)">還是不對</button></div>`).join('') +
     `<div class="row" style="margin-top:8px"><button class="b" data-id="${esc(pt.feedback.id)}" onclick="seenFeedback(this.dataset.id)">都看過了，不用再列</button></div></div>` : '';
 }
+// ---------- 音效 ----------
+// SND：畫面上正在編輯的清單；有沒存的修改時（SND_DIRTY）不讓總覽的定時更新蓋掉
+let SND = [], SND_DIRTY = false, SND_KEY = '', SND_TRY = {};          // SND_TRY：{名稱: {recipe, from}}，展開中的合成試聽
+const sndUrl = p => '/sound/' + p + '?t=' + encodeURIComponent(TOKEN);
+function renderSounds(force) {
+  const o = OV.sounds || {on: false, list: []};
+  $('snd-off').hidden = o.on; $('snd-on').hidden = !o.on;
+  if (!o.on) return;
+  $('snd-error').innerHTML = o.error ? `<div class="notice bad">${esc(o.error)}</div>` : '';
+  const key = OV.project + JSON.stringify(o.list);
+  if (!force && (SND_DIRTY || key === SND_KEY)) return;
+  if (!SND_DIRTY) SND = o.list.map(s => ({name: s.name, kind: s.kind, when: s.when, loop: s.loop, volume_db: s.volume_db, source: {...s.source}}));
+  SND_KEY = key;
+  $('snd-save').disabled = !SND_DIRTY; $('snd-msg').textContent = SND_DIRTY ? '有還沒存的修改' : '';
+  const color = {released: 'ok', ready: 'warn', failed: 'bad', unchecked: 'warn', none: ''};
+  const opt = (list, v) => Object.entries(list).map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  $('snd-list').innerHTML = SND.map((s, i) => {
+    const st = o.list.find(x => x.name === s.name), src = s.source, t = src.type || '', by = (src.license || '').includes('BY');
+    const f = (k, label, v, more = '') => `<label ${more.includes('wide') ? 'class="wide"' : ''}>${label}<input type="text" value="${esc(v ?? '')}" data-i="${i}" data-k="${k}" oninput="sndEdit(this)" ${more}></label>`;
+    const need = t ? o.sources[t][1].concat(by ? ['author'] : []) : [], tries = SND_TRY[s.name];
+    const show = t === 'download' ? ['title', 'author', 'url', 'license', 'downloaded_at', 'changes'] : t === 'bought' ? ['title', 'author', 'url', 'receipt', 'downloaded_at', 'changes'] : t === 'self' ? ['author'] : [];
+    return `<div class="card"><div class="card-head"><h2>${esc(s.name || '（新的音效）')}</h2>${st ? `<span class="tag ${color[st.state]}">${esc(o.states[st.state])}${st.state === 'released' ? ' v' + st.version : ''}</span>` : '<span class="tag">還沒存</span>'}
+        ${st && st.check && st.check.length != null ? `<span class="muted">${st.check.length.toFixed(2)} 秒，最大音量 ${st.check.peak_db} dB</span>` : ''}<span class="spacer"></span><button class="b d" onclick="delSound(${i})">從清單移除</button></div>
+      <div class="snd-f">${f('name', '名稱（小寫英文）', s.name, 'placeholder="例如 jump"')}${f('when', '什麼時候播', s.when, 'placeholder="例如 角色跳起來時"')}
+        <label>種類<select data-i="${i}" data-k="kind" onchange="sndEdit(this, true)">${opt({sfx: '短音效', music: '音樂'}, s.kind)}</select></label>
+        <label>音量（dB，0 是原本大小，越小越安靜）<input type="number" step="1" min="-60" max="12" value="${s.volume_db}" data-i="${i}" data-k="volume_db" oninput="sndEdit(this)"></label>
+        <label>循環播放<span><input type="checkbox" ${s.loop ? 'checked' : ''} data-i="${i}" data-k="loop" onchange="sndEdit(this)"> 播完從頭再播</span></label></div>
+      ${st ? `<div class="row">${st.file ? `<audio controls preload="none" src="${sndUrl('file/' + s.name)}&v=${st.sha}"></audio>` : '<span class="muted">還沒有音檔：用工具合成，或選一個檔案。</span>'}
+        <button class="b" onclick="this.nextElementSibling.click()">選檔案（WAV、OGG、MP3）</button><input type="file" accept=".wav,.ogg,.mp3" hidden onchange="uploadSound(${i}, this)">
+        ${s.kind === 'sfx' ? `<button class="b" onclick="trySynth(${i})">用工具合成</button>` : ''}
+        ${st.state === 'unchecked' ? `<button class="b" onclick="soundCmd('check', ${i})">檢查</button>` : ''}
+        <button class="b p" onclick="releaseSound(${i})" ${st.state === 'ready' && !st.missing.length ? '' : 'disabled'}>聽過了，發布</button></div>` : '<p class="help">先按「儲存清單」，才能放音檔。</p>'}
+      ${st && st.check && (st.check.errors || []).length ? `<div class="notice bad">${st.check.errors.map(esc).join('<br>')}</div>` : ''}
+      ${tries ? `<div class="row" style="margin-top:12px">種類 <select onchange="SND_TRY['${s.name}'] = {recipe: this.value, from: 1}; renderSounds(true)">${opt(o.recipes, tries.recipe)}</select>
+        <button class="b" onclick="SND_TRY['${s.name}'].from += 5; renderSounds(true)">再產生 5 個</button><button class="b ghost" onclick="delete SND_TRY['${s.name}']; renderSounds(true)">收起來</button></div>
+        <div class="tries">${[0, 1, 2, 3, 4].map(n => tries.from + n).map(n => `<div><b>${n}</b><audio controls preload="none" src="${sndUrl('synth/' + tries.recipe + '/' + n)}"></audio><button class="b" onclick="pickSynth(${i}, ${n})">用這個</button></div>`).join('')}</div>` : ''}
+      <div class="snd-f"><label>來源<select data-i="${i}" data-k="source.type" onchange="sndEdit(this, true)"><option value="">請選</option>${opt(Object.fromEntries(Object.entries(o.sources).filter(([k]) => k !== 'synth' || t === 'synth').map(([k, v]) => [k, v[0]])), t)}</select></label>
+        ${show.map(k => k === 'license' ? `<label>授權（必填）<select data-i="${i}" data-k="source.license" onchange="sndEdit(this, true)"><option value="">請選</option>${opt(o.licenses, src.license)}</select></label>` :
+          f('source.' + k, esc(o.fields[k]) + (need.includes(k) ? '（必填）' : ''), src[k], k === 'downloaded_at' ? 'placeholder="例如 2026-01-31"' : '')).join('')}</div>
+      ${st && st.missing.length ? `<div class="muted">發布前：${st.missing.map(esc).join('；')}</div>` : ''}
+      ${t === 'download' ? '<p class="help">授權請照下載頁寫的選。沒列出來的（不可商用的 NC、要求相同方式分享的 SA、GPL、來源不明）不收，因為之後公開或販售遊戲會有限制。</p>' : ''}</div>`;
+  }).join('') || '<div class="empty" style="margin-bottom:14px">還沒有音效。按「新增音效」開始。</div>';
+}
+function sndEdit(el, redraw) {
+  const s = SND[el.dataset.i], k = el.dataset.k, v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+  if (k === 'source.type') s.source = v ? {type: v} : {};
+  else if (k.startsWith('source.')) s.source[k.slice(7)] = v;
+  else s[k] = v;
+  if (k === 'kind') s.loop = v === 'music';                       // 音樂通常要循環，短音效通常不用；還是可以自己改
+  SND_DIRTY = true; $('snd-save').disabled = false; $('snd-msg').textContent = '有還沒存的修改';
+  if (redraw) renderSounds(true);
+}
+function addSound() { SND.push({name: '', kind: 'sfx', when: '', loop: false, volume_db: 0, source: {}}); SND_DIRTY = true; renderSounds(true); }
+function delSound(i) { if (!confirm(`從清單移除「${SND[i].name}」？\n\n音檔不會刪除。程式如果還在播它，下次檢查會沒過。`)) return; SND.splice(i, 1); SND_DIRTY = true; renderSounds(true); }
+async function saveSounds() {
+  if (!await okToWrite('存檔', '存的清單')) return false;
+  try { await api('/api/sounds/save', {sounds: SND}); } catch (e) { alert(e.message); return false; }
+  SND_DIRTY = false; await loadOverview(); return true;
+}
+async function soundReady() { return !SND_DIRTY || (confirm('清單有還沒存的修改，要先存檔嗎？') && await saveSounds()); }      // 指令讀的是存好的清單
+async function soundCmd(action, i, more = {}) {
+  const name = SND[i].name;
+  if (!await soundReady()) return;
+  $('snd-msg').textContent = action === 'release' ? '發布中…' : '檢查中…';
+  try { const r = await api('/api/cmd', {cmd: 'sound', action, name, ...more}); if (r.rc > 1) alert((r.output || '').trim()); } catch (e) { alert(e.message); }
+  $('snd-msg').textContent = ''; await loadOverview(); renderSounds(true);
+}
+async function setupSounds() {
+  if (!confirm('加入音效功能？\n\n會改你的遊戲資料夾（多一個 commit），之後要重新通過一次「② 程式」。')) return;
+  try { const r = await api('/api/cmd', {cmd: 'sound', action: 'setup'}); alert((r.output || '').trim()); } catch (e) { alert(e.message); }
+  loadOverview();
+}
+const replaceOk = i => { const st = OV.sounds.list.find(x => x.name === SND[i].name); return !st || !st.file || confirm('要換掉現在的音檔嗎？\n\n舊的會搬到專案的 sounds/_old/，不會刪除。已經發布的版本要重新發布才會換。'); };
+async function uploadSound(i, input) {
+  const file = input.files[0], name = SND[i].name; input.value = '';
+  if (!file || !replaceOk(i) || !await soundReady()) return;
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+  try { await api('/api/sounds/upload', {name, ext: file.name.slice(file.name.lastIndexOf('.')), data}); } catch (e) { return alert(e.message); }
+  await soundCmd('check', SND.findIndex(s => s.name === name));
+}
+function trySynth(i) { const n = SND[i].name, r = Object.keys(OV.sounds.recipes); SND_TRY[n] = {recipe: r.includes(n) ? n : r[0], from: 1}; renderSounds(true); }
+async function pickSynth(i, seed) { const n = SND[i].name; if (!replaceOk(i)) return; const recipe = SND_TRY[n].recipe; delete SND_TRY[n]; await soundCmd('synth', i, {recipe, seed}); }
+async function releaseSound(i) { if (confirm(`發布「${SND[i].name}」？\n\n遊戲之後會用這個聲音。請確定你聽過了。`)) await soundCmd('release', i); }
+
 // ---------- 確認試玩意見 ----------
 let FB_KEY = '';                                       // 畫面上是哪一份草稿：同一份就不重畫，免得蓋掉你改到一半的數字和勾選
 function renderFeedback() {

@@ -21,6 +21,9 @@ game-dev-flow/                  ← 工具本身
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
 │   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
 │   ├── try_gate.py             ← 試跑試玩意見整理出來的情境草稿（只回報，不判定過關）
+│   ├── sound_gate.py、sound_probe.gd  ← 音檔檢查（在 Godot 裡量長度、音量、破音、開頭空白）
+│   ├── synth.py                ← 合成短音效
+│   ├── godot_licenses.gd       ← 匯出時拿 Godot 的授權文字
 │   ├── export_gate.py          ← 匯出成執行檔，並開一次確認
 │   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案、或用 git 指令寫檔時，在執行之前就擋下
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
@@ -56,16 +59,18 @@ game-dev-flow/                  ← 工具本身
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
+        ├── sounds/             ← 有音效功能的專案才有：sounds.json（清單、來源、授權）、<名稱>.wav／ogg／mp3、_released/（發布區）、_old/（換掉的舊檔）
         ├── <遊戲資料夾>/       ← 你的 Godot 專案（名稱在新增專案時取，預設 game；設定的 project_dir），有自己的 git
         │     main.gd、core/、entities/、systems/、ui/、test/   ← AI 寫
         │     shots.json、acceptance/                     ← 你的驗收標準，AI 不能改
         │     export_presets.cfg                          ← 匯出設定，AI 不能改
         │     build/<時間>/                               ← 匯出的執行檔（不進 git）
-        │     core/models.gd、core/model_slot.gd、core/test_driver.gd、addons/gut/、assets/models/   ← 工具放的，AI 不能改
+        │     core/models.gd、core/model_slot.gd、core/test_driver.gd、core/sounds.gd、addons/gut/、assets/models/、assets/audio/   ← 工具放的，AI 不能改
         └── workspace/          ← 執行時自動產生
             ├── model-<名稱>-<時間>/  ← 模型迴圈：messages/、snapshots/（每輪 build_model.py 快照）、shots/（截圖與當輪的 model.glb）、REPORT.md
             ├── code-<時間>/    ← 寫程式：messages/、shots/、removed/（AI 偷加、被搬出來的檔案）、REPORT.md
             ├── <時間>/         ← 組合：同上；shots/r01-placeholder/ 是用方塊的截圖
+            ├── sound-checks.json ← 每個音檔最近一次檢查的結果
             ├── feedback-<時間>/ ← 試玩意見：status.json（草稿和你的決定）、try/（試跑紀錄）、before/（改之前的驗收標準）、REPORT.md
             ├── export-<時間>/  ← 匯出的紀錄：export.log、run.log、export-result.json
             ├── queue-<時間>/   ← 模型排隊：status.json、REPORT.md（總表）
@@ -126,6 +131,17 @@ game-dev-flow/                  ← 工具本身
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
 5. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
 6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
+
+### 聲音
+
+只能用 `Sounds`（`core/sounds.gd`）播，名稱照 `sounds/sounds.json`，直接寫字串：
+
+| 寫法 | 用途 |
+|---|---|
+| `Sounds.play("jump")` | 播一次音效；清單標了循環的會一直播，用 `Sounds.stop("jump")` 停 |
+| `Sounds.play_at("boom", global_position)` | 有位置的音效，2D、3D 都可以 |
+| `Sounds.play_music("bgm")`、`Sounds.stop_music()` | 背景音樂，一次一首 |
+| `Sounds.count("jump")` | 播過幾次，給測試和情境用，例如「跳一次剛好播一次」 |
 
 ### 情境（acceptance/ 是你的，test/scenarios/ 是 AI 的）
 

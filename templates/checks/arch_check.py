@@ -18,10 +18,11 @@ RULES = {
     'models_entry': 'core/models.gd',             # 唯一能寫出 assets/models/ 的檔案；其他地方用 ModelSlot 或 Models.create("名稱")
     # 允許的 Autoload（全域都拿得到的節點）和它指向的檔案；要新增的話由你加在這裡
     'autoloads': {'Models': 'core/models.gd', 'TestDriver': 'core/test_driver.gd'},
+    'optional_autoloads': {'Sounds': 'core/sounds.gd'},       # 可以有、也可以沒有：有音效功能的遊戲才有
     'result_marker': 'core/test_driver.gd',       # 唯一能印出測試結果標記的檔案，避免遊戲程式自己印「測試通過」
 }
 SKIP_DIRS = {'.godot', '.git', 'build', 'addons'}
-SKIP_PATHS = ('assets/models/', 'acceptance/')    # 模型素材由工具放進來；acceptance/ 是你寫的驗收情境，不受這份規則限制
+SKIP_PATHS = ('assets/models/', 'assets/audio/', 'acceptance/')    # 模型、音效由工具放進來；acceptance/ 是你寫的驗收情境，不受這份規則限制
 TEXT_EXTS = ('.gd', '.tscn', '.tres', '.godot', '.cfg', '.gdshader', '.json')
 MAX_SHOW = 40                                     # 最多列幾項（協調器只把輸出最後一段交給開發者）
 
@@ -91,9 +92,10 @@ def main():
     for name, target in RULES['autoloads'].items():
         if autoloads.get(name) != target:
             problems.append(f'[Autoload] project.godot 的 Autoload「{name}」要指向 res://{target}，現在是 {autoloads.get(name) or "沒有設定"}。關卡靠它執行測試，不能改')
-    for name in autoloads:
-        if name not in RULES['autoloads']:
-            problems.append(f"[Autoload] project.godot 新增了 Autoload「{name}」：只允許 {'、'.join(RULES['autoloads'])}。"
+    allowed = {**RULES['autoloads'], **RULES['optional_autoloads']}
+    for name, target in autoloads.items():
+        if allowed.get(name) != target and name not in RULES['autoloads']:
+            problems.append(f"[Autoload] project.godot 新增了 Autoload「{name}」：只允許 {'、'.join(allowed)}。"
                             '請改用 signal 或由 main.gd 把物件傳進去；真的需要時，請在報告裡說明，由人類加進 checks/arch_check.py')
     # 用名稱就能引用的東西：class_name 和 Autoload
     named = dict(autoloads)

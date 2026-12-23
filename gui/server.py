@@ -15,7 +15,7 @@
     但設定檔裡的 extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
   - workspace 裡只提供報告、紀錄和截圖，不提供網頁檔（AI 寫的網頁打開後能操作這個介面）
 """
-import argparse, datetime, importlib, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
+import argparse, base64, datetime, importlib, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -230,6 +230,26 @@ def playtest_state(O):
         return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
 
 
+def sounds_state(O):
+    """音效頁和總覽用：清單、每個音效到哪一步、檢查結果、可以選的授權和合成種類"""
+    if not O.sounds_on():
+        return {'on': False, 'list': []}
+    import synth                             # gates/synth.py（協調器已經把 gates/ 加進搜尋路徑）
+    out = {'on': True, 'list': [], 'states': O.SOUND_STATE, 'licenses': O.SOUND_LICENSES, 'sources': {k: [v[0], list(v[1])] for k, v in O.SOUND_SOURCES.items()},
+           'fields': O.SOUND_FIELDS, 'recipes': {k: v[0] for k, v in synth.RECIPES.items()}}
+    try:
+        checks = O.sound_checks()
+        for s in O.sound_list():
+            f, rel = O.sound_audio(s['name']), O.sound_released(s['name'])
+            c = checks.get(s['name']) or {}
+            sha = O.sha256(f) if f else None
+            out['list'].append({**s, 'state': O.sound_state(s), 'file': f.name if f else None, 'sha': sha and sha[:12], 'version': rel and rel['version'], 'missing': O.sound_source_problems(s),
+                                'check': {k: c.get(k) for k in ('errors', 'length', 'peak_db')} if c.get('sha256') == sha and sha else None})
+    except Exception as e:                   # 清單改壞了也要看得到其他頁面
+        out['error'] = str(e)
+    return out
+
+
 def overview():
     out = {'env': {}}
     try:
@@ -268,7 +288,7 @@ def overview():
     sp = shots_spec_path()
     out.update({
         'models': models, 'uses_models': uses,
-        'playtest': playtest_state(O),
+        'playtest': playtest_state(O), 'sounds': sounds_state(O),
         'code': stage_state(O, 'code'), 'run': stage_state(O, 'run'), 'queue': latest_queue(),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
@@ -485,6 +505,13 @@ def do_cmd(b):
         if act == 'try':
             return {'started': True, 'id': start_job(args, 'feedback try')}
         return run_quick(args + ['--pick', pick])
+    if cmd == 'sound':
+        act = b.get('action')
+        if act == 'setup':
+            return run_quick(['sound', 'setup'])
+        if act not in ('synth', 'check', 'release') or not orch().SOUND_NAME_RE.match(str(name)):
+            raise ValueError('音效的參數不正確')
+        return run_quick(['sound', act, name] + (['--recipe', str(b.get('recipe')), '--seed', str(int(b.get('seed') or 0))] if act == 'synth' else []))
     if cmd == 'export':
         return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
@@ -657,6 +684,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, html, 'text/html; charset=utf-8')
         if u.path.startswith('/ws/'):
             return self._serve_ws(unquote(u.path[4:]))
+        if u.path.startswith('/sound/'):
+            return self._serve_sound(unquote(u.path[7:]))
         if u.path.startswith('/ref/'):
             return self._serve_ref(unquote(u.path[5:]))
         if not self._guard():
@@ -720,6 +749,25 @@ class H(BaseHTTPRequestHandler):
         ctype = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}[p.suffix.lower()]
         self._send(200, p.read_bytes(), ctype)
 
+    def _serve_sound(self, rel):
+        """試聽：/sound/file/<名稱> 是你放的音檔，/sound/synth/<種類>/<編號> 是當場合成的（不存檔）。網頁的播放器無法帶標頭，所以 token 放網址"""
+        if not self._guard(token_in_query=True):
+            return
+        p = rel.split('/')
+        try:
+            O = orch()
+            if len(p) == 3 and p[0] == 'synth':
+                import synth
+                if p[1] in synth.RECIPES and re.fullmatch(r'[1-9]\d{0,5}', p[2]):
+                    return self._send(200, synth.render(p[1], int(p[2])), 'audio/wav')
+            if len(p) == 2 and p[0] == 'file' and p[1] in [s['name'] for s in O.sound_list()]:
+                f = O.sound_audio(p[1])
+                if f:
+                    return self._send(200, f.read_bytes(), {'.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg'}[f.suffix])
+        except Exception as e:
+            return self._send(400, {'error': str(e)})
+        self._send(404, {'error': '找不到'})
+
     def do_POST(self):
         if not self._guard():
             return
@@ -756,6 +804,20 @@ class H(BaseHTTPRequestHandler):
                 st = orch().feedback_latest()
                 if st and st['run'] == b.get('id'):
                     (ws_dir() / st['run'] / 'seen.txt').write_text('', 'utf-8')
+                return self._send(200, {'saved': True})
+            if u.path == '/api/sounds/save':
+                pdir(); O = orch()
+                if not O.sounds_on():
+                    raise ValueError('這個專案還沒有音效功能')
+                O.save_sounds(b.get('sounds'))
+                return self._send(200, {'saved': True})
+            if u.path == '/api/sounds/upload':
+                from sound_gate import MAX_BYTES
+                pdir(); O = orch()
+                data = base64.b64decode(b.get('data') or '', validate=True)
+                if not data or len(data) > MAX_BYTES:
+                    raise ValueError(f'音檔是空的，或超過 {MAX_BYTES // 1024 // 1024} MB。音樂請用 .ogg')
+                O.set_sound(str(b.get('name')), data, str(b.get('ext')).lower())
                 return self._send(200, {'saved': True})
             if u.path == '/api/job/stop':
                 return self._send(200, {'stopped': stop_job(b.get('id'))})
