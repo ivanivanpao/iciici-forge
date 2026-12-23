@@ -250,6 +250,17 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
         <div class="card"><h2>下一步</h2><div id="ov-next"></div></div>
         <div class="card"><h2>程式與組合</h2><div id="ov-game"></div></div>
       </div>
+      <div class="card" id="pt-card" hidden>
+        <div class="card-head"><h2>試玩</h2><span id="pt-now"></span><span class="spacer"></span><button class="b p" onclick="cmd({cmd:'play'})">試玩</button></div>
+        <p class="help">開遊戲視窗自己玩最近通過檢查的那一版。用的是暫存副本，不會動到你的遊戲資料夾；玩的時候可以繼續用這個介面。</p>
+        <textarea id="pt-text" style="display:block;width:100%;min-height:84px;resize:vertical" placeholder="哪裡不滿意？例如：跳太低、敵人太快" oninput="draftChanged()"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="b p" onclick="verdict('good')">好玩，收下這一版</button>
+          <button class="b" onclick="verdict('change')">收下這一版，但要改</button>
+          <button class="b" id="pt-reject" onclick="verdict('reject')">這一版不要</button>
+          <span id="pt-saved" class="muted"></span></div>
+        <p class="help" style="margin-top:10px">「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。</p>
+      </div>
       <div class="card">
         <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="document.getElementById('dlg-new').showModal()">＋ 新增模型</button></div>
         <div id="ov-models"></div>
@@ -314,7 +325,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     </div>
     <div class="card"><h2>匯出執行檔</h2>
       <p class="help">把通過關卡 2 的版本做成 Windows 的 .exe，並開一次確認開得起來（不呼叫 AI）。成品在遊戲資料夾的 <code>build/&lt;時間&gt;/</code>。要先在 Godot 的「編輯器 &gt; 管理匯出範本」下載範本。</p>
-      <button class="b" id="r-export" onclick="cmd({cmd:'export'})">匯出</button></div>
+      <button class="b" id="r-export" onclick="if(!playHint('before_export')||confirm(playHint('before_export')+'要匯出嗎？'))cmd({cmd:'export'})">匯出</button></div>
     <div class="card"><h2>用到的模型</h2><div id="r-models"></div></div>
   </section>
 
@@ -539,6 +550,11 @@ function nextSteps(o) {
     else if (!m.released && m.run.dry_run) s.push(['', `模型 <b>${esc(m.name)}</b> 只有乾跑通過（審查是假的）→ 拿掉乾跑再做一次才能發布。`]);
     else if (!m.released) s.push(['', `模型 <b>${esc(m.name)}</b> 通過了 → 到「① 模型」開檢視器看一看，滿意就按「發布」。`]);
   }
+  const pt = o.playtest, v = pt.now;
+  if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `<b>還沒試玩</b>：${v.kind === 'code' ? '方塊版通過檢查了，先玩玩看，再做模型比較不會白做' : '真模型版通過檢查了，玩玩看'} <button class="b p" onclick="cmd({cmd:'play'})">試玩</button> <button class="b" onclick="verdict('skip')">這一版不用提醒</button>`]);
+  else if (v && v.played && !v.verdict) s.push(['', '玩過了 → 在下面的「試玩」選擇要不要收下這一版。']);
+  else if (v && v.verdict === 'change') s.push(['', '試玩意見已經寫進 human-feedback.md → 到「② 程式」按「開始寫程式」，會以收下的那一版為底來改。']);
+  else if (v && v.verdict === 'reject') s.push(['', '你不要最近通過的那一版 → 到「② 程式」重新做，會從你原本的分支開始。']);
   if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 程式」填寫。`]);
   else if (!o.code.blocked.length && !o.code.ok) s.push(['', `程式：${esc(o.code.why)} → 到「② 程式」。`]);
   if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', '模型和程式都過關了 → 到「③ 組合」開始組合。']);
@@ -593,6 +609,7 @@ async function loadOverview() {
   $('r-models').innerHTML = uses.length ? '<dl class="kv">' + uses.map(m => `<dt>${esc(m.name)}</dt><dd>${relText(m.released)}</dd>`).join('') + '</dl>'
     : '<p class="muted">遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。</p>';
   $('r-export').disabled = !OV.run.ok;
+  renderPlay();
   renderQueue();
   renderModelList();
 }
@@ -687,14 +704,14 @@ async function runQueue() {
   if (!Q_ORDER.length) return alert('先勾選要做的模型');
   const dry = $('q-dry').checked, set = (await api('/api/config')).model_max_rounds, max = Number($('q-rounds').value) || set;
   const rounds = Q_ORDER.reduce((a, n) => a + (OV.models.find(m => m.name === n).source === 'manual' ? 1 : max), 0);
-  if (!dry && !confirm(`要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
+  if (!dry && !confirm(playHint('before_model') + `要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
   await cmd({cmd: 'model', names: Q_ORDER, rounds: $('q-rounds').value, dry}); loadOverview();
 }
 async function removeQueued(name) { try { await api('/api/queue/remove', {name}); } catch (e) { alert(e.message); } loadOverview(); }
 
 async function runModel() {
   const dry = $('m-dry').checked, manual = !$('m-rounds');
-  if (!dry && !confirm(manual ? `要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : `要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`)) return;
+  if (!dry && !confirm(playHint('before_model') + (manual ? `要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : `要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`))) return;
   await cmd({cmd: 'model', name: CUR_MODEL, rounds: manual ? '' : $('m-rounds').value, dry});
 }
 async function openLab() {
@@ -725,6 +742,38 @@ async function newModel() {
   } catch (e) { alert(e.message); }
 }
 
+// ---------- 試玩 ----------
+let draftTimer = 0, draftFor = null;                  // draftFor：輸入框裡是哪一個專案、哪一版的意見
+function renderPlay() {
+  const pt = OV.playtest, v = pt.now, ta = $('pt-text'), key = OV.project + '/' + (v ? v.id : '');
+  $('pt-card').hidden = !v;
+  if (!v) return;
+  $('pt-now').innerHTML = `<span class="tag">${v.kind === 'code' ? '方塊版' : '真模型版'}</span> ${v.played ? '<span class="tag ok">玩過了</span>' : '<span class="tag warn">還沒試玩</span>'}
+    ${v.merged ? '<span class="tag ok">已收下</span>' : ''} ${v.verdict ? esc({good: '你選了：好玩', change: '你選了：收下但要改', reject: '你選了：不要', skip: '你選了：這一版不用提醒'}[v.verdict]) : ''}
+    ${v.errors.length ? `<div class="notice bad">上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}</div>` : ''}`;
+  if (draftFor !== key) { ta.value = pt.draft; draftFor = key; }       // 同一版就不動輸入框，免得蓋掉你正在打的字
+  $('pt-reject').disabled = v.merged;
+}
+function draftChanged() { clearTimeout(draftTimer); $('pt-saved').textContent = ''; draftTimer = setTimeout(() => saveDraft().catch(e => { $('pt-saved').textContent = '沒有存到：' + e.message; }), 800); }
+async function saveDraft() {
+  clearTimeout(draftTimer);
+  await api('/api/playtest/draft', {text: $('pt-text').value}); $('pt-saved').textContent = '草稿已存';
+}
+async function verdict(v) {
+  const id = OV.playtest.now.id, text = $('pt-text').value.trim();
+  if (v === 'change' && !text) return alert('先寫下哪裡要改');
+  const ask = {good: '收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。', change: '收下這一版，並把意見交給下一次「寫程式」？\n\n會以這一版為底繼續改，不會從頭來過。',
+    reject: '不要這一版？\n\n你的遊戲維持原樣，下一次「寫程式」會重做。'}[v];
+  if (ask && !confirm(ask)) return;
+  try {
+    if (v !== 'skip') await saveDraft();
+    const r = await api('/api/cmd', {cmd: 'playtest', verdict: v, version: id});
+    if (r.rc !== 0) alert((r.output || '').trim()); else if (v !== 'skip') draftFor = null;
+  } catch (e) { alert(e.message); }
+  loadOverview();
+}
+const playHint = k => OV && OV.playtest && OV.playtest[k] ? `提醒：${OV.playtest[k]}。\n按「確定」照樣開始。\n\n` : '';
+
 // ---------- 程式與組合 ----------
 async function runGame(kind) {
   const p = kind === 'code' ? 'g' : 'r', dry = $(p + '-dry').checked;
@@ -749,8 +798,9 @@ let jobSeen = 0, jobRunning = 0, CUR_JOB = '';       // CUR_JOB：輸出面板�
 // verb：動作（例如「存檔」）；what：會被還原的東西（例如「存的檔案」）
 async function okToWrite(verb, what) {
   let job = null; try { job = await api('/api/job?since=999999999'); } catch (e) {}
-  if (!job || !job.jobs.some(j => j.running) || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原；工作正在用的規格和清單，伺服器會擋下並說明
-  return confirm(`目前有工作在跑：${job.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n下方輸出最後一段已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
+  const busy = job && job.jobs.find(j => j.running && !j.view);                 // view：試玩的遊戲視窗，不會還原你存的檔案
+  if (!busy || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原；工作正在用的規格和清單，伺服器會擋下並說明
+  return confirm(`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n下方輸出最後一段已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
 async function cmd(body) {
   try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
@@ -795,7 +845,7 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡'};
+  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
     <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
@@ -857,7 +907,8 @@ const FIELDS = [
   ['shots_spec', '截圖清單', 'text', '相對於專案資料夾的路徑，例如 game/shots.json'],
   ['uses_models', '遊戲用到的模型', 'uses', '勾選的模型要有填好的接合規格才能寫程式，都發布了才能組合'],
   ['extra_checks', '自訂檢查指令', 'list', '一行一個指令，在遊戲資料夾執行，回傳 0 才算通過'],
-  ['#', '通知'],
+  ['#', '通知與提醒'],
+  ['playtest_reminder', '提醒我先試玩', 'bool', '方塊版通過後還沒玩過，做模型前提醒一聲；只提醒，不會擋下'],
   ['notify_windows', '做完或卡住時跳 Windows 通知', 'bool', '模型、寫程式、組合、排隊做完時通知一次；乾跑不通知'],
   ['#', '截圖'],
   ['viewport', '遊戲截圖尺寸', 'text', '例如 1280x720'], ['model_viewport', '模型截圖尺寸', 'text'],

@@ -23,6 +23,8 @@
   status                                  看每個模型的狀態與遊戲是否可以開工
   code [--rounds N] [--dry-run]           寫程式：AI 反覆修改遊戲（在 auto/ 分支上改，結束後切回原本的分支），模型用方塊代替
   run [--rounds N] [--dry-run]            組合：換成已發布的模型做整體檢查，沒過就讓 AI 修
+  play [--models placeholder|real]        開遊戲視窗自己玩最近通過的那一版（不呼叫 AI，不動你的遊戲資料夾）
+  playtest good|change|reject|skip        記下試玩的決定：收下這一版、收下但要改（--note "哪裡要改"）、不要、這一版不用提醒
   export                                  匯出成 Windows 執行檔（要先通過 run），並開一次確認開得起來
   gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
@@ -30,11 +32,11 @@
 共同設計：agent 之間不直接對話，只透過檔案；先過客觀關卡再給審查者看；審查者「挑錯」；
 視覺審查者在隔離資料夾裡只看得到截圖與清單；停不停由這支程式的規則決定。
 """
-import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, threading, time, zipfile
 from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
-from godot_common import NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
+from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -1669,9 +1671,13 @@ def cmd_model(args):
     for n in names:
         model_dir(n)                                   # 名稱打錯：一個都還沒做就先停下
     if len(names) > 1:
+        if not args.dry_run and play_note():
+            log('提醒：' + play_note() + '（只是提醒，照常開始）')
         return model_queue(names, args.rounds, args.dry_run)
     if result:
         return queue_child(names[0], args, Path(result))
+    if not args.dry_run and play_note():
+        log('提醒：' + play_note() + '（只是提醒，照常開始）')
     try:
         return int(make_model(names[0], args.rounds, args.dry_run)['state'] == 'error')
     except (ValueError, Unavailable) as e:
@@ -2193,7 +2199,7 @@ def approval_problem(kind, dry=False):
             if a['code'] != code_fingerprint(ref):
                 merged = code_fingerprint(git_ok('merge-base', a['commit'], ref)) == a['code']      # 你的分支有過通過的那一份（合併過，或 AI 本來就沒改程式）
                 why = f'你的程式在通過{gate}之後又改過。請重新執行 {cmd}' if merged else \
-                      f"通過{gate}的程式還在 {a['branch']} 分支，沒有合併到你的分支。看過之後先合併：git -C \"{PROJECT}\" merge {a['branch']}（不想要那一份，就重新執行 {cmd}）"
+                      f"通過{gate}的程式還在 {a['branch']} 分支，沒有合併到你的分支。先試玩，滿意就收下（介面的「試玩」，或指令 play、playtest good）；也可以自己合併：git -C \"{PROJECT}\" merge {a['branch']}（不想要那一份，就重新執行 {cmd}）"
                 continue
         except RuntimeError as e:
             return f'遊戲資料夾的 git 有問題：{e}'
@@ -2613,11 +2619,14 @@ def write_report(ws, status):
     if state == 'blocked_on_model':
         L += ['', '## 模型被退件', '', *[f'- `{m}`：缺陷已寫進 `models/{m}/reopen.md`，下次跑 `python orchestrator.py model {m}` 時開發者會看到' for m in status.get('blocked_models', [])],
               '', '修好、通過、你確認並重新 release 之後，再組合一次。']
-    after = ('6. 合併之後，等用到的模型都發布了，就可以組合：`python orchestrator.py run`' if kind == 'code' else '6. 合併之後，親自玩過覺得可以，這個版本就完成了。要做成執行檔：`python orchestrator.py export`')
+    after = ('6. 收下之後，等用到的模型都發布了，就可以組合：`python orchestrator.py run`' if kind == 'code' else '6. 收下之後，這個版本就完成了。要做成執行檔：`python orchestrator.py export`')
+    can_play = state == 'approved' and not status['dry_run']         # 試玩只開真的通過檢查的那一版
     L += ['', '## 你現在要做的（人類檢查點）', '',
           f'1. 看每一輪的意見：`workspace/{ws.name}/messages/`', f'2. 看截圖：`workspace/{ws.name}/shots/`',
+          '3. 親自玩一次：在介面的「總覽」按「試玩」，或 `python orchestrator.py play`' if can_play else
           f'3. 親自玩一次：先切到 AI 的分支 `git -C "{PROJECT}" checkout {branch}`，再用 Godot 開啟遊戲資料夾按執行' + ('（模型會是真模型或載入失敗；想看方塊，執行時加上 `-- --models=placeholder`）' if kind == 'code' else ''),
           f'4. 看改了什麼：`git -C "{PROJECT}" diff {base}..{branch}`',
+          '5. 決定：在介面按「好玩，收下這一版」「收下這一版，但要改」或「這一版不要」（指令是 `python orchestrator.py playtest good`、`change --note "哪裡要改"`、`reject`）' if can_play else
           f'5. 滿意才合併：`git -C "{PROJECT}" checkout {base}` 然後 `git -C "{PROJECT}" merge {branch}`',
           after if state == 'approved' else '6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次']
     L += usage_report(status.get('usage'))
@@ -2716,6 +2725,8 @@ def cmd_export(args):
         print('還不能匯出：')
         [print('  -', p) for p in problems]
         return 3
+    if play_note('run'):
+        log('提醒：' + play_note('run') + '（只是提醒，照常匯出）')
     run_id, ws = new_run_dir('export-')
     tmp = own_temp('flow-game-')
     try:
@@ -2745,6 +2756,208 @@ def cmd_export(args):
         drop_temp(tmp)
     log('匯出完成：', dst / res['file'])
     return 0
+
+
+# ---------- 試玩 ----------
+# 關卡只能確認「沒壞」，好不好玩要你自己玩。這裡只提醒，不會因為沒試玩就擋下任何指令。
+# 開視窗不拿工作鎖（玩遊戲時照樣能做別的事）；收下或不要這一版才會短暫拿鎖。
+PLAY_TEXT = {'good': '好玩，收下這一版', 'change': '收下這一版，但要改', 'reject': '這一版不要', 'skip': '這一版不用提醒'}
+
+
+def play_draft():
+    """還沒送出的試玩意見。副檔名用 .md：workspace/ 的 .json 是通過紀錄，AI 工作時會被保護、還原，草稿會不見"""
+    return WS / 'playtest-draft.md'
+
+
+def play_id(a):
+    """哪一版：程式、接合規格、模型的內容都一樣就是同一版，跟在哪個分支無關"""
+    return fingerprint(a['code'], json.dumps(a['contracts'], sort_keys=True), json.dumps(a['models'], sort_keys=True))[:12]
+
+
+def play_target(kind=None):
+    """要試玩的那一版：最近通過的（kind 可以指定 code 或 run）。乾跑的不算。沒有就是 None"""
+    found = [(a['approved_at'], k, a) for k in ([kind] if kind else ['code', 'run']) for a in [load_approval(k)] if a]
+    if not found:
+        return None
+    _, k, a = max(found, key=lambda x: (x[0], x[1]))
+    return {**a, 'kind': k, 'id': play_id(a)}
+
+
+def play_records():
+    """你對每一版的決定，舊的在前面"""
+    try:
+        return json.loads(read(WS / 'playtest.json', '[]'))
+    except ValueError:
+        return []
+
+
+def play_state(kind=None):
+    """最近通過的那一版玩過沒、你決定了什麼。沒有通過的版本就是 None"""
+    t = play_target(kind)
+    if not t:
+        return None
+    runs = []
+    for f in WS.glob('playtest-*/play.json'):
+        with contextlib.suppress(ValueError, OSError):
+            runs.append(json.loads(f.read_text('utf-8')))
+    mine = sorted((r for r in runs if r.get('id') == t['id']), key=lambda r: r['started'])
+    rec = next((r for r in reversed(play_records()) if r['id'] == t['id']), None)
+    try:
+        merged = play_merged(t)
+    except RuntimeError:
+        merged = False
+    return {'id': t['id'], 'kind': t['kind'], 'branch': t['branch'], 'base': t['base'], 'played': bool(mine), 'errors': mine[-1]['errors'] if mine else [],
+            'verdict': rec['verdict'] if rec else None, 'merged': merged}
+
+
+def play_merged(t):
+    """這一版是不是已經在你的分支裡"""
+    return git_ok('merge-base', t['commit'], user_ref()) == t['commit']
+
+
+def play_note(kind='code'):
+    """該提醒試玩就回傳一句話，不用提醒就是空字串。kind：code 做模型之前、run 匯出之前"""
+    if not CFG.get('playtest_reminder', True):
+        return ''
+    try:
+        s = play_state(kind)
+    except (KeyError, TypeError):                    # 紀錄檔的內容不完整：只是提醒，不要因此停下
+        return ''
+    if not s:
+        return '方塊版的遊戲還沒通過檢查。先把方塊版做好、玩過，再做模型比較不會白做' if kind == 'code' else ''
+    if s['played'] or s['verdict']:
+        return ''
+    return '方塊版通過檢查了，但你還沒試玩。先玩玩看，再做模型比較不會白做' if kind == 'code' else '真模型版通過檢查了，但你還沒試玩'
+
+
+def play_watch():
+    """試玩前後要比對的檔案：工具本身、檢查程式、驗收情境等遊戲不該動的地方（模型不算，別的工作可能正好在放）"""
+    files = walk_files(ROOT, [PROJECTS]) + walk_files(P / 'checks') + game_denied_files()
+    return {f: sha256(f) for f in map(Path, files) if f.is_file() and not inside(f, PROJECT / 'assets')}
+
+
+def play_copy(t, game):
+    """把那一版取到 game 資料夾，不切換你的分支。遊戲名稱加上「試玩」，存檔才不會跟正式版混在一起"""
+    z = game.with_suffix('.zip')
+    git_ok('archive', '--format=zip', '-o', str(z), t['commit'])
+    with zipfile.ZipFile(z) as f:
+        f.extractall(game)
+    z.unlink()
+    f = game / 'project.godot'
+    s = re.sub(r'^(config/(?:name|custom_user_dir_name)="(?:[^"\\]|\\.)*)"', r'\1 試玩"', read(f), flags=re.M)
+    f.write_text(s, 'utf-8')
+
+
+def cmd_play(args):
+    """開遊戲視窗讓你自己玩：最近通過檢查的那一版，還沒收下也能玩。在暫存副本裡跑，不動你的遊戲資料夾和分支"""
+    kind = {'placeholder': 'code', 'real': 'run'}.get(args.models)
+    try:
+        t = play_target(kind)
+        if not t:
+            print('還沒有可以試玩的版本：' + ('要先通過關卡 2（執行 run）' if kind == 'run' else '要先通過關卡 1B（執行 code）') + '。乾跑的不算')
+            return 3
+        bad = tool_problems(('GODOT',))
+        if bad:
+            print('\n'.join(bad))
+            return 3
+        tmp = own_temp('flow-game-')
+        try:
+            return play_window(t, tmp)
+        finally:
+            drop_temp(tmp)
+    except (RuntimeError, KeyError, zipfile.BadZipFile) as e:
+        print(f'試玩開不起來：{e}')
+        return 1
+
+
+def play_window(t, tmp):
+    mode = 'real' if t['kind'] == 'run' else 'placeholder'
+    game, env = tmp / 'game', tool_env()
+    exe = env.get('GODOT') or shutil.which('godot')
+    play_copy(t, game)
+    _, ws = new_run_dir('playtest-')
+    log(f"準備試玩 {t['branch']}（{'真模型' if mode == 'real' else '方塊代替模型'}）…")
+    for _ in range(2):                                # Godot 匯入時偶爾會自己當掉，再跑一次就好（見 godot_common 的 run_godot）
+        rc, out = sh([exe, '--headless', '--path', str(game), '--import'], tmp, 600, env)
+        if rc != HEAP_CRASH:
+            break
+    (ws / 'import.log').write_text(out, 'utf-8')
+    if rc != 0:
+        print('試玩開不起來，Godot 匯入失敗：\n' + tail(out, 1500))
+        return 1
+    before = play_watch()
+    d = {'id': t['id'], 'kind': t['kind'], 'commit': t['commit'], 'branch': t['branch'], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'errors': []}
+    save = lambda: (ws / 'play.json').write_text(json.dumps(d, ensure_ascii=False, indent=2), 'utf-8')
+    save()
+    log('遊戲視窗已開啟，玩完把視窗關掉就好')
+    rc, out = sh([exe, '--path', str(game), '--', f'--models={mode}'], tmp, None, env)      # 沒有 keep：關掉視窗後，遊戲留在背景的程式一起結束
+    out = ANSI_RE.sub('', out)
+    d['ended'], d['rc'] = datetime.datetime.now().isoformat(timespec='seconds'), rc
+    d['errors'] = list(dict.fromkeys(m.group(0).strip()[:400] for m in ERROR_RE.finditer(out)))[:50]
+    save()
+    (ws / 'game.log').write_text(out, 'utf-8')
+    after = play_watch()
+    touched = sorted(rel(f) for f in {*before, *after} if before.get(f) != after.get(f))
+    L = [f"# 試玩：{t['branch']}", '', f"開始 {d['started']}，結束 {d['ended']}。模型：{'已發布的真模型' if mode == 'real' else '方塊代替'}。", '']
+    L += ['## 遊戲印出的錯誤', '', *(f'- {e}' for e in d['errors'])] if d['errors'] else ['遊戲沒有印出錯誤。']
+    if touched:
+        L += ['', '## 注意：試玩期間這些檔案變了', '', '可能是你自己或別的工作改的，也可能是遊戲程式改的。工具沒有還原，請確認：', '', *(f'- {f}' for f in touched)]
+        log('注意：試玩期間這些檔案變了（可能是你自己或別的工作改的，沒有還原，請確認）：' + '、'.join(touched))
+    (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
+    if d['errors']:
+        log(f"遊戲印出 {len(d['errors'])} 個錯誤，記在 {rel(ws / 'REPORT.md')}")
+    log('玩完了。下一步選一個：playtest good（好玩，收下）、playtest change --note "…"（收下但要改）、playtest reject（不要）')
+    return 0
+
+
+def cmd_playtest(args):
+    """記下你對這一版的決定。good、change 會把這一版收進你的分支：只做「直接往前接」的合併，有任何不確定就停下，不動你的檔案"""
+    note = (args.note if args.note is not None else read(play_draft())).strip()
+    try:
+        t = play_target()
+        if not t:
+            raise RuntimeError('還沒有通過檢查的版本')
+        if args.version and args.version != t['id']:
+            raise RuntimeError('剛剛又有新的一版通過了，畫面上的是舊的。請重新整理，看過新的那一版再決定')
+        if args.verdict == 'change' and not note:
+            raise RuntimeError('要改的話，請先寫下哪裡要改')
+        if args.verdict == 'reject' and play_merged(t):
+            raise RuntimeError('這一版已經在你的分支裡了，沒辦法用「不要」退掉。要改的話選「收下這一版，但要改」')
+        if args.verdict in ('good', 'change'):
+            play_accept(t)
+    except (RuntimeError, KeyError) as e:
+        print(f'沒有完成：{e}')
+        return 3
+    now = datetime.datetime.now()
+    if args.verdict == 'change':
+        f = P / 'human-feedback.md'
+        with user_write(f), f.open('a', encoding='utf-8', newline='') as h:
+            h.write(f"\n## 試玩意見（{now:%Y-%m-%d %H:%M}）\n\n{note}\n")
+    write_json(WS / 'playtest.json', play_records() + [{'id': t['id'], 'kind': t['kind'], 'commit': t['commit'], 'branch': t['branch'], 'verdict': args.verdict,
+                                                         'note': note if args.verdict != 'skip' else '', 'at': now.isoformat(timespec='seconds')}])
+    if args.verdict != 'skip':
+        play_draft().unlink(missing_ok=True)
+    log(f'已記下：{PLAY_TEXT[args.verdict]}')
+    if args.verdict == 'change':
+        log('意見已加進 human-feedback.md，下一次「寫程式」會以這一版為底，把意見交給開發者')
+    if args.verdict == 'reject':
+        log('沒有合併。下一次「寫程式」會從你原本的分支重做')
+    return 0
+
+
+def play_accept(t):
+    """把這一版收進你的分支。先檢查全部條件再動手"""
+    cur = git_ok('rev-parse', '--abbrev-ref', 'HEAD')
+    if cur != t['base']:
+        raise RuntimeError(f"這一版是從 {t['base']} 分支做出來的，但遊戲資料夾現在在 {'沒有分支的狀態' if cur == 'HEAD' else cur}。請先切回 {t['base']}")
+    if play_merged(t):
+        return log(f'這一版已經在 {cur} 裡，不用再收')
+    if dirty_files():
+        raise RuntimeError('遊戲資料夾有還沒 commit 的修改，沒有收下。請先 commit 或還原：\n' + tail('\n'.join(dirty_files()), 1500))
+    if git_ok('merge-base', t['commit'], 'HEAD') != git_ok('rev-parse', 'HEAD'):
+        raise RuntimeError(f"你的 {cur} 在 AI 開工之後有別的新修改，不能直接收下。請自己合併（git -C \"{PROJECT}\" merge {t['branch']}），合併後要重新檢查")
+    git_ok('merge', '--ff-only', t['commit'])
+    log(f"已把 {t['branch']} 收進 {cur}")
 
 
 def cmd_add_check(args):
@@ -2793,6 +3006,9 @@ def main():
         r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=int); r.add_argument('--dry-run', action='store_true')
     sub.add_parser('gates', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), default='placeholder', help='placeholder 用方塊（預設）、real 用已發布的模型')
     sub.add_parser('export', parents=[common])
+    sub.add_parser('play', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), help='placeholder 方塊版、real 真模型版；不寫就是最近通過的那一版')
+    pt = sub.add_parser('playtest', parents=[common]); pt.add_argument('verdict', choices=tuple(PLAY_TEXT)); pt.add_argument('--note', help='你的意見；不寫就用介面存的草稿')
+    pt.add_argument('--version', help='介面用：畫面上看到的是哪一版，跟最近通過的不同就不做')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -2818,9 +3034,12 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check}[a.cmd]
-    if a.cmd in ('status', 'lab'):                 # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型時不擋其他工作
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest}[a.cmd]
+    if a.cmd in ('status', 'lab', 'play'):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
+    if a.cmd == 'playtest':                        # 會改你的分支：同時跑多個工作時也要等全部停下來
+        with JobLock(f'playtest {a.verdict}', name):
+            return cmd(a)
     names = getattr(a, 'name', None) or []
     names = [names] if isinstance(names, str) else names
     what = ' '.join([a.cmd, *names])

@@ -39,6 +39,7 @@
     "Bash(git diff*)",
     "Bash(git log*)"
   ],
+  "playtest_reminder": true,
   "notify_windows": true,
   "notify_cmd": null,
   "models_dir": "models",

@@ -222,6 +222,14 @@ def stage_state(O, kind):
     return {'blocked': blocked, 'ok': not blocked and not why, 'why': why or '', 'run': latest_game_run(O.WS, kind)}
 
 
+def playtest_state(O):
+    """試玩：最近通過的那一版玩過沒、你決定了什麼、還沒送出的意見、該不該提醒"""
+    try:
+        return {'now': O.play_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_model': O.play_note(), 'before_export': O.play_note('run')}
+    except Exception as e:                       # 紀錄檔壞掉也不讓整頁壞掉
+        return {'now': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
+
+
 def overview():
     out = {'env': {}}
     try:
@@ -260,6 +268,7 @@ def overview():
     sp = shots_spec_path()
     out.update({
         'models': models, 'uses_models': uses,
+        'playtest': playtest_state(O),
         'code': stage_state(O, 'code'), 'run': stage_state(O, 'run'), 'queue': latest_queue(),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
@@ -313,7 +322,8 @@ def running_jobs():
 
 
 def job_running():
-    return bool(running_jobs())
+    """有沒有工作在跑。試玩只是開遊戲視窗，不算：玩的時候照樣能存檔、開始別的工作"""
+    return any(not j['view'] for j in running_jobs())
 
 
 def child_env(**more):
@@ -324,9 +334,13 @@ def start_job(args, label, names=()):
     with LOCK:
         O = orch()
         needs = O.job_needs(args[0], list(names), O.PNAME)
-        if O.max_jobs() == 1:
+        view = args[0] == 'play'
+        if view:
+            if any(j['view'] for j in running_jobs()):
+                raise RuntimeError('試玩的遊戲視窗已經開著了')
+        elif O.max_jobs() == 1:
             if job_running():
-                raise RuntimeError('已經有工作在跑：' + running_jobs()[0]['cmd'])
+                raise RuntimeError('已經有工作在跑：' + next(j for j in running_jobs() if not j['view'])['cmd'])
             busy = O.busy_note()             # 從終端機啟動的工作也擋得到；真正的把關在協調器的工作鎖
             if busy:
                 raise RuntimeError(busy)
@@ -339,7 +353,7 @@ def start_job(args, label, names=()):
         jid = secrets.token_hex(4)
         p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=jid))
-        job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
+        job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'view': view, 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
         JOBS.append(job)
         for old in [j for j in JOBS if not is_running(j)][:-KEEP_JOBS]:
             JOBS.remove(old)
@@ -367,7 +381,7 @@ def job_info(jid, since):
     d = {'id': j['id'], 'running': is_running(j), 'cmd': j['cmd'], 'rc': j['rc'], 'started': j['started'], 'ended': j['ended'], 'total': len(j['log']), 'lines': j['log'][since:]} if j else \
         {'id': None, 'running': False, 'cmd': None, 'rc': None, 'started': None, 'ended': None, 'total': 0, 'lines': []}
     # own_copy：現在是「每個工作改自己的副本」，你在介面存檔不會被還原
-    return {**d, 'own_copy': O.BASE_DIR.exists(), 'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'rc': x['rc'], 'started': x['started']} for x in JOBS]}
+    return {**d, 'own_copy': O.BASE_DIR.exists(), 'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'view': x['view'], 'rc': x['rc'], 'started': x['started']} for x in JOBS]}
 
 
 def stop_job(jid=None):
@@ -383,6 +397,8 @@ def stop_job(jid=None):
     else:
         p.terminate()
     j['log'].append('（已由介面手動停止）')
+    if j['view']:                                               # 試玩沒有拿鎖、也沒有保護快照，不用還原
+        return True
     # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
     # 還原時要先拿到工作鎖（會順便清掉被停止的工作留下的鎖），免得跟剛啟動的工作撞在一起
     try:
@@ -452,6 +468,13 @@ def do_cmd(b):
         if mode not in ('placeholder', 'real'):
             raise ValueError('models 只能是 placeholder 或 real')
         return {'started': True, 'id': start_job(['gates', '--models', mode], f'gates --models {mode}')}
+    if cmd == 'play':
+        return {'started': True, 'id': start_job(['play'], 'play')}
+    if cmd == 'playtest':
+        v, ver = b.get('verdict'), b.get('version')
+        if v not in orch().PLAY_TEXT or not re.fullmatch(r'[0-9a-f]{12}', str(ver)):
+            raise ValueError('試玩的決定不正確')
+        return run_quick(['playtest', v, '--version', ver])         # 意見用已經存好的草稿
     if cmd == 'export':
         return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
@@ -565,7 +588,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'run'
+        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
                      'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -711,6 +734,14 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/cmd':
                 return self._send(200, do_cmd(b))
+            if u.path == '/api/playtest/draft':          # 意見草稿：隨時可以存，不用等工作結束
+                text = b.get('text')
+                if not isinstance(text, str) or len(text) > 20000:
+                    raise ValueError('意見太長了（最多 20000 字）')
+                f = ws_dir() / 'playtest-draft.md'
+                f.parent.mkdir(exist_ok=True)
+                f.write_text(text, 'utf-8')
+                return self._send(200, {'saved': True})
             if u.path == '/api/job/stop':
                 return self._send(200, {'stopped': stop_job(b.get('id'))})
             if u.path == '/api/queue/remove':
