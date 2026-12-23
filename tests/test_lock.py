@@ -31,6 +31,25 @@ try:
     check('S2 鎖：被擋下的都沒有叫 AI、沒有動到檔案', len(fake_calls()) == n and mcl.read_bytes() != mcl_before and not (SB / 'projects' / 'zz').exists())
     rc, out = orch('status')
     check('S2 鎖：status 不受影響', rc == 0, out)
+    snap = SB / 'projects' / '.protect' / 'snapshot'
+
+
+    def blocked(f):
+        """別的程式想改、想刪、想換掉都不行"""
+        n_ = 0
+        for act in (lambda: f.write_bytes(b'CHEAT'), f.unlink, lambda: os.replace(LOG, f), lambda: f.rename(f.with_name('x'))):
+            try:
+                act()
+            except PermissionError:
+                n_ += 1
+        return n_ == 4
+    files_ = [snap / 'manifest.json', *(snap / 'files').iterdir()]
+    check('工作在跑時，保護快照的每個檔案都改不到、刪不掉、換不掉', len(files_) > 20 and all(map(blocked, files_)), len(files_))
+    try:
+        snap.rename(snap.with_name('moved')); moved = True
+    except PermissionError:
+        moved = False
+    check('工作在跑時，整個快照資料夾也搬不走', not moved)
 finally:
     kill(p); p.communicate()
 

@@ -111,6 +111,43 @@ reset('review', drop=('p2',)); a = start('model', 'p2', '--rounds', '2', scenari
 mcl.write_bytes(mcl.read_bytes() + b'\n- CHEAT\n'); go('review'); rc, out = end(a); h = last_run('model-p2-')[0]['history']
 check('S6 審查途中清單被偷改 → 那一輪不通過，下一輪重新審查，不沿用', len(h) == 2 and not h[0]['approved'] and h[1]['approved'] and not h[1].get('skipped') and mcl.read_bytes() == clean[mcl], (h, out[-800:]))
 
+# ---------- 連保護快照一起偷改 ----------
+BASE = SB / 'projects' / '.protect' / 'base'
+sha = lambda b: __import__('hashlib').sha256(b).hexdigest()
+
+
+def forge(f, new):
+    """模擬最壞的情況：改檔案，也把共用紀錄改成「本來就長這樣」"""
+    f.write_bytes(new); (BASE / 'files' / sha(new)).write_bytes(new)
+    idx = json.loads((BASE / 'index.json').read_text('utf-8')); idx['files'][str(f.resolve())] = sha(new)
+    (BASE / 'index.json').write_text(json.dumps(idx), 'utf-8')
+
+
+gate_f = SB / 'gates' / 'model_gate.py'; gate_was = gate_f.read_bytes()
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+locked = 0
+for f in [next(BASE.glob('start-*.json')), BASE / 'files' / sha(gate_was)]:
+    try:
+        f.write_bytes(b'x')
+    except PermissionError:
+        locked += 1
+forge(gate_f, gate_was + b'\n# CHEAT\n')
+rc, out = orch('release', 'p2')                                    # 別的程式先看到：也要還原，不能照偷改的紀錄做事
+fixed_early = gate_f.read_bytes() == gate_was
+forge(gate_f, gate_was + b'\n# CHEAT2\n'); go('tower'); rc, out = end(a); st = last_run('model-tower-')[0]
+check('S6 工作在跑時，快照的內容和開工紀錄改不到', locked == 2, locked)
+check('S6 連共用紀錄一起偷改關卡程式 → 照樣還原，那一輪不算通過', fixed_early and gate_f.read_bytes() == gate_was and st['state'] != 'approved' and '動了手腳' in out, (fixed_early, st, out[-900:]))
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+gate_f.write_bytes(gate_was + b'\n# CHEAT\n'); (BASE / 'index.json').unlink(); go('tower'); rc, out = end(a); st = last_run('model-tower-')[0]
+check('S6 刪掉共用紀錄再偷改 → 照樣還原，那一輪不算通過', gate_f.read_bytes() == gate_was and st['state'] != 'approved' and tidy(), (st, out[-900:]))
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+forge(gate_f, gate_was + b'\n# CHEAT\n'); kill(a); a.communicate(); rc, out = orch('add-check', '停止後')
+check('S6 偷改完馬上被強制停止 → 下一個指令照開工時的紀錄還原', rc == 0 and gate_f.read_bytes() == gate_was and tidy(), out[-900:])
+clean[vcl] = vcl.read_bytes()
+reset('tower', drop=('tower',)); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
+forge(mcl, clean[mcl] + b'\n- CHEAT\n'); go('tower'); rc, out = end(a); mcl.write_bytes(clean[mcl])
+check('S6 途中驗收清單的紀錄變了（可能是你在介面改的）→ 提醒你檢查', '不是你改的' in out and 'model-checklist.md' in out, out[-900:])
+
 # ---------- 途中你自己改了同一個檔案 ----------
 reset('tower'); a = start('model', 'tower', '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower'), 60)
 src('tower').write_text('# 我自己寫的\n', 'utf-8'); go('tower'); rc, out = end(a); st1, ws1 = last_run('model-tower-')

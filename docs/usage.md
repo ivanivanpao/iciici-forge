@@ -130,7 +130,7 @@ python orchestrator.py code                        # AI 反覆修改你的 Godot
 
 - 模型**不用**先做好或發布，只要 `uses_models` 列的模型都有填好的 `spec.json`：遊戲會照接合規格產生粉紅色方塊代替。
 - 客觀關卡（1B）依序是：匯入 → 開機（要印出 `BOOT_OK`）→ 全部腳本可編譯 → 單元測試 `test/unit/` → 情境測試 `acceptance/`、`test/scenarios/` → 照 `shots.json` 截圖，另外加上自訂檢查 `extra_checks`（預設是架構檢查）。任何一行 Godot 錯誤訊息都算沒過。
-- `gates` 的過關條件一樣，在遊戲的暫時副本裡跑，不會在你的遊戲資料夾留下檔案；全部通過回傳碼才是 0。`gates --models real` 改用已發布的真模型。
+- `gates` 的過關條件一樣，在遊戲的暫時副本裡跑，不會在你的遊戲資料夾留下檔案；檢查時遊戲改了受保護的檔案會還原，並算沒過；全部通過回傳碼才是 0。`gates --models real` 改用已發布的真模型。
 - 通過後把 `auto/code-<時間>` 合併回你的分支，才進下一步。
 
 ## 5. 第三段：組合（用已發布的真模型）

@@ -4,13 +4,14 @@
   python game_gate.py --game <遊戲資料夾> --out <輸出資料夾> --models placeholder   # 關卡 1B
   python game_gate.py --game <遊戲資料夾> --out <輸出資料夾> --models real          # 關卡 2
 
-順序由便宜到貴，前一步沒過就不跑後面：匯入 → 開機 → 全部腳本可編譯 → 單元測試 → 情境測試 → 截圖。
+--extra <清單.json>：先跑這些自訂檢查（例如架構檢查）。AI 自己檢查時用；協調器正式檢查時是另外跑的。
+順序由便宜到貴，前一步沒過就不跑後面（自訂檢查沒過還是會繼續，一次看到所有問題）：匯入 → 開機 → 全部腳本可編譯 → 單元測試 → 情境測試 → 截圖。
 截圖那一步會跳出遊戲視窗，不要最小化。輸出 <out>/gate-result.json 和截圖；全部通過回傳 0，沒過回傳 1。
 """
-import argparse, json, re, sys
+import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import heavy_slot, run_godot
+from godot_common import heavy_slot, run_godot, run_tree
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -40,6 +41,7 @@ def main():
     ap.add_argument('--shots-spec', help='鏡頭清單的位置，預設是遊戲資料夾的 shots.json')
     ap.add_argument('--viewport', default='1280x720')
     ap.add_argument('--no-shots', action='store_true')
+    ap.add_argument('--extra', help='自訂檢查的清單檔（JSON，一串指令），在遊戲資料夾裡執行')
     a = ap.parse_args()
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -71,6 +73,15 @@ def main():
             r['ok'] = False
         return r
 
+    def extra(cmd):
+        try:
+            r = run_tree(cmd, 600, cwd=game, shell=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+            return {'ok': r.returncode == 0, 'errors': [] if r.returncode == 0 else [(r.stdout + r.stderr).strip()[-2500:] or f'回傳碼 {r.returncode}']}
+        except subprocess.TimeoutExpired:
+            return {'ok': False, 'errors': ['逾時（600 秒）']}
+
+    for cmd in json.loads(Path(a.extra).read_text('utf-8')) if a.extra else []:
+        step('自訂檢查', extra(cmd))
     names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')})
     ok = step('匯入', run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
         and step('開機', run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK')) \

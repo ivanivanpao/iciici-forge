@@ -154,9 +154,25 @@ func _build_stage(ground_y: float) -> void:
 		_box(self, Vector3(span * 2, 0.005 * cell, 0.02 * cell), Vector3(0, ground_y, i * cell), Color("8b96a1"))
 		_box(self, Vector3(0.02 * cell, 0.005 * cell, span * 2), Vector3(i * cell, ground_y, 0), Color("8b96a1"))
 	add_child(axes)
-	_box(axes, Vector3(0.6, 0.02, 0.02), Vector3(0.3, 0, 0), Color.RED)
-	_box(axes, Vector3(0.02, 0.6, 0.02), Vector3(0, 0.3, 0), Color.GREEN)
-	_box(axes, Vector3(0.02, 0.02, 0.6), Vector3(0, 0, 0.3), Color.BLUE)
+	# 三條軸都從原點伸到模型外面，尾端寫 +X、+Y、+Z：太短的話會整個藏在模型裡。粗細和字的大小跟著模型調整
+	var big := b.get_longest_axis_size()
+	for i in 3:
+		var color: Color = [Color.RED, Color.GREEN, Color.BLUE][i]
+		var length := maxf(b.end[i], 0.0) + big * 0.07
+		var size := Vector3.ONE * big * 0.006
+		var pos := Vector3.ZERO
+		size[i] = length
+		pos[i] = length / 2.0
+		_box(axes, size, pos, color)
+		var label := Label3D.new()
+		label.text = ["+X", "+Y", "+Z"][i]
+		label.font_size = 64
+		label.pixel_size = big * 0.05 / 64.0
+		label.modulate = color
+		label.outline_modulate = Color.BLACK
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.position[i] = length + big * 0.03
+		axes.add_child(label)
 	add_child(human)
 	var hx := b.position.x - 0.8
 	_box(human, Vector3(0.45, 1.5, 0.25), Vector3(hx, ground_y + 0.75, 0), Color("6d7782"))

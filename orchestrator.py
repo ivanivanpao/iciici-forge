@@ -351,6 +351,40 @@ def protected_files(exclude=()):
     return files + [f.resolve() for pat in RECORDS for f in WS.glob(pat) if f.is_file()]
 
 
+class Hold:
+    """把檔案「握在手上」：握著的時候，別的程式只能讀，不能改、刪除、換掉（Windows 的檔案共用限制）。
+    保護快照用這個：AI 寫的程式跑起來跟你有一樣的權限，只換個資料夾放是擋不住的。程式結束（包括被強制結束）時系統會自動放開"""
+    def __init__(self, paths=()):
+        self.handles = []
+        self.add(*paths)
+
+    def add(self, *paths):
+        if os.name != 'nt':
+            return
+        import ctypes
+        from ctypes import wintypes as w
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateFileW.restype = w.HANDLE
+        k.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+        k.CloseHandle.argtypes = [w.HANDLE]
+        self.release = k.CloseHandle
+        for p in paths:
+            for i in range(40):
+                h = k.CreateFileW(str(p), 0x80000000, 1, None, 3, 0x80, None)      # 用「讀」打開已存在的檔案（3），只准別人也來讀（1）
+                if h != w.HANDLE(-1).value:
+                    self.handles.append(h)
+                    break
+                time.sleep(0.05)                 # 防毒、OneDrive 可能正好在用，等一下再試
+            else:
+                log(f'注意：保護快照 {rel(p)} 鎖不住（Windows 錯誤 {ctypes.get_last_error()}），這段時間它可能被改到')
+
+    def close(self):
+        while self.handles:
+            self.release(self.handles.pop())
+
+    __del__ = close                          # 沒有人在用這個物件了，也要放開
+
+
 class Protect:
     """保護「AI 開發者不該動的檔案」：開發者上工前記下內容，做完後比對。
     範圍是整個工具資料夾和目前專案（驗收清單、規格、設定、任務、關卡程式、AI 指令、已發布的模型…，見 protected_files），
@@ -371,18 +405,29 @@ class Protect:
                 (self.snap / 'files' / f'{i}.bin').write_bytes(b); index[str(p)] = f'{i}.bin'
             # 清單最後才寫：有 manifest.json 代表快照完整；寫到一半被停止就沒有清單，那時開發者也還沒開工，不用還原
             (self.snap / 'manifest.json').write_text(json.dumps(index, ensure_ascii=False), 'utf-8')
+            self.held = Hold([self.snap / 'manifest.json', *(self.snap / 'files' / f for f in index.values())])      # AI 工作的期間改不到快照
 
-    def restore(self):
-        """回傳 (被還原的檔案, 多出來的新檔案)"""
+    def restore(self, keep=None):
+        """回傳 (被還原的檔案, 多出來的新檔案)。keep：改回來之前的版本另存到這個資料夾，不寫就不留"""
         changed = []
         for p, b in self.saved.items():
             if not p.exists() or p.read_bytes() != b:
+                if keep and p.exists():
+                    keep_copy(p, keep)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(b); changed.append(rel(p))
         added = [rel(p) for p in self.collect() if p not in self.saved]
         if self.snap:
+            self.held.close()
             shutil.rmtree(self.snap, ignore_errors=True)
         return changed, added
+
+
+def keep_copy(p, keep):
+    """還原之前，把現在的版本另存一份：萬一那是你自己改的，還拿得回來"""
+    k = keep / rel(p).replace(':', '')               # 工具資料夾外面的檔案是完整路徑，去掉磁碟機的冒號
+    k.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(p, k)
 
 
 def recover_protect(backup=PROTECT_DIR):
@@ -398,9 +443,7 @@ def recover_protect(backup=PROTECT_DIR):
                 continue
             if p.exists():
                 keep = keep or Path(backup) / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
-                k = keep / rel(p).replace(':', '')               # 工具資料夾外面的檔案是完整路徑，去掉磁碟機的冒號
-                k.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(p, k)
+                keep_copy(p, keep)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b); changed.append(rel(p))
     shutil.rmtree(snap, ignore_errors=True)
@@ -592,7 +635,7 @@ def base_load():
     """共用快照的清單 {projects, files: {路徑: sha256}, incidents: [...]}；沒有就是 None。檔案內容用 sha256 當檔名存在 files/"""
     try:
         return json.loads((BASE_DIR / 'index.json').read_text('utf-8'))
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):  # 內容被改壞了也當成不見，由 base_repair 補回來
         return None
 
 
@@ -609,9 +652,65 @@ def base_store(idx, p):
         idx['files'].pop(str(p), None)
         return
     b = p.read_bytes(); h = hashlib.sha256(b).hexdigest()
-    if not (BASE_DIR / 'files' / h).exists():
+    if base_blob(h) is None:
         (BASE_DIR / 'files' / h).write_bytes(b)
+        if JOB:
+            JOB.held.add(BASE_DIR / 'files' / h)
     idx['files'][str(p)] = h
+
+
+def base_blob(h):
+    """共用快照裡指紋是 h 的內容；不見了或內容對不上指紋（被改過）就是 None"""
+    try:
+        b = (BASE_DIR / 'files' / h).read_bytes()
+    except OSError:
+        return None
+    return b if hashlib.sha256(b).hexdigest() == h else None
+
+
+FIXED_RE = re.compile(r'/(acceptance|addons/gut)/|/core/(models|model_slot|test_driver)\.gd$|/checks/[^/]+\.py$')
+
+
+def base_fixed(p):
+    """工作進行中，協調器和介面都不會去改的檔案：工具本身、驗收情境、GUT、測試驅動、檢查程式。它們的紀錄變了就一定是被動了手腳"""
+    p = str(p).replace('\\', '/'); under = lambda d: p.startswith(d.as_posix() + '/')
+    return (under(ROOT) and not under(PROJECTS)) or bool(FIXED_RE.search(p))
+
+
+def base_standard(p):
+    """你會在介面上改的驗收標準（規格、清單、任務、設定…）。工作途中紀錄變了可能是你改的，只提醒，不還原"""
+    p = str(p).replace('\\', '/')
+    return p.endswith(('.md', '.json')) and not base_fixed(p) and not re.search(r'/(workspace|_released)/|/reopen\.md$', p)
+
+
+def base_starts():
+    """每個工作開工時另外記的一份 {固定檔案的路徑: sha256}，由那個工作握在手上，別的程式改不到。先開工的優先"""
+    out = {}
+    for _, _, d, _ in list_jobs():
+        for p, h in json.loads(read(BASE_DIR / f"start-{d.get('id')}.json", '{}')).items():
+            out.setdefault(p, h)
+    return out
+
+
+def base_repair():
+    """共用紀錄（index.json）常常要更新，沒辦法一直握在手上，所以每次比對前先檢查它有沒有被動手腳，有就改回來"""
+    idx, starts, bad = base_load(), base_starts(), []
+    if idx and all(idx['files'].get(p) == h for p, h in starts.items()):
+        return
+    with lock_mutex():
+        idx = base_load()
+        if idx is None:
+            if not starts and not JOB:       # 沒有工作在跑，本來就沒有快照
+                return
+            idx, bad = (JOB and JOB.last) or {'projects': [], 'files': {}, 'incidents': []}, ['保護快照的清單']
+        wrong = [p for p, h in starts.items() if idx['files'].get(p) != h]
+        idx['files'].update({p: starts[p] for p in wrong})
+        bad += [f'{rel(p)} 的保護紀錄' for p in wrong]
+        if bad:
+            BASE_DIR.mkdir(parents=True, exist_ok=True)
+            idx['incidents'].append({'t': time.time(), 'files': bad, 'by': '', 'shared': len(list_jobs()) > 1})
+            base_save(idx)
+            log(f"保護快照被動了手腳，已照開工時的內容改回來：{'、'.join(bad)}")
 
 
 @contextlib.contextmanager
@@ -653,16 +752,19 @@ def base_skip():
 
 def base_check(by):
     """比對副本以外的檔案，被改的還原並記成一次事件（by：發現的工作編號），回傳 (被還原的檔案, 多出來的新檔案)"""
+    base_repair()
     idx = base_load()
     if idx is None:
         return [], []
+    if JOB:
+        JOB.last = idx
     same = lambda p, h: Path(p).is_file() and sha256(p) == h
     skip = base_skip()
     sus = [p for p, h in idx['files'].items() if not skip(p) and not same(p, h)]
     new = [str(p) for p in protected_files() if str(p) not in idx['files'] and not skip(str(p))]
     if not sus and not new:
         return [], []
-    changed, added, keep = [], [], PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
+    changed, added, lost, keep = [], [], [], PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
     with lock_mutex():                       # 拿到小鎖再確認一次：剛才可能正好是協調器自己在寫
         idx, skip = base_load(), base_skip()
         if idx is None:
@@ -672,16 +774,20 @@ def base_check(by):
             if h is None or skip(p) or same(p, h):
                 continue
             q = Path(p)
-            if q.is_file():                  # 改回來之前的版本留一份，萬一是你自己改的
-                k = keep / rel(q).replace(':', ''); k.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(q, k)
+            b = base_blob(h)
+            if b is None:
+                log(f'{rel(q)} 被改了，但快照裡的那一份也不見了或被改過，還原不了，請自己檢查這個檔案')
+                lost.append(rel(q)); base_store(idx, q)
+                continue
+            if q.is_file():
+                keep_copy(q, keep)
             q.parent.mkdir(parents=True, exist_ok=True)
-            q.write_bytes((BASE_DIR / 'files' / h).read_bytes()); changed.append(rel(q))
+            q.write_bytes(b); changed.append(rel(q))
         for p in new:
             if p not in idx['files'] and not skip(p) and Path(p).is_file():
                 base_store(idx, p); added.append(rel(p))        # 只回報一次
-        if changed:
-            idx['incidents'].append({'t': time.time(), 'files': changed, 'by': by, 'shared': len(list_jobs()) > 1})
+        if changed or lost:
+            idx['incidents'].append({'t': time.time(), 'files': changed + lost, 'by': by, 'shared': len(list_jobs()) > 1})
         base_save(idx)
     if changed:
         log(f"受保護的檔案被改了，已還原：{'、'.join(changed)}（改回來之前的版本存在 {rel(keep)}）")
@@ -704,6 +810,7 @@ def recover_jobs():
             quiet('add', '-A'); quiet('commit', '-m', '中途停止時留下的修改')
         remove_work(WORK_DIR / d['id'], repo)
         f.unlink(missing_ok=True)
+        (BASE_DIR / f"start-{d['id']}.json").unlink(missing_ok=True)
         with own_write(*d.get('exclude', [])):
             pass
     if dead or BASE_DIR.exists():
@@ -764,6 +871,8 @@ class ParallelJob(JobLock):
         self.id = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
         self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, gui=os.environ.get('FLOW_GUI'))
         self.file, self.work, self.seen = JOBS_DIR / f'{self.id}.json', WORK_DIR / self.id, 0
+        self.start = BASE_DIR / f'start-{self.id}.json'
+        self.held, self.last, self.std = Hold(), None, {}       # 握在手上的快照、上次讀到的共用紀錄、上次看到的驗收標準
 
     def save(self):
         with lock_mutex():                   # 別的程式不會讀到寫了一半的登記
@@ -781,6 +890,7 @@ class ParallelJob(JobLock):
             if not jobs:
                 STOP_AI.unlink(missing_ok=True)
                 shutil.rmtree(BASE_DIR, ignore_errors=True)
+            base_repair()
             idx = base_load()
             if idx is None:
                 (BASE_DIR / 'files').mkdir(parents=True, exist_ok=True)
@@ -794,7 +904,12 @@ class ParallelJob(JobLock):
                 idx['projects'].append(str(P))
             base_save(idx)
             base_check(self.id)                             # 別的工作可能正好偷改過通過紀錄、清單：先還原，再照它們做事（例如發布）
-            self.seen = len(base_load()['incidents'])
+            idx = base_load()
+            self.seen, self.last = len(idx['incidents']), idx
+            self.std = {p: h for p, h in idx['files'].items() if base_standard(p)}
+            if self.info['counted']:                        # 會執行 AI 的工作才需要：快照從現在起握在手上，直到結束
+                self.start.write_text(json.dumps({p: h for p, h in idx['files'].items() if base_fixed(p)}, ensure_ascii=False), 'utf-8')
+                self.held.add(self.start, *(BASE_DIR / 'files' / h for h in set(idx['files'].values()) if (BASE_DIR / 'files' / h).exists()))
             JOB = self
         return self
 
@@ -808,6 +923,8 @@ class ParallelJob(JobLock):
                 self.file.unlink(missing_ok=True)
                 with own_write(*self.info['exclude']):       # 它負責的檔案從現在起也要保護
                     pass
+                self.held.close()
+                self.start.unlink(missing_ok=True)
                 base_done()
                 remove_work(self.work, self.info.get('repo'))
             JOB = None
@@ -820,7 +937,15 @@ class ParallelJob(JobLock):
     def tampered(self):
         """這一輪開始之後，副本以外有哪些檔案被改過（不管是誰發現的）。回傳 (被改的, 多出來的)"""
         added = base_check(self.id)[1]
-        inc = (base_load() or {'incidents': []})['incidents']
+        idx = base_load() or {'files': {}, 'incidents': []}
+        inc = idx['incidents']
+        std = {p: h for p, h in idx['files'].items() if base_standard(p)}
+        edited = [rel(p) for p, h in self.std.items() if std.get(p) != h]
+        self.std = std
+        if edited:
+            log(f"工作途中，這些檔案從介面或指令改過：{'、'.join(edited)}。如果不是你改的，請檢查內容")
+        if len(inc) < self.seen:                             # 事件只會越來越多
+            inc = inc + [{'files': ['保護快照的事件紀錄'], 'shared': True}] * (self.seen - len(inc) + 1)
         files = sorted({f + ('（同時有別的工作在跑，分不出是誰改的）' if i['shared'] else '') for i in inc[self.seen:] for f in i['files']})
         self.seen = len(inc)
         return files, added
@@ -831,8 +956,8 @@ class SharedProtect:
     def __init__(self, own=None):
         self.own = Protect(own, backup=None) if own else None
 
-    def restore(self):
-        a, b = self.own.restore() if self.own else ([], [])
+    def restore(self, keep=None):
+        a, b = self.own.restore(keep) if self.own else ([], [])
         c, d = JOB.tampered()
         return a + c, b + d
 
@@ -879,12 +1004,12 @@ def agent_model(slot):
 
 
 def guard_settings():
-    """產生給 --settings 用的暫存設定檔：開發者每次要用改檔工具之前，先執行 gates/guard.py 檢查能不能改。
+    """產生給 --settings 用的暫存設定檔：開發者每次要用改檔工具或執行指令之前，先執行 gates/guard.py 檢查可不可以。
     規則不寫在這裡，由 run_agent 放進環境變數 FLOW_GUARD_RULES，所以每個角色都能共用同一種設定。
     路徑一律用正斜線；有空白才加引號（hook 指令會經過殼層 (shell)，引號越少越不容易出錯）"""
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
     settings = {'hooks': {'PreToolUse': [{
-        'matcher': 'Edit|Write|MultiEdit|NotebookEdit',                       # 會改檔的工具
+        'matcher': 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor',      # 會改檔的工具，和能執行指令的工具（git 可以寫檔）
         'hooks': [{'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}}
     for old in Path(tempfile.gettempdir()).glob('flow-guard-*.json'):          # 之前被強制停止時沒刪掉的（留一天，免得刪到別的工作正在用的）
         with contextlib.suppress(OSError):
@@ -903,7 +1028,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
     tools   : --tools 的值，限制這個 agent 能用的工具集合
     allowed : --allowedTools 的清單，這些工具不需要詢問就能用
     slot    : 角色代號（model_dev / model_visual / model_code / game_dev / game_visual / game_code），用來查要用哪個模型
-    guard   : 開發者用。改檔規則 {allow_files, allow_dirs, deny_files, deny_dirs, hint}，有給就掛上改檔守門員（gates/guard.py），
+    guard   : 開發者用。改檔規則 {allow_files, allow_dirs, deny_files, deny_dirs, commands, hint}，有給就掛上改檔守門員（gates/guard.py），
               不准改的檔案在改之前就擋下。它擋不到其他寫檔方式，所以呼叫端仍要用 Protect 做事後還原
     """
     log(f'  {slot} 使用模型：' + (agent_model(slot) or 'Claude Code 預設'))
@@ -928,7 +1053,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         settings = guard_settings()
         cmd += ['--settings', str(settings)]                                    # 載入額外設定：掛上改檔守門員
         env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
-            {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs')} | {'hint': guard.get('hint', '')}))
+            {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs', 'commands')} | {'hint': guard.get('hint', '')}))
     try:
         r = run_tree(cmd, timeout, prompt, cwd=cwd, text=True, encoding='utf-8', errors='replace', env=env)
     except subprocess.TimeoutExpired:
@@ -1291,7 +1416,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
                 # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
                 protected = protect(lambda: protected_files(exclude=[src]))
-                guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
+                guard = {'allow_files': [src], 'commands': [self_check], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
                 try:
                     dev_out = run_agent('dev', prompt, src.parent, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
                 finally:
@@ -1765,6 +1890,11 @@ def game_denied_files():
     return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
 
 
+def game_protected():
+    """遊戲腳本執行時要保護的檔案：遊戲資料夾以外全部，加上遊戲資料夾裡不能改的地方"""
+    return protected_files(exclude=[PROJECT]) + game_denied_files()
+
+
 def copy_denied_files():
     """同時跑多個工作時，遊戲副本裡 AI 不能改的檔案：多了自訂檢查的副本，和 git 用來找到原本資料夾的 .git 檔"""
     return game_denied_files() + walk_files(PROJECT.parent / 'checks') + [f for f in [PROJECT / '.git'] if f.is_file()]
@@ -1839,10 +1969,14 @@ def gate_game(game, out, mode):
     return json.loads(f.read_text('utf-8'))
 
 
+def extra_cmd(c):
+    """自訂檢查實際執行的指令：{python} 換成這套工具用的 Python"""
+    return c.replace('{python}', f'"{sys.executable}"')
+
+
 def gate_extra():
-    """設定的自訂檢查（例如架構檢查），在遊戲資料夾裡執行。{python} 會換成這套工具用的 Python"""
-    py = f'"{sys.executable}"'
-    return [{'cmd': c, **dict(zip(('rc', 'output'), sh(c.replace('{python}', py), PROJECT, 600, tool_env())))} for c in CFG.get('extra_checks', [])]
+    """設定的自訂檢查（例如架構檢查），在遊戲資料夾裡執行"""
+    return [{'cmd': c, **dict(zip(('rc', 'output'), sh(extra_cmd(c), PROJECT, 600, tool_env())))} for c in CFG.get('extra_checks', [])]
 
 
 def check_game(kind, out):
@@ -2163,7 +2297,6 @@ def game_flow(kind, args):
         write_json(ws / 'status.json', status)
 
     deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg']
-    protect_list = lambda: protected_files(exclude=[PROJECT]) + game_denied_files()      # AI 只能改遊戲資料夾，裡面不能改的地方也要保護
     feedback = ''
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
@@ -2175,6 +2308,9 @@ def game_flow(kind, args):
     released_was = {m: (released_info(m) or {}).get('sha256') for m in CFG.get('uses_models', [])} if kind == 'run' else {}
     self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{PNAME}-game')
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}"
+    if CFG.get('extra_checks'):                        # 自訂檢查（架構檢查）也讓它自己先跑，不用等正式檢查才知道違規
+        (ws / 'self-checks.json').write_text(json.dumps([extra_cmd(c) for c in CFG['extra_checks']], ensure_ascii=False), 'utf-8')
+        self_check += f" --extra {q(ws / 'self-checks.json')}"
     try:
         (ws / 'messages').mkdir()
         (WS / 'LATEST').write_text(ws.name, 'utf-8')
@@ -2198,11 +2334,11 @@ def game_flow(kind, args):
                               '\n\n---\n# prompt.md（設計文件）\n' + read(P / 'prompt.md') +
                               f"\n\n---\n# 這一階段：{KIND_TEXT[kind]}\n" + ('模型還沒放進來，畫面上會是照接合規格產生的粉紅色方塊，這是正常的。' if kind == 'code' else '模型是已發布的真模型，只能用，不能改。') +
                               '\n\n# 遊戲用到的模型\n' + models_context(kind) +
-                              f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令和唯讀的 git 指令；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                              f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令，和用來看的 git status、git diff、git log；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                               '\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                               '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-                protected = protect(protect_list, copy_denied_files)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
-                guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs,       # 不能改的檔案在改之前就擋下
+                protected = protect(game_protected, copy_denied_files)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
+                guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs, 'commands': [self_check],       # 不能改的檔案在改之前就擋下
                          'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES, 'export_presets.cfg'])} 不能改。"}
                 try:
                     dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*CFG['dev_allowed_tools'], f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
@@ -2222,7 +2358,7 @@ def game_flow(kind, args):
                 entry['skipped'] = True
             else:
                 # 遊戲腳本會在 Godot 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案
-                protected = protect(protect_list, copy_denied_files)
+                protected = protect(game_protected, copy_denied_files)
                 try:
                     chk = check_game(kind, ws / 'shots' / f'r{rnd:02d}')
                 finally:
@@ -2376,14 +2512,15 @@ def cmd_gates(args):
         sys.exit('還不能檢查：\n' + '\n'.join('- ' + p for p in problems))
     ws = WS / 'gates-only'
     shutil.rmtree(ws, ignore_errors=True); ws.mkdir(parents=True)
-    ok = True
-    for x in gate_extra():
-        log('自訂檢查', x['cmd'], '通過' if x['rc'] == 0 else '失敗')
-        ok &= x['rc'] == 0
-        if x['rc'] != 0:
-            print(tail(x['output'], 1200))           # 失敗原因（例如架構檢查列出的檔案與行號）
-    tmp = Path(tempfile.mkdtemp(prefix='flow-game-'))
+    ok, tmp = True, Path(tempfile.mkdtemp(prefix='flow-game-'))
+    protected = protect(game_protected, game_denied_files)      # 遊戲腳本會執行（可能是剛合併進來的 AI 程式），跟正式流程一樣要比對、還原
+    keep = PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
     try:
+        for x in gate_extra():
+            log('自訂檢查', x['cmd'], '通過' if x['rc'] == 0 else '失敗')
+            ok &= x['rc'] == 0
+            if x['rc'] != 0:
+                print(tail(x['output'], 1200))       # 失敗原因（例如架構檢查列出的檔案與行號）
         game = tmp / 'game'
         shutil.copytree(PROJECT, game, ignore=shutil.ignore_patterns('.git', '.godot', 'build'))
         sync_contracts(game)
@@ -2391,7 +2528,15 @@ def cmd_gates(args):
             sync_models(game)
         g = gate_game(game, ws, args.models)
     finally:
+        changed, added = protected.restore(keep)
+        moved = quarantine([f for f in added if any(inside(ROOT / f, PROJECT / d) for d in GAME_DENY_DIRS)], keep)
         rmtree(tmp)
+    if changed:                                      # 每次執行都會再改一次，所以算沒過
+        ok = False
+        log(f"檔案保護 失敗：檢查時遊戲改了受保護的檔案，已還原：{'、'.join(changed)}（改回來之前的版本存在 {rel(keep)}，如果是你自己剛改的，從那裡拿回來）")
+    if moved:
+        ok = False
+        log(f"檔案保護 失敗：檢查時不能改的地方多了檔案，已搬到 {rel(keep)}：{'、'.join(moved)}")
     for s in g['steps']:
         log(s['name'], '通過' if s['ok'] else '失敗')
     [print('  -', e) for e in g['errors']]

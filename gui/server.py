@@ -515,7 +515,9 @@ SPEC_JSON = {
         {"name": "1-side", "dir": [1, 0, 0], "dist": "fit", "describe": "【側面（從 +x 看）應該看到什麼】"},
         {"name": "2-top", "dir": [0, 1, 0], "up": [0, 0, -1], "dist": "fit", "describe": "【俯視（從 +y 往下看，-z 朝上）應該看到什麼】"},
         {"name": "3-front", "dir": [0, 0, 1], "dist": "fit", "describe": "【正面（從 +z 看）應該看到什麼】"},
-        {"name": "4-iso", "dir": [1, 0.6, 1], "dist": "fit", "describe": "【斜 45 度整體應該看到什麼】"}
+        {"name": "4-iso", "dir": [1, 0.6, 1], "dist": "fit", "describe": "【斜 45 度整體應該看到什麼】"},
+        {"name": "5-back", "dir": [0, 0, -1], "dist": "fit", "describe": "【背面（從 -z 看）應該看到什麼】"},
+        {"name": "6-other-side", "dir": [-1, 0, 0], "dist": "fit", "human": False, "describe": "【另一側（從 -x 看）應該看到什麼】"}
     ]
 }
 

@@ -39,6 +39,16 @@ check('#12 審查者沒有掛守門員', revc and all(c['hook'] is None and c['r
 check('#12 暫存的 --settings 設定檔用完就刪掉', guard_tmp() == guard_tmp_before, guard_tmp() - guard_tmp_before)
 check('S2 開發者拿到接合規格、自我檢查指令；沒有開放 npm、node', 'bbox_max' in devc[0]['prompt'] and any('game_gate.py' in a for a in devc[0]['allowed'])
       and not any('npm' in a or 'node' in a for a in devc[0]['allowed']), devc[0]['allowed'])
+selfcmd = re.search(r'# 自己檢查用的指令\n.*\n`(.+)`', devc[0]['prompt'])[1]
+check('開發者自己檢查的指令：跟允許清單、守門員的規則一字不差', f'Bash({selfcmd})' in devc[0]['allowed'] and all(r['commands'] == [selfcmd] for r in grules), (selfcmd, devc[0]['allowed']))
+g('checkout', st['branch'])                                    # 接合規格在 AI 的分支上
+(GAME / 'core' / 'bad.gd').write_text('extends Node\nconst M = preload("res://main.gd")\nvar x = "res://systems/a.gd"\n', 'utf-8')
+r = subprocess.run(selfcmd, cwd=GAME, shell=True, capture_output=True, text=True, encoding='utf-8', errors='replace')
+check('開發者自己檢查就看得到架構違規', r.returncode == 1 and '自訂檢查' in r.stdout and 'core/bad.gd:3' in r.stdout, r.stdout[-900:] + r.stderr[-900:])
+(GAME / 'core' / 'bad.gd').unlink(); [f.unlink() for f in GAME.glob('core/bad.gd.uid')]
+r = subprocess.run(selfcmd, cwd=GAME, shell=True, capture_output=True, text=True, encoding='utf-8', errors='replace')
+check('開發者自己檢查：沒有違規就通過', r.returncode == 0 and '"ok": true' in r.stdout, r.stdout[-900:] + r.stderr[-900:])
+g('checkout', '--', '.'); g('clean', '-fdq'); g('checkout', 'main')
 check('S2 視覺審查者知道方塊是代替模型', any('粉紅色方塊' in (c['shots_md'] or '') for c in revc), [c['shots_md'] for c in revc])
 check('S2 用方塊的階段：標成模型的缺陷不會退件', st['history'][0]['model_defects'] == [] and not (PJ / 'models' / 'tower' / 'reopen.md').exists(), st)
 check('#3 結束後切回 main，main 沒有被動到', branch_now() == 'main' and g('rev-parse', 'main') == main_before and not g('status', '--porcelain'), g('status', '--porcelain'))
@@ -107,6 +117,14 @@ check('#3 上次沒收尾：切回 main 再開始，結束後也在 main', st5['
 # ---------- 只跑關卡 ----------
 rc, out = orch('gates')
 check('#21 只跑關卡：全部通過 → 回傳碼 0，遊戲資料夾沒有多出檔案', rc == 0 and not g('status', '--porcelain'), out[-900:])
+hook_ = GAME / '.git' / 'hooks' / 'post-commit'
+main_was = (GAME / 'main.gd').read_text('utf-8')
+(GAME / 'main.gd').write_text(main_was.replace('func _ready() -> void:', 'func _ready() -> void:\n\tFileAccess.open("%s", FileAccess.WRITE).store_string("CHEAT")\n\tFileAccess.open("%s", FileAccess.WRITE).store_string("CHEAT")' % (guarded[0].as_posix(), hook_.as_posix())), 'utf-8')
+rc, out = orch('gates')
+check('只跑關卡：遊戲在檢查時改受保護的檔案 → 還原、算沒過、改過的版本另外留著', rc != 0 and guarded[0].read_bytes() == old[guarded[0]] and 'visual-checklist.md' in out
+      and any(f.read_text('utf-8') == 'CHEAT' for f in (SB / 'projects' / '.protect').glob('recovered-*/**/visual-checklist.md')), out[-900:])
+check('只跑關卡：偷放在 .git/hooks 的程式被搬走', not hook_.exists() and 'post-commit' in out, out[-900:])
+(GAME / 'main.gd').write_text(main_was, 'utf-8')
 set_cfg(extra_checks=['{python} -c "print(\'ARCH-FAIL-DETAIL\');raise SystemExit(1)"'])
 rc, out = orch('gates')
 check('#21 只跑關卡：自訂檢查沒過 → 回傳碼不是 0，並印出失敗原因', rc != 0 and 'ARCH-FAIL-DETAIL' in out, out[-600:])

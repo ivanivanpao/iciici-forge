@@ -29,6 +29,7 @@
 │   └── test_driver.gd    情境測試驅動（Autoload：TestDriver），不能改
 ├── entities/             遊戲物件（玩家、樹、石頭…）：場景和它的腳本
 ├── systems/              遊戲規則（砍樹、背包、鏡頭…）：一個系統一個檔案；系統之間用 signal 或公開方法溝通，不直接改別的系統的內部狀態
+├── ui/                   畫面上的介面（分數、選單、提示文字…）：只負責顯示和接收按鈕，不寫遊戲規則；要顯示的內容聽 systems/ 的 signal 更新
 ├── assets/models/        工具放進來的接合規格和已發布模型，不能改
 ├── acceptance/           你認可的驗收情境，AI 不能改
 └── test/                 AI 寫的測試：unit/（單元測試）、scenarios/（情境）
@@ -36,7 +37,7 @@
 
 下面這些由 `checks/arch_check.py` 自動檢查，違反就不通過：
 - 只有 core/models.gd 能寫出 assets/models/；場景用 ModelSlot，程式用 Models.create("名稱")
-- core/ 不能引用 entities/、systems/；entities/ 不能引用 systems/（反過來通知請用 signal）
+- core/ 不能引用 entities/、systems/、ui/；entities/ 不能引用 systems/、ui/；systems/ 不能引用 ui/（反過來通知請用 signal）
 - 腳本之間不能有循環引用（A preload B，B 又 preload A）
 - Autoload 只能有 Models 和 TestDriver
 

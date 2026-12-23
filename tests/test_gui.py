@@ -95,6 +95,9 @@ try:
           {m['name']: m['source'] for m in ov['models']}.get('handmade') == 'manual' and
           next(m for m in ov['models'] if m['name'] == 'handmade')['released'] == {'version': 1, 'dry_run': False, 'tampered': False, 'newer': False}, ov['models'])
     check('#22 設定項目名稱不合法 → 拒絕，不存檔', api('/api/config', {'changes': {'a..b': 1}})[0] == 400 and api('/api/config', {'config': {}})[0] == 400)
+    views_ = json.loads((PJ / 'models' / 'gm1' / 'spec.json').read_text('utf-8'))['views']
+    check('新增模型的預設角度有 6 個：兩側、俯視、正面、斜角、背面', [v['dir'] for v in views_] == [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0.6, 1], [0, 0, -1], [-1, 0, 0]]
+          and len({v['name'] for v in views_}) == 6 and [v.get('human', True) for v in views_] == [True] * 5 + [False], views_)
     api('/api/newmodel', {'name': 'gm2', 'source': 'manual'})
     check('S4 新增模型可以選自己在 Blender 做；做法亂填會被拒絕', json.loads((PJ / 'models' / 'gm2' / 'spec.json').read_text('utf-8'))['source'] == 'manual'
           and api('/api/newmodel', {'name': 'gm3', 'source': 'x'})[0] == 400 and not (PJ / 'models' / 'gm3').exists())

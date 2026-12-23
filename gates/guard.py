@@ -1,7 +1,7 @@
 """
 改檔守門員（Claude Code 的 PreToolUse hook）
 
-AI 開發者每次要用 Edit／Write 這類工具改檔「之前」，Claude Code 會先執行這支程式，問「這個檔案可不可以改」。
+AI 開發者每次要用 Edit／Write 這類工具改檔、或用 Bash 執行指令「之前」，Claude Code 會先執行這支程式，問「可不可以」。
   - 結束碼 0：放行
   - 結束碼 2：擋下；印到 stderr 的文字會直接回給 AI，它當場就知道要換做法
 
@@ -11,13 +11,17 @@ AI 開發者每次要用 Edit／Write 這類工具改檔「之前」，Claude Co
   deny_files ：就算在 allow_dirs 裡也不能改的檔案（例如遊戲資料夾裡的鏡頭清單）
   deny_dirs  ：就算在 allow_dirs 裡，這些資料夾裡的檔案也都不能改（例如驗收情境 acceptance/）
   hint       ：被擋下時告訴 AI 它能改什麼
+  commands   ：一字不差就放行的指令（自己檢查用的那一個）
+
+指令只管 git：允許清單寫的是「git diff 開頭都可以」，但 git diff、git log 加上 --output 就能把內容寫進任何檔案，
+所以有用到 git 的指令，要是單純的 git status／diff／log 才放行。其他指令能不能跑，照 Claude Code 自己的允許清單。
 
 注意：
   - 這支程式自己出錯（沒有規則、讀不懂輸入）時一律擋下（拿不準就不放行）。
   - 它只擋得到 Claude 的改檔工具，擋不到其他寫檔方式（例如遊戲腳本執行時自己寫檔），
     所以協調器「做完後比對、還原」的機制（Protect）仍然保留，當最後一道防線。
 """
-import json, os, sys
+import json, os, re, shlex, sys
 
 
 def norm(p, base=None):
@@ -43,6 +47,29 @@ def allowed(path, rules):
     return any(inside(path, norm(d)) for d in rules.get('allow_dirs', []))
 
 
+GIT_WORD = re.compile(r'''(?:^|[\s;&|(/\\"'])git(?:\.exe)?(?=$|[\s"'])''', re.I)     # 指令裡有沒有用到 git（.git/ 這種路徑不算）
+GIT_READ = re.compile(r'''git (?:status|diff|log)(?: [\w ./:=@^~,+%"'-]*)?''')           # 只准這些字元：萬用字元、變數、括號、反斜線都可能變出別的參數
+
+
+def git_read_only(cmd):
+    """有用到 git 的指令是不是單純在看東西。可以用 | && ; 接別的指令，但不能把輸出存成檔案"""
+    cmd = re.sub(r'\s2>(?:&1|/dev/null)(?=\s|$)', '', cmd)
+    if '>' in cmd:
+        return False
+    for part in re.split(r'&&|\|\||[;|]', cmd):
+        if not GIT_WORD.search(part):
+            continue
+        if not GIT_READ.fullmatch(part.strip()):
+            return False
+        try:
+            words = shlex.split(part)
+        except ValueError:                                   # 引號沒有成對
+            return False
+        if any(w.startswith('--ou') for w in words):         # git 接受縮寫，--outpu=x 也算 --output=x
+            return False
+    return True
+
+
 def block(msg):
     print(msg, file=sys.stderr)
     return 2
@@ -54,6 +81,11 @@ def main():
         rules = json.loads(os.environ['FLOW_GUARD_RULES'])
         data = json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))   # Claude Code 從標準輸入傳 JSON 進來（utf-8-sig：開頭有 BOM 也讀得懂）
         ti = data.get('tool_input') or {}
+        cmd = ti.get('command')
+        if cmd is not None:                                          # 執行指令的工具
+            if cmd.strip() in rules.get('commands', []) or not GIT_WORD.search(cmd) or git_read_only(cmd):
+                return 0
+            return block('git 只能用來看：git status、git diff、git log，不能加 --output、不能用 > 存成檔案，也不要用萬用字元或變數。要看的內容會直接印出來。')
         raw = ti.get('file_path') or ti.get('notebook_path')         # Edit／Write 用 file_path，NotebookEdit 用 notebook_path
         if not raw:
             return block(f"看不出這次要改哪個檔案（工具：{data.get('tool_name')}），先擋下。{rules.get('hint', '')}")

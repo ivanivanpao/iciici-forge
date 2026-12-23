@@ -64,6 +64,17 @@ for f_ in ('acceptance/press_key.gd', 'acceptance/sub/new.gd', 'addons/gut/plugi
 check('S2 遊戲開發者：名稱相近的資料夾不會誤擋', guard(grule, {'file_path': str(GAME / 'acceptance_tools' / 'x.gd')})[0] == 0)
 check('#12 遊戲開發者：改驗收清單 → 擋下', guard(grule, {'file_path': str(PJ / 'checks' / 'visual-checklist.md')})[0] == 2)
 check('#12 遊戲開發者：NotebookEdit 也會檢查', guard(grule, {'notebook_path': str(PJ / 'checks' / 'x.ipynb')}, tool='NotebookEdit')[0] == 2)
+SELF = '"C:/py/python.exe" C:/my git/gates/game_gate.py --game .'
+crule = {**grule, 'commands': [SELF]}
+run_ = lambda cmd, tool='Bash': guard(crule, {'command': cmd}, tool=tool)
+for c_ in ('git status', 'git status --short', 'git diff', 'git diff --stat HEAD~1 -- main.gd', 'git log --oneline -5', 'git log -3 --format="%h %s"', 'git diff 2>/dev/null | head -50', 'git status && git diff --name-only',
+           'git diff -- "systems/計分.gd"', SELF, 'ls .git/hooks'):
+    check(f'#12 指令守門：{c_} → 放行', run_(c_)[0] == 0, run_(c_))
+for c_ in ('git diff --output=shots.json', 'git diff --output shots.json', 'git log -1 --output=acceptance/x.gd', 'git diff --outpu=x', "git diff --out''put=x", 'git diff "--output=x"', 'git diff --o{utput,x}=y', 'git diff --o\\utput=x',
+           'git diff > shots.json', 'git status && git diff --output=x', 'ls; git log --output=x', 'git diff $X', 'git diff *', 'git diff `echo --output=x`', 'git diff\ngit log --output=x', '/usr/bin/git diff --output=x',
+           'git -c diff.external=x diff', 'git commit -m x', 'git config core.hooksPath x', 'echo x | xargs git diff', SELF + ' && git diff --output=x'):
+    check(f'#12 指令守門：{c_!r} → 擋下，告訴 AI 怎麼做', run_(c_)[0] == 2 and '--output' in run_(c_)[1], run_(c_))
+check('#12 指令守門：PowerShell 工具也一樣', run_('git diff --output=x', 'PowerShell')[0] == 2 and run_('git diff', 'PowerShell')[0] == 0)
 check('#12 沒有規則 → 擋下（拿不準就不放行）', guard(None, {'file_path': str(GAME / 'a.gd')})[0] == 2)
 check('#12 讀不懂輸入 → 擋下', guard(grule, None, raw='不是 JSON')[0] == 2)
 

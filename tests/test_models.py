@@ -133,4 +133,11 @@ def non_bg_ratio(png):
 ratio = non_bg_ratio(sorted((PJ / 'workspace').glob('model-bigtrack-*'))[-1] / 'shots' / 'r01' / '1-top.png')
 check('#15 大模型：俯視截圖拍得到賽道（不是只有背景色）', ratio > 0.2, ratio)
 
+# 座標軸：又大又實心的模型也擋不住，三條軸的顏色都看得到
+add_model('bigbox', spec_json('bigbox', [-1] * 3, [1] * 3, [ISO]), box_py(2, 2, 2))
+rc, out = orch('model', 'bigbox', '--rounds', '1')
+w_, h_, rows_, n_ = png_pixels(sorted((PJ / 'workspace').glob('model-bigbox-*'))[-1] / 'shots' / 'r01' / '1-iso.png')
+seen = [sum(r[x + i] > 200 and max(r[x + j] for j in range(3) if j != i) < 60 for r in rows_ for x in range(0, w_ * n_, n_)) for i in range(3)]
+check('模型比座標軸大也看得到方向：截圖裡有紅、綠、藍三條軸', min(seen) > 100, (seen, out[-600:]))
+
 finish()

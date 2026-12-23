@@ -13,7 +13,7 @@ from pathlib import Path
 
 RULES = {
     # 分層：左邊資料夾裡的檔案，不准引用右邊這些資料夾
-    'forbid': {'core': ('entities', 'systems'), 'entities': ('systems',)},
+    'forbid': {'core': ('entities', 'systems', 'ui'), 'entities': ('systems', 'ui'), 'systems': ('ui',)},
     'no_cycles': True,                            # 腳本之間不准循環引用（A preload B，B 又 preload A）
     'models_entry': 'core/models.gd',             # 唯一能寫出 assets/models/ 的檔案；其他地方用 ModelSlot 或 Models.create("名稱")
     # 允許的 Autoload（全域都拿得到的節點）和它指向的檔案；要新增的話由你加在這裡

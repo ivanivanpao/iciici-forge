@@ -21,7 +21,7 @@ game-dev-flow/                  ← 工具本身
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
 │   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
 │   ├── export_gate.py          ← 匯出成執行檔，並開一次確認
-│   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案時，在改之前就擋下
+│   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案、或用 git 指令寫檔時，在執行之前就擋下
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
 │   ├── model-dev.md、reviewer-model-visual.md      ← 模型工坊用
 │   └── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
@@ -48,14 +48,14 @@ game-dev-flow/                  ← 工具本身
         │   │     build_model.py ←  做法是 script：在 Blender 裡產生模型的腳本，唯一會被 AI 改的檔（第 1 輪由 AI 建立）
         │   │     source.blend  ←   做法是 manual：你在 Blender 做的檔案
         │   │     spec.md       ←   模型規格（人話：長什麼樣、座標約定、不可以什麼）
-        │   │     spec.json     ←   客觀檢查條件＋截圖角度（範本預設 4 個角度）
+        │   │     spec.json     ←   客觀檢查條件＋截圖角度（範本預設 6 個角度：兩側、俯視、正面、斜角、背面）
         │   │     checklist.md  ←   這個模型專屬的累積清單
         │   │     human-feedback.md  ← 你對這個模型的意見（第一次在介面編輯時才建立）
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
         ├── <遊戲資料夾>/       ← 你的 Godot 專案（名稱在新增專案時取，預設 game；設定的 project_dir），有自己的 git
-        │     main.gd、core/、entities/、systems/、test/   ← AI 寫
+        │     main.gd、core/、entities/、systems/、ui/、test/   ← AI 寫
         │     shots.json、acceptance/                     ← 你的驗收標準，AI 不能改
         │     export_presets.cfg                          ← 匯出設定，AI 不能改
         │     build/<時間>/                               ← 匯出的執行檔（不進 git）
@@ -109,7 +109,7 @@ game-dev-flow/                  ← 工具本身
 | `contract.tolerance` | 允許的誤差（公尺），不寫是 0.05 |
 | `ground_y` | 檢視器的地板高度，不寫是 0 |
 | `checks` | 選填：`max_triangles`、`max_materials`、`max_meshes` |
-| `views[].dir` | 從哪個方向看。選填 `up`（畫面上方）、`target`（看向哪一點）、`dist`（距離，公尺）、`axes`／`human`（false 就不顯示座標軸／人形） |
+| `views[].dir` | 從哪個方向看。選填 `up`（畫面上方）、`target`（看向哪一點）、`dist`（距離，公尺）、`axes`／`human`（false 就不顯示座標軸／人形。人形站在 -x 那一側，從 -x 看時會擋住模型，預設角度已經關掉） |
 | `views[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
 
 門的位置、握把這類方框表達不了的約定，寫在 spec.md。
@@ -121,7 +121,7 @@ game-dev-flow/                  ← 工具本身
 3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
 5. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
-6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
+6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
 
 ### 情境（acceptance/ 是你的，test/scenarios/ 是 AI 的）
 
