@@ -379,6 +379,7 @@ def overview():
     uses = c.get('uses_models', [])
     import model_steps as S              # gates/model_steps.py（協調器已經把 gates/ 加進搜尋路徑）
     out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
+                    'styles': {k: {'name': v['name'], 'tip': v['tip']} for k, v in O.model_styles().items()},
                     'choices': {src: {k: S.choices(k, src) for k in S.STEPS} for src in O.SOURCES}}
     models = []
     for name in model_names():
@@ -393,7 +394,7 @@ def overview():
         mf = O.motion_file(d)
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
-        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
+        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
@@ -717,7 +718,12 @@ def new_model(b):
     if source not in ('script', 'manual'):
         raise ValueError('做法只能是 script 或 manual')
     spec = json.loads(json.dumps(SPEC_JSON)); spec.update(name=name, source=source, steps=b.get('steps') or {})
-    bad = orch().step_problems(spec)
+    O, style = orch(), b.get('style') or ''
+    if style:
+        if style not in O.model_styles():
+            raise ValueError(f'沒有「{style}」這種風格')
+        spec = {k: v for key, val in spec.items() for k, v in ([(key, val), ('style', style)] if key == 'source' else [(key, val)])}      # 寫在 source 後面
+    bad = O.step_problems(spec)
     if bad:
         raise ValueError('\n'.join(bad))
     d = models_dir() / name

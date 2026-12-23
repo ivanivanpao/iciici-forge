@@ -406,11 +406,12 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
 
 <dialog id="dlg-new">
   <h2>新增模型</h2>
-  <div class="form" style="grid-template-columns:120px 260px">
+  <div class="form" style="grid-template-columns:120px 420px">
     <label>代號（英文）</label><input type="text" id="n-name" placeholder="例如 hammer">
     <label>中文名稱</label><input type="text" id="n-title" placeholder="例如 鐵鎚">
     <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked onchange="renderSteps()"> AI 寫腳本（建築、道具等規則形狀）</label><br>
       <label><input type="radio" name="n-source" value="manual" onchange="renderSteps()"> 我自己在 Blender 做（角色、有機形狀）</label></div>
+    <label>風格</label><div><select id="n-style" onchange="styleTip()"></select><div class="help" id="n-style-tip" style="white-space:pre-line"></div></div>
     <label>多做哪些步驟</label><div><div class="row" id="n-presets" style="margin:0 0 6px"></div><div id="n-steps"></div><div class="help" id="n-steps-help"></div></div>
     <label></label><label><input type="checkbox" id="n-uses" checked> 遊戲會用到它</label>
   </div>
@@ -494,6 +495,7 @@ function helpFor(path) {
   const base = path.split('/').pop();
   if (path.startsWith('models/') && base === 'human-feedback.md') return HELP['model-human-feedback.md'];
   if (path.startsWith('agents/')) return 'AI 角色的工作指令（工具內建，會隨工具更新，所以只能看）。想客製：把這份複製到 agents.local/ 同名檔案再改，協調器會優先用你的。';
+  if (path === 'agents.local/model-styles.md') return '你自己的模型風格：照 agents/model-styles.md 的格式，只寫要加或要改的那幾節，其他的照舊用工具內建的。';
   if (path.startsWith('agents.local/')) return '你客製的 AI 角色指令，協調器會用這份取代 agents/ 裡的同名檔案。注意：工具更新 agents/ 時，你這份不會跟著更新。';
   return HELP[path] || HELP[base] || '';
 }
@@ -709,6 +711,7 @@ function renderModelHead() {
     <dl class="kv"><dt>來源檔</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? '你在 Blender 做，工具只檢查' : 'AI 寫的建模腳本'} ${m.has_source ? '' : '<span class="tag warn">還沒有這個檔案</span>'}</dd>
       ${m.motion ? `<dt>動作的檔案</dt><dd><code>${esc(m.motion.file)}</code> ${m.motion.file === 'motion.py' ? '外形通過後，AI 接著寫' : '外形通過後，你在 Blender 做（要打開哪個檔案，寫在製作紀錄裡）'} ${m.motion.exists ? '' : '<span class="tag">還沒有</span>'}</dd>` : ''}
       <dt>步驟</dt><dd>${m.steps === null ? '<span class="help">沒有設定（舊規格，照原本的方式檢查）</span>' : Object.entries(m.steps).map(([k, w]) => `<span class="tag">${esc(OV.steps.names[k] || k)}：${esc(OV.steps.who[w] || w)}</span>`).join(' ') || '只做粗模'}</dd>
+      <dt>風格</dt><dd>${m.style ? `<span class="tag">${esc(m.style)}</span>` : '沒有指定，照 spec.md 寫的做'} <span class="help">在 spec.json 的 <code>style</code> 改，可以寫：${Object.entries(OV.steps.styles).map(([k, s]) => `${esc(k)}（${esc(s.name)}）`).join('、')}</span></dd>
       <dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
       <dt>發布</dt><dd>${relText(m.released)}</dd></dl>
     ${m.todo.length ? `<div class="notice">${m.todo.join('、')} 還有【】沒填，AI 會照著範本文字做，請先填好。</div>` : ''}
@@ -851,7 +854,12 @@ async function addCheck(model, inputId) {
 // 新增模型時勾選步驟：每一步勾不勾、由誰做。規則由伺服器（gates/model_steps.py）檢查，這裡只負責畫面
 let N_STEPS = {};
 const newSource = () => document.querySelector('[name=n-source]:checked').value;
-function openNewModel() { N_STEPS = {}; renderSteps(); $('dlg-new').showModal(); }
+function openNewModel() {
+  N_STEPS = {}; renderSteps();
+  $('n-style').innerHTML = '<option value="">不指定（照 spec.md 寫的做）</option>' + Object.entries(OV.steps.styles).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)}</option>`).join('');
+  styleTip(); $('dlg-new').showModal();
+}
+function styleTip() { const s = OV.steps.styles[$('n-style').value]; $('n-style-tip').textContent = s ? s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。'; }
 function pickSteps(preset) { N_STEPS = {}; OV.steps.presets[preset][1].forEach(k => N_STEPS[k] = ''); renderSteps(); }
 function toggleStep(k, on) { if (on) N_STEPS[k] = ''; else delete N_STEPS[k]; renderSteps(); }
 function renderSteps() {
@@ -864,7 +872,7 @@ function renderSteps() {
   $('n-steps-help').textContent = Object.keys(N_STEPS).length ? '工具會照勾選的項目檢查：勾了沒做、沒勾卻做了，都不會過。' : '都不勾：只做模型的形狀和顏色。';
 }
 async function newModel() {
-  try { const r = await api('/api/newmodel', {steps: N_STEPS, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
+  try { const r = await api('/api/newmodel', {steps: N_STEPS, style: $('n-style').value, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
     $('dlg-new').close(); await loadOverview(); pickModel(r.created); goTab('models');
   } catch (e) { alert(e.message); }
 }

@@ -95,6 +95,19 @@ def agent_md(name):
     return read(local) if local and local.exists() else read(ROOT / 'agents' / name)
 
 
+STYLE_PARTS = {'建議': 'tip', '做法': 'make', '審查': 'review'}
+
+
+def model_styles():
+    """可以選的模型風格 {代號: {name, tip, make, review}}：工具內建的 agents/model-styles.md，加上專案 agents.local/ 同名檔案裡的（代號一樣就用專案的）"""
+    out = {}
+    for f in [ROOT / 'agents' / 'model-styles.md'] + ([P / 'agents.local' / 'model-styles.md'] if P else []):
+        for key, name, body in re.findall(r'(?ms)^## ([a-z][a-z0-9_-]*)[ \t]+([^\n]+)\n(.*?)(?=^## |\Z)', read(f)):
+            parts = dict(re.findall(r'(?ms)^### (\S+)[^\n]*\n(.*?)(?=^### |\Z)', body))
+            out[key] = {'name': name.strip(), **{k: parts.get(t, '').strip() for t, k in STYLE_PARTS.items()}}
+    return out
+
+
 def registry():
     """放在別的位置的專案 {名稱: 路徑}"""
     try:
@@ -1365,6 +1378,14 @@ def model_steps(d):
         return None
 
 
+def model_style(d):
+    """這個模型選的風格 {name, tip, make, review}；沒有選（或規格讀不懂）是 None"""
+    try:
+        return model_styles().get(json.loads(read(Path(d) / 'spec.json')).get('style') or '')
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 def model_input_files(d):
     """這個模型用得到的 inputs/ 檔案（你或素材提供的）"""
     try:
@@ -1402,6 +1423,9 @@ def spec_problems(d):
         bad.append('contract.collision 要是 true 或 false')
     if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
         bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
+    names = {k: v['name'] for k, v in model_styles().items()}
+    if spec.get('style') and spec['style'] not in list(names):
+        bad.append(f"沒有「{spec['style']}」這種風格（style），可以寫：{'、'.join(f'{k}（{n}）' for k, n in names.items())}；不指定風格就拿掉這一行")
     return bad + step_problems(spec) + limit_problems(spec) + animation_problems(spec)
 
 
@@ -1452,6 +1476,12 @@ def steps_text(d, stage='full', high=()):
     if files:
         L += ['', '人類提供的檔案在 inputs/，工具已經先載入 Blender，腳本用檔名取用（不要自己讀檔）；可以先用 Read 開圖片來看：'] + [f"- `bpy.data.images['{f}']`" for f in files]
     return '\n'.join(L + [x for k in steps if k in guide for x in ('', f'## {STEPS[k]}', guide[k].strip())])
+
+
+def style_text(d):
+    """給模型開發者看的風格做法：只有 spec.json 選了風格才有，而且只給選到的那一種"""
+    s = model_style(d)
+    return f"\n\n# 這個模型的風格：{s['name']}\n{s['make']}" if s else ''
 
 
 def model_inputs(source, d, checklist, refs):
@@ -1726,7 +1756,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 before = read(src)
                 log('模型開發者工作中…' if stage != 'motion' else '動作開發者工作中…')
                 prompt = (agent_md('motion-dev.md' if stage == 'motion' else 'model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) + (style_text(d) if stage != 'motion' else '') +
                           (shape_text(ws / 'shape') if stage == 'motion' else '') + ref_text +
                           f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
@@ -1771,8 +1801,9 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 if g['ok']:
                     if CFG.get('model_reviewers', {}).get('visual', True):
                         log('視覺審查者（只看截圖）…')
+                        style = model_style(d)
                         vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
-                                                {'spec.md': read(d / 'spec.md')}, cl(), dry, 'model_visual', refs,
+                                                {'spec.md': read(d / 'spec.md'), **({'style.md': f"# 風格：{style['name']}\n\n{style['review']}\n"} if style else {})}, cl(), dry, 'model_visual', refs,
                                                 f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。" + STAGE_NOTE.get(stage, ''))
                         (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
                         entry['visual'] = verdict(vis_out)

@@ -26,6 +26,36 @@ rc, out = orch('model', 'combo')
 check('搭配不起來的勾選：開工前就停下並說原因，沒有叫 AI', rc != 0 and '「展 UV」' in out and not fake_calls(), out[-400:])
 rm(d)
 
+# ---------- 風格：每個模型自己選，沒選就跟以前一樣 ----------
+def prompts(name, **spec):                             # 跑一輪假的 Claude，回傳（開發者的提示詞, 審查者的那一筆紀錄）
+    clear_calls()
+    d = add_model(name, spec_json(name, *BOX, steps={}, **spec), box_py(0.3, 0.3, 0.3))
+    rc, out = orch('model', name, '--rounds', '1')
+    calls = fake_calls()
+    rm(d)
+    return next((c['prompt'] for c in calls if c['prompt'].startswith('# 角色：模型開發者')), out), next((c for c in calls if '視覺審查者' in c['prompt'][:20]), {'files': [], 'style_md': out})
+
+
+styles = O.model_styles()
+check('風格：內建低面數、手繪卡通、寫實三種，每種都有建議、做法、審查', set(styles) == {'lowpoly', 'cartoon', 'realistic'} and all(s[k] for s in styles.values() for k in ('name', 'tip', 'make', 'review')), {k: list(v) for k, v in styles.items()})
+dev, vis = prompts('plainstyle')
+check('風格：沒有選的模型，開發者和審查者都看不到任何風格的說明', '# 這個模型的風格：' not in dev and not any(s['make'] in dev for s in styles.values()) and 'spec.md' in vis['files'] and 'style.md' not in vis['files'], (dev[-1500:], vis['files']))
+dev, vis = prompts('real', style='realistic')
+check('風格：選了寫實，開發者只拿到寫實的做法，審查者只拿到寫實的審查標準', '# 這個模型的風格：寫實' in dev and styles['realistic']['make'] in dev and not any(styles[k][p] in dev for k, p in (('lowpoly', 'make'), ('cartoon', 'make'), ('realistic', 'review')))
+      and styles['realistic']['review'] in (vis['style_md'] or '') and styles['lowpoly']['review'] not in vis['style_md'] and 'style.md' in vis['files'], (dev[-1500:], vis['style_md']))
+mine = PJ / 'agents.local' / 'model-styles.md'; mine.parent.mkdir(exist_ok=True)
+mine.write_text('## pixel-art 像素風\n### 建議\n用小貼圖\n### 做法\n一格一格的\n### 審查\n鋸齒是對的\n\n## cartoon 我的卡通\n### 做法\n黑色描邊\n', 'utf-8')
+own = O.model_styles()
+dev, vis = prompts('pixel', style='pixel-art')
+check('風格：agents.local/model-styles.md 可以加自己的，代號一樣就換掉內建的，其他內建的還在', list(own) == ['lowpoly', 'cartoon', 'realistic', 'pixel-art'] and own['cartoon']['name'] == '我的卡通' and own['cartoon']['make'] == '黑色描邊'
+      and own['realistic'] == styles['realistic'] and '# 這個模型的風格：像素風\n一格一格的' in dev and '鋸齒是對的' in (vis['style_md'] or ''), (own, vis['style_md']))
+rm(mine)
+clear_calls()
+d = add_model('badstyle', spec_json('badstyle', *BOX, style='oil'), box_py(0.3, 0.3, 0.3))
+rc, out = orch('model', 'badstyle')
+check('風格：寫了沒有的風格，開工前就停下並列出可以寫的，沒有叫 AI', rc != 0 and '沒有「oil」這種風格' in out and 'realistic（寫實）' in out and not fake_calls(), out[-400:])
+rm(d)
+
 # ---------- 關卡：沒勾卻做了、節點花紋沒烘焙 ----------
 base = box_py(0.3, 0.3, 0.3)
 def body(extra):                                       # 在 build() 最後面多做一點事

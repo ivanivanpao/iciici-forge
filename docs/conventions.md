@@ -49,7 +49,7 @@ game-dev-flow/                  ← 工具本身
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單
         │   └── arch_check.py        ← 架構檢查（掛在 extra_checks）：依賴方向、循環引用、Autoload、模型引用；規則在檔案開頭的 RULES
-        ├── agents.local/       ← （選用）客製的 agent 指令：放同名檔案就取代 agents/ 裡的那份；
+        ├── agents.local/       ← （選用）客製的 agent 指令：放同名檔案就取代 agents/ 裡的那份（model-styles.md 例外：只取代代號相同的那幾節）；
         │                          代價是工具更新那份指令時，你的不會跟著更新
         ├── models/
         │   ├── <名稱>/         ← 在介面「新增模型」建立，每個模型一個資料夾：
@@ -118,6 +118,7 @@ game-dev-flow/                  ← 工具本身
 | 欄位 | 意思 |
 |---|---|
 | `steps` | 粗模以外多做哪些步驟，見下面「可選步驟」。`{}` 是只做粗模 |
+| `style` | 選填，這個模型的風格，見下面「風格」。沒寫就是不指定 |
 | `contract` | 接合規格，**遊戲依賴它**，改了要重新通過、重新發布 |
 | `contract.bbox_min`、`bbox_max` | 包住可見模型的最小方框的兩個角（公尺）。尺寸和原點位置都由它決定 |
 | `contract.collision` | 要不要碰撞 |
@@ -146,6 +147,21 @@ game-dev-flow/                  ← 工具本身
 ```
 
 - 通過之後換了這些檔案，要重新過關。
+
+### 風格（style）
+
+每個模型自己選，新增模型時在介面選，之後可以在 spec.json 改（`"style": "realistic"`）。**不寫就是不指定**：照 spec.md 的文字做，舊的模型都是這樣。
+
+| 代號 | 名稱 | 大概的樣子 |
+|---|---|---|
+| `lowpoly` | 低面數單色 | 稜角分明、只用單純的顏色，不放圖片 |
+| `cartoon` | 手繪卡通 | 形狀圓胖、顏色鮮豔，花紋像筆刷畫的 |
+| `realistic` | 寫實 | 用實拍的材質照片，有凹凸、反光差異和小倒角 |
+
+- 選了之後，模型 AI 只會拿到那一種風格的做法，審查者也只照那一種的標準看，不會拿寫實的標準去嫌低面數的模型。
+- 風格**只影響做法和審查**，不會自動勾步驟，也不會改檢查上限；要配哪些步驟，選了之後介面會寫建議。
+- **自己加風格**：在專案的 `agents.local/model-styles.md` 寫一節，格式照 [agents/model-styles.md](../agents/model-styles.md)：`## 代號 名稱`，底下是 `### 建議`、`### 做法`、`### 審查`。代號跟內建的一樣，就是改掉內建的那一種。
+- 寫實要放的照片（顏色、凹凸、粗糙度）可以從 [Poly Haven](https://polyhaven.com/textures)、[ambientCG](https://ambientcg.com) 下載，兩個網站的素材都是 CC0。凹凸圖選 OpenGL 格式（檔名常有 `nor_gl`）。
 
 ### 可選步驟（steps）
 

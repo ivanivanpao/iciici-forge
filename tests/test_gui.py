@@ -113,6 +113,10 @@ try:
     s3, m3 = json.loads((PJ / 'models' / 'gm3' / 'spec.json').read_text('utf-8')), next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'gm3')
     check('新增模型：勾了做動畫、用素材的，會多出要填的動作、動作說明和 SOURCES.md；沒填好不會開工', '【' in next(iter(s3['contract']['animations'])) and '\n## 動作\n' in (PJ / 'models' / 'gm3' / 'spec.md').read_text('utf-8')
           and m3['motion'] == {'file': 'motion.blend', 'exists': False} and '請先把圖片' in m3['inputs']['problems'][0] and O.spec_problems(PJ / 'models' / 'gm3'), (s3, m3))
+    api('/api/newmodel', {'name': 'gm4', 'style': 'cartoon'})
+    s4, ov4 = json.loads((PJ / 'models' / 'gm4' / 'spec.json').read_text('utf-8')), api('/api/overview')[1]
+    check('新增模型：可以選風格，沒選就不寫；亂填會被拒絕；介面帶得出名稱和建議', s4['style'] == 'cartoon' and s4['steps'] == {} and 'style' not in gspec and api('/api/newmodel', {'name': 'gm5', 'style': 'x'})[0] == 400 and not (PJ / 'models' / 'gm5').exists()
+          and {m['name']: m['style'] for m in ov4['models']}.items() >= {'gm1': None, 'gm4': '手繪卡通', 'handmade': None}.items() and all(s['name'] and s['tip'] for s in ov4['steps']['styles'].values()), (s4, ov4['steps']['styles']))
     code_, _ = api('/api/file', {'path': 'models/gm3/inputs/SOURCES.md', 'content': 'x'})
     check('介面可以改 inputs/SOURCES.md，不能改 inputs/ 的其他檔案', code_ == 200 and api('/api/file', {'path': 'models/gm3/inputs/a.md', 'content': 'x'})[0] == 403)
     rm(PJ / 'models' / 'gm3')
