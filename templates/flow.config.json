@@ -39,6 +39,7 @@
     "Bash(git diff*)",
     "Bash(git log*)"
   ],
+  "notify_windows": true,
   "notify_cmd": null,
   "models_dir": "models",
   "uses_models": [],

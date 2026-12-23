@@ -50,6 +50,17 @@ def guard(rules, tool_input, tool='Write', raw=None, cwd=PJ / 'models' / 'box'):
     return r.returncode, r.stderr.decode('utf-8', 'replace')
 
 
+# Windows 通知：不真的跳，只看會不會跳、內容怎麼傳
+sent, real_tree = [], O.run_tree
+O.run_tree = lambda cmd, *a, **kw: sent.append((cmd, kw['env'])) or subprocess.CompletedProcess(cmd, 0, b'', b'')
+was_cfg, O.CFG = O.CFG, dict(O.CFG, notify_windows=True, notify_cmd=None)
+O.notify('stalled', 'x', '模型 "; calc'); O.notify('approved', 'x', '模型 a', dry=True)
+O.CFG = dict(O.CFG, notify_windows=False); O.notify('approved', 'x', '模型 b')
+O.CFG = dict(O.CFG, notify_windows=True); O.QUIET = True; O.notify('approved', 'x', '模型 c'); O.QUIET = False
+O.run_tree, O.CFG = real_tree, was_cfg
+check('Windows 通知：做完或卡住會跳；乾跑、設定關掉、排隊中的單一模型不跳', len(sent) == 1 and '卡住' in sent[0][1]['FLOW_TEXT'], sent)
+check('Windows 通知：文字用環境變數傳，不會變成指令', 'calc' in sent[0][1]['FLOW_TITLE'] and 'calc' not in ' '.join(sent[0][0]), sent)
+check('Windows 通知：新專案預設開啟，介面設定頁可以關', TPL_CFG['notify_windows'] is True and "['notify_windows'," in (REAL / 'gui' / 'index.html').read_text('utf-8'))
 mrule = {'allow_files': [str(PJ / 'models' / 'box' / 'build_model.py')], 'hint': '只能改 build_model.py。'}
 check('#12 模型開發者：改 build_model.py → 放行', guard(mrule, {'file_path': str(PJ / 'models' / 'box' / 'build_model.py')})[0] == 0)
 check('#12 模型開發者：相對路徑 build_model.py → 放行', guard(mrule, {'file_path': 'build_model.py'})[0] == 0)

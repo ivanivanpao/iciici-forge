@@ -147,7 +147,7 @@ cfg = json.loads(json.dumps(TPL_CFG))
 del cfg['model_viewport']                 # 故意少一項、巢狀的也少一項：要靠範本的預設值補上
 del cfg['models']['model_code']
 cfg.update({'project_dir': 'game', 'shots_spec': 'game/shots.json', 'claude_bin': str(_fake / 'claude.cmd'), 'uses_models': [],
-            'stall_rounds': 2, 'agent_timeout_sec': 120, 'viewport': '640x360'})
+            'notify_windows': False, 'stall_rounds': 2, 'agent_timeout_sec': 120, 'viewport': '640x360'})
 CFG_FILE = PJ / 'flow.config.json'
 
 

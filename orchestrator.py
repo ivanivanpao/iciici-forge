@@ -1659,7 +1659,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     L += usage_report(status['usage'])
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
     print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
-    notify(status['state'], ws / 'REPORT.md')
+    notify(status['state'], ws / 'REPORT.md', f'模型 {name}', dry)
     return status
 
 
@@ -1767,6 +1767,8 @@ def queue_one(item, max_rounds, dry, save):
 
 def queue_child(name, args, result):
     """排隊同時做好幾個時，每個模型是一個獨立的程式：做完把結果寫到 result 給排隊的程式看"""
+    global QUIET
+    QUIET = True
     item = {'name': name, 'state': 'running'}
     save = lambda: write_json(result, item)
     try:
@@ -1857,17 +1859,22 @@ def model_queue(names, max_rounds, dry):
     save_queue(ws, q)
     most = sum(1 if source_kind(MODELS / n) == 'manual' else (max_rounds or CFG['model_max_rounds']) for n in names)
     log(f"排隊做 {len(names)} 個模型：{'、'.join(names)}。最多共 {most} 輪，每輪約叫 AI 兩次（開發者、審查者），乾跑不叫" + (f'。同時最多做 {max_jobs()} 個' if JOB else ''))
+    global QUIET
     try:
+        QUIET = True
         (queue_parallel if JOB else queue_serial)(ws, q, max_rounds, dry)
         q['state'] = 'error' if q.get('error') else 'done'
     except BaseException:
         q['state'] = 'stopped'
         raise
     finally:
+        QUIET = False
         for i in q['items']:
             i['state'] = {'running': 'stopped', 'waiting': 'not_started'}.get(i['state'], i['state'])
         save_queue(ws, q)
         print('\n' + read(ws / 'REPORT.md') + f"\n\n總表：{ws / 'REPORT.md'}")
+    if not dry:
+        toast('模型排隊' + ('出錯停下了' if q['state'] == 'error' else '做完了'), f"{len(names)} 個模型，{sum(i['state'] == 'approved' for i in q['items'])} 個通過，等你確認")
     return int(q['state'] == 'error')
 
 
@@ -2577,7 +2584,7 @@ def game_flow(kind, args):
         save()
     write_report(ws, status)
     print('\n' + '=' * 60 + f'\n{KIND_TEXT[kind]}結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
-    notify(status['state'], ws / 'REPORT.md')
+    notify(status['state'], ws / 'REPORT.md', f'{PNAME}：{KIND_TEXT[kind]}', dry)
 
 
 def write_report(ws, status):
@@ -2617,7 +2624,37 @@ def write_report(ws, status):
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
 
-def notify(state, report):
+TOAST_PS = r"""$ErrorActionPreference = 'Stop'
+[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$t = $x.GetElementsByTagName('text')
+[void]$t.Item(0).AppendChild($x.CreateTextNode($env:FLOW_TITLE)); [void]$t.Item(1).AppendChild($x.CreateTextNode($env:FLOW_TEXT))
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($x))"""
+QUIET = False               # 排隊時每個模型不各自通知，全部做完才通知一次
+
+
+def toast(title, text):
+    """跳一個 Windows 通知（用 Windows 內建的 PowerShell，不用裝東西）。設定 notify_windows 關掉就不跳；跳不出來只記一行，不影響結果。
+    文字用環境變數傳，不拼進指令，名稱裡有特殊符號也不會被當成指令執行"""
+    if os.name != 'nt' or QUIET or not CFG.get('notify_windows'):
+        return
+    try:
+        r = run_tree(['powershell', '-NoProfile', '-NonInteractive', '-Command', TOAST_PS], 30, env=dict(os.environ, FLOW_TITLE=title, FLOW_TEXT=text), **NO_CONSOLE)
+        if r.returncode:
+            log('Windows 通知跳不出來（不影響結果）：' + tail(r.stderr.decode('utf-8', 'replace'), 200))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f'Windows 通知跳不出來（不影響結果）：{e}')
+
+
+STATE_TEXT = {'approved': '通過了，等你確認', 'max_rounds': '達到輪數上限，還沒通過', 'stalled': '卡住了，需要你看一下', 'error': '出錯停下了',
+              'needs_fix': '沒過，有問題要你修', 'blocked_on_model': '被模型擋住，要先處理模型'}
+
+
+def notify(state, report, what, dry=False):
+    """做完或停下時通知你。what：做的是什麼"""
+    if not dry:
+        toast(what, STATE_TEXT.get(state, state))
     if CFG.get('notify_cmd'):
         sh(CFG['notify_cmd'].replace('{state}', state).replace('{report}', str(report)), ROOT, 30)
 
