@@ -6,6 +6,7 @@ run/main_scene="res://main.tscn"
 
 [autoload]
 Models="*res://core/models.gd"
+Sounds="*res://core/sounds.gd"
 TestDriver="*res://core/test_driver.gd"
 
 [input]
