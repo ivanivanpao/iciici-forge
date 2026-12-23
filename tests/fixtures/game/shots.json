@@ -1,0 +1,5 @@
+{
+  "shots": [
+    { "name": "01-after-press", "scenario": "press_key", "describe": "畫面中間有一座塔，左上角文字是 count: 1" }
+  ]
+}

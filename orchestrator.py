@@ -2,29 +2,33 @@
 """
 遊戲開發自動流程：協調器（只用 Python 標準函式庫）
 
-兩段式流程：
-  第一段「模型工坊」：每個模型獨立開發、測試，通過並經你確認後才「發布」
-  第二段「遊戲整合」：遊戲只能用已發布的模型；遊戲關卡發現模型本身的問題，只能退回第一段
+三個關卡：
+  1A 模型：每個模型獨立開發、檢查，通過並經你確認後才「發布」（指令 model、release）
+  1B 程式：模型用接合規格產生的方塊代替，先把遊戲程式做好（指令 code）
+  2  整體：換成已發布的真模型再檢查一次；發現模型本身的問題，只能退回 1A（指令 run）
 
-專案：每個遊戲一個專案資料夾 projects/<專案名>/，裡面放這個遊戲的設定、任務、清單、模型、遊戲程式、執行紀錄。
+專案：每個遊戲一個專案資料夾，裡面放這個遊戲的設定、任務、清單、模型、遊戲程式、執行紀錄。
+預設在 projects/<專案名>/，也可以放在別的位置（對照表是 projects/.registry.json）。
 下面的指令都針對「目前專案」（記在 projects/.current）；要指定別的專案，在指令後面加 --project <專案名>。
+同一時間只能跑一個工作：會改檔案的指令都要先拿到鎖（projects/.lock）。
 
 指令：
-  new-project <專案名> [--game 資料夾名]  建立新專案（從 templates/ 建立設定、任務、清單、models/、遊戲資料夾），並設為目前專案
+  new-project <專案名> [--path 位置] [--game 資料夾名]  建立新專案（從 templates/ 建立設定、任務、清單、models/、Godot 遊戲資料夾），並設為目前專案
   use <專案名>                            切換目前專案
   model <名稱> [--rounds N] [--dry-run]   跑某個模型的開發迴圈（模型工坊）
   lab <名稱>                              開檢視器視窗讓你自己轉著看（不呼叫 AI）
   release <名稱>                          你確認後發布模型（必須剛通過迴圈、且檔案沒被改過）
   unrelease <名稱>                        撤回發布（遊戲階段會因此擋下）
   status                                  看每個模型的狀態與遊戲是否可以開工
-  run [--rounds N] [--dry-run]            做遊戲：AI 反覆修改遊戲程式（在 auto/<時間> 分支上改，結束後切回原本的分支）
-  gates                                   只跑遊戲的客觀關卡（不呼叫 AI）
+  code [--rounds N] [--dry-run]           寫程式：AI 反覆修改遊戲（在 auto/ 分支上改，結束後切回原本的分支），模型用方塊代替
+  run [--rounds N] [--dry-run]            組合：換成已發布的模型做整體檢查，沒過就讓 AI 修
+  gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
 
 共同設計：agent 之間不直接對話，只透過檔案；先過客觀關卡再給審查者看；審查者「挑錯」；
 視覺審查者在隔離資料夾裡只看得到截圖與清單；停不停由這支程式的規則決定。
 """
-import argparse, datetime, difflib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -33,11 +37,13 @@ PROJECTS = ROOT / 'projects'                        # 每個遊戲一個專案�
 CURRENT_FILE = PROJECTS / '.current'                # 目前專案的名稱
 # 保護檔案的快照放在硬碟上的位置（見 Protect）：中途被強制停止、來不及還原時，下次靠它改回來
 PROTECT_DIR = PROJECTS / '.protect'
-GAME_GITIGNORE = 'node_modules/\ndist/\n'            # 遊戲資料夾的 .gitignore：套件和建置產物不進遊戲的版控（每輪都會 git add -A）
+REGISTRY_FILE = PROJECTS / '.registry.json'         # 放在別的位置的專案：{"專案名": "完整路徑"}。你的電腦路徑只會出現在這裡
+LOCK_FILE = PROJECTS / '.lock'                      # 工作鎖：誰正在跑（見 JobLock）
+GUT_VERSION = '9.7.1'                               # GUT（Godot 的單元測試套件）的版本；換版本要重跑 tests/
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')   # 專案名稱、遊戲資料夾名稱：英數字、底線、連字號
 # 專案裡你自己的檔案（相對於專案資料夾）：建立專案時從 templates/ 的同名範本複製；工具以後新增範本，缺的會自動補上
 USER_FILES = ('flow.config.json', 'TASK.md', 'prompt.md', 'human-feedback.md', 'checks/visual-checklist.md', 'checks/model-checklist.md',
-              'checks/arch-check.mjs')      # 架構檢查：放在專案的 checks/，做遊戲時 AI 開發者改不到
+              'checks/arch_check.py')      # 架構檢查：放在專案的 checks/，做遊戲時 AI 開發者改不到
 
 
 def ensure_user_files(p):
@@ -71,8 +77,34 @@ def agent_md(name):
     return read(local) if local and local.exists() else read(ROOT / 'agents' / name)
 
 
+def registry():
+    """放在別的位置的專案 {名稱: 路徑}"""
+    try:
+        d = json.loads(REGISTRY_FILE.read_text('utf-8'))
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise ValueError(f'projects/.registry.json 的格式壞了（{e}），請修好它，工具才知道專案放在哪裡')
+    return {k: v for k, v in d.items() if NAME_RE.match(k) and isinstance(v, str)}
+
+
 def project_names():
-    return sorted(d.name for d in PROJECTS.iterdir() if d.is_dir() and NAME_RE.match(d.name)) if PROJECTS.is_dir() else []
+    """所有專案的名稱，包含放在別的位置、現在可能找不到的（例如隨身碟沒插）"""
+    local = {d.name for d in PROJECTS.iterdir() if d.is_dir() and NAME_RE.match(d.name)} if PROJECTS.is_dir() else set()
+    return sorted(local | set(registry()))
+
+
+def project_path(name):
+    """專案資料夾的位置。找不到就說明是哪個位置，不會自動重建（可能只是隨身碟沒插，重建會變成一個空專案）"""
+    if name not in project_names():
+        raise ValueError(f'找不到專案 {name}')
+    ext = registry().get(name)
+    if ext is None:
+        return PROJECTS / name
+    p = Path(ext)
+    if not (p / 'flow.config.json').is_file():
+        raise ValueError(f'專案 {name} 的資料夾不在原本的位置：{p}。如果它在隨身碟或別的磁碟機，請先接上；如果你搬走了它，請把 projects/.registry.json 裡的路徑改成新位置')
+    return p
 
 
 def current_project():
@@ -86,24 +118,21 @@ def current_project():
 
 def use_project(name):
     """把 name 記成目前專案（之後的指令與介面都針對它）"""
-    if name not in project_names():
-        raise ValueError(f'找不到專案 {name}（projects/{name}/）')
+    project_path(name)                              # 找不到資料夾就丟出錯誤，不切換
     CURRENT_FILE.write_text(name, 'utf-8')
 
 
 # 目前專案的路徑與設定：由 set_project() 設定；還沒有任何專案時都是 None
-P = CFG = PROJECT = MODELS = RELEASED = WS = None
+P = PNAME = CFG = PROJECT = MODELS = RELEASED = WS = None       # PNAME 專案名稱、P 專案資料夾、PROJECT 遊戲資料夾、WS 執行紀錄
 CREATED = []                # 切換到專案時，從範本補上的檔案
 
 
 def set_project(name):
     """切換到專案 name：讀它的設定，算出遊戲資料夾、模型資料夾、執行紀錄資料夾的位置"""
-    global P, CFG, PROJECT, MODELS, RELEASED, WS, CREATED
-    if name not in project_names():
-        raise ValueError(f'找不到專案 {name}（projects/{name}/）')
-    p = PROJECTS / name
+    global P, PNAME, CFG, PROJECT, MODELS, RELEASED, WS, CREATED
+    p = project_path(name).resolve()
     CREATED = ensure_user_files(p)
-    P, CFG = p, load_config(p)
+    P, PNAME, CFG = p, name, load_config(p)
     PROJECT = (p / CFG['project_dir']).resolve()
     MODELS = (p / CFG.get('models_dir', 'models')).resolve()
     RELEASED = MODELS / '_released'
@@ -111,28 +140,79 @@ def set_project(name):
     WS = p / 'workspace'
 
 
-def new_project(name, game='game'):
-    """建立專案 projects/<name>/：設定、任務、清單、models/_released/、遊戲資料夾（含 shots.json 範本、git init），並設為目前專案"""
+def gut_source():
+    """GUT 的 addons/gut 資料夾（環境變數 GUT_DIR）。版本不對或找不到就丟出錯誤：沒有它，單元測試跑不起來"""
+    src = os.environ.get('GUT_DIR')
+    m = re.search(r'^version="([^"]+)"', read(Path(src) / 'plugin.cfg'), re.M) if src else None
+    if not m:
+        raise ValueError(f'找不到 GUT（{src or "沒有設定環境變數 GUT_DIR"}）。請下載 GUT {GUT_VERSION}，把 GUT_DIR 指向裡面的 addons/gut 資料夾，做法見 README')
+    if m[1] != GUT_VERSION:
+        raise ValueError(f'GUT 的版本是 {m[1]}，這套工具要用 {GUT_VERSION}（GUT_DIR 指向 {src}）')
+    return Path(src)
+
+
+def check_new_location(name, path):
+    """新專案要放的位置合不合適，回傳實際路徑；不合適就丟出錯誤"""
+    if not path:
+        return PROJECTS / name
+    if re.search(r'[\x00-\x1f"<>|?*]', path):
+        raise ValueError('位置裡有不能用的字元')
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        raise ValueError(f'位置要寫完整路徑（例如 D:/games/{name}），收到 {path}')
+    p = p.resolve()
+    if p == (PROJECTS / name).resolve():
+        return PROJECTS / name
+    if p == Path(p.anchor):
+        raise ValueError('不能直接放在磁碟機的最上層，請指定一個資料夾')
+    if inside(p, ROOT):
+        raise ValueError('不能放在工具資料夾裡面。不寫位置就會放在 projects/ 底下')
+    if inside(ROOT, p):
+        raise ValueError('不能放在包住工具資料夾的位置')
+    for other in project_names():
+        o = Path(registry().get(other) or PROJECTS / other).resolve()
+        if inside(p, o) or inside(o, p):
+            raise ValueError(f'這個位置跟專案 {other}（{o}）互相包住了，請換一個位置')
+    if p.exists() and (not p.is_dir() or any(p.iterdir())):
+        raise ValueError(f'{p} 已經有東西了。請指定一個空的或還不存在的資料夾')
+    return p
+
+
+def new_project(name, game='game', path=None):
+    """建立專案（預設在 projects/<name>/，path 可以指定別的位置）：設定、任務、清單、models/_released/、Godot 遊戲資料夾（含 GUT、git init），並設為目前專案。
+    中途失敗會把這次建的東西收掉，不會留下半個專案"""
     if not NAME_RE.match(name or ''):
         raise ValueError('專案名稱只能用英文字母、數字、底線、連字號（例如 game-example）')
     if not NAME_RE.match(game or ''):
         raise ValueError('遊戲資料夾名稱只能用英文字母、數字、底線、連字號（例如 game）')
-    p = PROJECTS / name
-    if p.exists():
-        raise ValueError(f'projects/{name} 已經存在')
-    p.mkdir(parents=True)
-    ensure_user_files(p)
-    cfg_file = p / 'flow.config.json'
-    c = json.loads(cfg_file.read_text('utf-8'))
-    c['project_dir'], c['shots_spec'] = game, f'{game}/shots.json'      # 遊戲資料夾用你取的名字
-    cfg_file.write_text(json.dumps(c, ensure_ascii=False, indent=2) + '\n', 'utf-8')
-    (p / 'models' / '_released').mkdir(parents=True)
-    g = p / game
-    g.mkdir()
-    shutil.copyfile(TEMPLATES / 'shots.json', g / 'shots.json')
-    (g / '.gitignore').write_text(GAME_GITIGNORE, 'utf-8')   # 沒有它，每輪的 git add -A 會把 node_modules/、dist/ 一起 commit
-    rc, out = sh(['git', 'init', '-b', 'main'], g, 60)     # 做遊戲時會開 auto/<時間> 分支，遊戲資料夾必須是 git 專案；只初始化，不 commit
-    use_project(name)
+    if name in project_names() or (PROJECTS / name).exists():
+        raise ValueError(f'專案 {name} 已經存在')
+    p, gut = check_new_location(name, path), gut_source()
+    existed = p.exists()                                    # 你先建好的空資料夾：失敗時只收掉裡面的東西，資料夾留著
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        ensure_user_files(p)
+        cfg_file = p / 'flow.config.json'
+        c = json.loads(cfg_file.read_text('utf-8'))
+        c['project_dir'], c['shots_spec'] = game, f'{game}/shots.json'      # 遊戲資料夾用你取的名字
+        cfg_file.write_text(json.dumps(c, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+        (p / 'models' / '_released').mkdir(parents=True)
+        g = p / game
+        shutil.copytree(TEMPLATES / 'game', g, ignore=shutil.ignore_patterns('.godot', 'build'))
+        pg = g / 'project.godot'
+        pg.write_text(pg.read_text('utf-8').replace('config/name="New Game"', f'config/name="{name}"'), 'utf-8')
+        shutil.copytree(gut, g / 'addons' / 'gut')          # 連同它的授權檔 LICENSE.md
+        rc, out = sh(['git', 'init', '-b', 'main'], g, 60)  # 做遊戲時會開 auto/ 分支，遊戲資料夾必須是 git 專案；只初始化，不 commit
+        PROJECTS.mkdir(exist_ok=True)
+        if p != PROJECTS / name:
+            REGISTRY_FILE.write_text(json.dumps({**registry(), name: str(p)}, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+        use_project(name)
+    except BaseException:
+        if name in registry():
+            REGISTRY_FILE.write_text(json.dumps({k: v for k, v in registry().items() if k != name}, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+        for q in ([p] if not existed else list(p.iterdir())):
+            rmtree(q) if q.is_dir() else q.unlink(missing_ok=True)
+        raise
     return p, (rc == 0, out)
 
 
@@ -143,10 +223,7 @@ SEVERITIES = ('高', '中', '低')
 SERIOUS = ('高', '中')                                  # 這兩種嚴重度會擋下通過、也會讓模型被退件
 MODEL_NAME_RE = re.compile(r'^[\w\-]+$')               # 模型名稱（資料夾名稱）
 RETRY_MARK = '【協調器：你上一次的輸出格式不對】'      # 審查者格式錯誤時重叫一次，提示詞會加上這段
-SKIP_DIRS = {'.git', 'node_modules', '.venv', 'workspace', '.claude-tmp', '__pycache__', 'dist'}   # 掃描檔案時略過的資料夾
-SRC_EXT = {'.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.html', '.vue'}                          # 遊戲裡要檢查引用路徑的檔案類型
-# 抓出 import … from '路徑'、export … from '路徑'、import('路徑')、require('路徑')、HTML 的 src="路徑" 裡的路徑（可以跨行）
-IMPORT_RE = re.compile(r"""(?:\bimport\b[^'"`;]*?|\bexport\b[^'"`;]*?\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bsrc\s*=\s*)['"`]([^'"`]+)['"`]""")
+SKIP_DIRS = {'.git', 'node_modules', '.venv', 'workspace', '.claude-tmp', '__pycache__', '.godot', 'build'}   # 掃描檔案時略過的資料夾
 GIT = ['git', '-c', 'user.name=game-flow', '-c', 'user.email=game-flow@local']
 
 
@@ -192,10 +269,12 @@ def tool_env():
     return env
 
 
-def tool_problems():
-    """Godot、Blender 找不到的話，回傳原因清單。開工前先檢查，才不會叫了 AI 之後才發現關卡跑不起來"""
+def tool_problems(need=('GODOT', 'BLENDER')):
+    """Godot、Blender 找不到的話，回傳原因清單。開工前先檢查，才不會叫了 AI 之後才發現關卡跑不起來。need：這次用得到哪些"""
     env, bad = tool_env(), []
     for var, key, label in (('GODOT', 'godot_bin', 'Godot'), ('BLENDER', 'blender_bin', 'Blender')):
+        if var not in need:
+            continue
         if var == 'BLENDER' and env.get('BLENDER_PY'):
             continue
         exe = env.get(var)
@@ -204,8 +283,11 @@ def tool_problems():
     return bad
 
 
-def browser_args():
-    return os.environ.get('FLOW_BROWSER_ARGS', CFG.get('browser_args', ''))
+def rmtree(p):
+    """刪掉工具自己建的資料夾。Windows 上 git 的檔案是唯讀的，要先改成可寫才刪得掉"""
+    def retry(f, path, _):
+        os.chmod(path, stat.S_IWRITE); f(path)
+    shutil.rmtree(p, onerror=retry)
 
 
 def rel(p):
@@ -226,7 +308,8 @@ def inside(p, base):
 
 def walk_files(base, exclude=()):
     """列出 base 底下所有檔案（略過 SKIP_DIRS，以及 exclude 裡的檔案或資料夾）"""
-    base, exclude = Path(base), {Path(e).resolve() for e in exclude} | {PROTECT_DIR.resolve()}   # 保護快照本身不算要保護的檔案
+    base = Path(base)
+    exclude = {Path(e).resolve() for e in exclude} | {p.resolve() for p in (PROTECT_DIR, LOCK_FILE, LOCK_MUTEX)}   # 保護快照和工作鎖是工具自己在用的，不算要保護的檔案
     if not base.is_dir():
         return []
     out = []
@@ -237,11 +320,25 @@ def walk_files(base, exclude=()):
     return out
 
 
+GENERATED = {'.import', '.uid'}         # Godot 匯入時自動產生、自動改寫的檔案，不算誰偷改的
+RECORDS = ('*/status.json', '*.json')   # workspace/ 裡工具拿來判斷「有沒有通過」的紀錄（其他報告、截圖不用保護）
+
+
+def protected_files(exclude=()):
+    """AI 工作時要保護的檔案：整個工具資料夾、目前專案（可能放在別的位置）、專案外的模型資料夾、通過紀錄；扣掉 exclude"""
+    bases = [ROOT]
+    for b in (P, MODELS):
+        if not any(inside(b, x) for x in bases):
+            bases.append(b)
+    files = [f for b in bases for f in walk_files(b, exclude)]
+    return files + [f.resolve() for pat in RECORDS for f in WS.glob(pat) if f.is_file()]
+
+
 class Protect:
     """保護「AI 開發者不該動的檔案」：開發者上工前記下內容，做完後比對。
-    範圍是整個工具資料夾（驗收清單、規格、設定、任務、關卡程式、AI 指令、已發布的模型…），
+    範圍是整個工具資料夾和目前專案（驗收清單、規格、設定、任務、關卡程式、AI 指令、已發布的模型…，見 protected_files），
     只排除開發者本來就該改的地方。被改或被刪的檔案一律還原；多出來的新檔案只回報、不刪除。
-    （否則開發者可以靠改驗收標準或改關卡程式來過關；它有 node 指令可用，不受工作資料夾限制）
+    （否則開發者可以靠改驗收標準或改關卡程式來過關；它寫的腳本會被 Blender、Godot 執行，不受工作資料夾限制）
     注意：開發者工作的這段時間，你自己在介面上改的檔案也會被還原，請等這一輪結束再改。
     快照除了記在記憶體，也寫一份到硬碟（PROTECT_DIR/snapshot/）：程式被強制結束（介面的「停止」、關掉視窗、當機）
     來不及還原時，介面停止後或下次開工前會用 recover_protect() 照它改回來。正常還原後就刪掉。"""
@@ -294,12 +391,124 @@ def recover_protect(backup=PROTECT_DIR):
 
 
 def recover_note():
-    """開工前呼叫：上次被強制停止留下快照，就先還原並在紀錄裡說明"""
+    """拿到工作鎖之後呼叫：上次被強制停止留下快照，就先還原並在紀錄裡說明"""
     changed, keep = recover_protect()
     if changed:
         log('上次中途被停止，來不及還原：已把這些受保護的檔案改回停止前的內容：' + '、'.join(changed))
         log(f'  改回來之前的版本存在 {rel(keep)}（如果那是你停止後自己改的，從那裡拿回來）')
-    return changed
+    return changed, keep
+
+
+# ---------- 工作鎖：同一時間只准跑一個工作 ----------
+# 保護快照只有一份，兩個工作同時跑會把對方正常的修改當成偷改而還原，所以整個工具（所有專案）共用一個鎖。
+LOCK_MUTEX = PROJECTS / '.lock-mutex'      # 讀寫鎖檔案的那一瞬間用的小鎖，避免兩個程式同時判斷「這是舊鎖」而互相刪掉
+
+
+class LockBusy(Exception):
+    """別的工作正在跑，或判斷不出來"""
+
+
+def proc_state(pid):
+    """回傳 (程序還在不在, 啟動時間)。編號會被重複使用，所以要連啟動時間一起比對；判斷不出來就是 (None, None)"""
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes as w
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.OpenProcess.restype = w.HANDLE
+        h = k.OpenProcess(0x1000, False, pid)                       # 0x1000：只查詢基本資訊的權限
+        if not h:
+            return (False, None) if ctypes.get_last_error() == 87 else (None, None)      # 87：沒有這個程序
+        h = w.HANDLE(h)
+        try:
+            code, t = w.DWORD(), [w.FILETIME() for _ in range(4)]
+            if k.GetExitCodeProcess(h, ctypes.byref(code)) and code.value != 259:        # 259：還在執行
+                return False, None
+            if not k.GetProcessTimes(h, *map(ctypes.byref, t)):
+                return None, None
+            return True, str((t[0].dwHighDateTime << 32) | t[0].dwLowDateTime)
+        finally:
+            k.CloseHandle(h)
+    if not Path('/proc/self/stat').exists():
+        return None, None
+    try:
+        return True, Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    except OSError:
+        return False, None
+
+
+@contextlib.contextmanager
+def lock_mutex():
+    PROJECTS.mkdir(exist_ok=True)
+    with open(LOCK_MUTEX, 'a+b') as f:
+        f.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)          # 最多等 10 秒；程式當掉時系統會自動放開
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def lock_holder():
+    """看現在的鎖（呼叫前要先拿到 lock_mutex），回傳 (狀態, 說明)。狀態：free 沒有鎖、stale 是當掉留下的、busy 有工作在跑、unknown 判斷不出來"""
+    try:
+        d = json.loads(LOCK_FILE.read_text('utf-8'))
+        who = f"專案 {d['project'] or '（不分專案）'} 的 {d['cmd']}（{d['since']} 開始，程序編號 {d['pid']}）"
+        if d['host'] != platform.node():
+            return 'unknown', f"鎖是另一台電腦（{d['host']}）留下的：{who}"
+        alive, started = proc_state(d['pid'])
+        if alive is None:
+            return 'unknown', who
+        return ('busy' if alive and started == d['started'] else 'stale'), who
+    except FileNotFoundError:
+        return 'free', ''
+    except (ValueError, KeyError, TypeError):
+        return 'unknown', '鎖檔案的內容讀不懂'
+
+
+def busy_note():
+    """有工作在跑（或判斷不出來）就回傳說明，沒有就回傳空字串。介面用來提早告訴你不能開始"""
+    with lock_mutex():
+        state, who = lock_holder()
+    return {'busy': f'已經有工作在跑：{who}。同一時間只能跑一個，請等它結束',
+            'unknown': f'判斷不出有沒有工作在跑：{who}。確定沒有的話，請自己刪掉 projects/.lock 再試一次'}.get(state, '')
+
+
+class JobLock:
+    """工作鎖。用 with 拿：拿不到就丟出 LockBusy；正常結束、出錯、Ctrl+C 都會放掉。
+    上次當掉留下的舊鎖會自動清掉，並先把受保護的檔案還原，才開始這次的工作"""
+    def __init__(self, cmd, project=None):
+        self.info = {'pid': os.getpid(), 'started': proc_state(os.getpid())[1], 'host': platform.node(), 'project': project, 'cmd': cmd,
+                     'since': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+        self.recovered = ([], None)
+
+    def __enter__(self):
+        with lock_mutex():
+            state, who = lock_holder()
+            if state == 'stale':
+                log(f'上次的工作沒有正常結束，清掉它留下的鎖：{who}')
+                LOCK_FILE.unlink()
+            elif state != 'free':
+                raise LockBusy({'busy': f'已經有工作在跑：{who}。同一時間只能跑一個，請等它結束再試',
+                                'unknown': f'判斷不出有沒有工作在跑，所以不開始：{who}。確定沒有的話，請自己刪掉 {rel(LOCK_FILE)} 再試一次'}[state])
+            with open(LOCK_FILE, 'x', encoding='utf-8') as f:       # x：檔案已經存在就失敗
+                json.dump(self.info, f, ensure_ascii=False)
+        try:
+            self.recovered = recover_note()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        with lock_mutex():
+            if read(LOCK_FILE) == json.dumps(self.info, ensure_ascii=False):      # 只放掉自己的鎖
+                LOCK_FILE.unlink(missing_ok=True)
 
 
 def fingerprint(*parts):
@@ -350,8 +559,8 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
     tools   : --tools 的值，限制這個 agent 能用的工具集合
     allowed : --allowedTools 的清單，這些工具不需要詢問就能用
     slot    : 角色代號（model_dev / model_visual / model_code / game_dev / game_visual / game_code），用來查要用哪個模型
-    guard   : 開發者用。改檔規則 {allow_files, allow_dirs, deny_files, hint}，有給就掛上改檔守門員（gates/guard.py），
-              不准改的檔案在改之前就擋下。它擋不到 Bash 寫檔，所以呼叫端仍要用 Protect 做事後還原
+    guard   : 開發者用。改檔規則 {allow_files, allow_dirs, deny_files, deny_dirs, hint}，有給就掛上改檔守門員（gates/guard.py），
+              不准改的檔案在改之前就擋下。它擋不到其他寫檔方式，所以呼叫端仍要用 Protect 做事後還原
     """
     log(f'  {slot} 使用模型：' + (agent_model(slot) or 'Claude Code 預設'))
     if dry:
@@ -373,7 +582,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         settings = guard_settings()
         cmd += ['--settings', str(settings)]                                    # 載入額外設定：掛上改檔守門員
         env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
-            {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files')} | {'hint': guard.get('hint', '')}))
+            {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs')} | {'hint': guard.get('hint', '')}))
     try:
         r = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
                            errors='replace', timeout=timeout, env=env)
@@ -532,7 +741,7 @@ def code_review(diff, task_text, cwd, dry, slot):
 
 
 # =====================================================================
-# 第一段：模型工坊
+# 模型工坊：關卡 1A
 # =====================================================================
 def model_dir(name):
     d = MODELS / name
@@ -653,7 +862,7 @@ def model_gate_guarded(name, shots_dir):
     manual：不執行 .blend 裡的腳本，不需要保護；而且你可能正在 Blender 裡存檔，不能把你的檔案改回去"""
     if source_kind(model_dir(name)) == 'manual':
         return gate_model(name, shots_dir), [], []
-    protected = Protect(lambda: walk_files(ROOT))
+    protected = Protect(protected_files)
     try:
         g = gate_model(name, shots_dir)
     finally:
@@ -664,7 +873,6 @@ def model_gate_guarded(name, shots_dir):
 def cmd_model(args):
     name, dry = args.name, args.dry_run
     d = model_dir(name)
-    recover_note()                  # 上次被強制停止、受保護的檔案來不及還原：先改回來
     src = source_file(d)
     manual = source_kind(d) == 'manual'
     problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)] + tool_problems()
@@ -714,9 +922,9 @@ def cmd_model(args):
                       f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                       f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                       '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-            # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，整個工具資料夾都不准動）；
+            # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
             # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
-            protected = Protect(lambda: walk_files(ROOT, exclude=[src]))
+            protected = Protect(lambda: protected_files(exclude=[src]))
             guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
             try:
                 dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
@@ -912,7 +1120,8 @@ def cmd_lab(args):
     if not (glb and glb.exists() and sha256(glb) == st['glb']['sha256']):
         log(f'目前的 {src.name} 還沒通過檢查，先匯出一份來看…')
         out = WS / 'lab' / args.name
-        g, reverted, _ = model_gate_guarded(args.name, out)
+        with JobLock(f'lab {args.name}', PNAME):
+            g, reverted, _ = model_gate_guarded(args.name, out)
         for e in g['errors'] + g['violations'] + g['failed_checks']:
             log('  檢查不過：' + e)
         if reverted:
@@ -939,92 +1148,163 @@ def cmd_status(args):
         print(f'  {d.name:12s} {source_kind(d):6s} 最近一次工坊迴圈：{run:10s} 發布：{relt}')
     miss = [m for m in CFG.get('uses_models', []) if not released_info(m)]
     print('遊戲用到的模型：', CFG.get('uses_models', []))
-    print('遊戲整合階段：', '可以開工' if not miss else f'被擋住（尚未發布：{miss}）')
+    print('整體檢查（run）：', '模型都發布了' if not miss else f'被擋住（尚未發布：{miss}）；寫程式（code）不用等模型')
 
 
 # =====================================================================
-# 第二段：遊戲整合
+# 遊戲：關卡 1B（程式，模型用方塊代替）和關卡 2（整體，用已發布的真模型）
 # =====================================================================
-def gate_models():
-    """遊戲只能用「已發布且沒被動過」的模型，也不能直接引用工坊裡的未發布版本"""
+# 遊戲資料夾裡由你或工具負責、AI 不能改的地方（鏡頭清單另外由設定的 shots_spec 決定）
+GAME_DENY_DIRS = ('acceptance', 'assets/models', 'addons/gut', '.git')
+GAME_DENY_FILES = ('core/models.gd', 'core/model_slot.gd', 'core/test_driver.gd')
+
+
+def shots_file():
+    return (P / CFG['shots_spec']).resolve()
+
+
+def game_denied_files():
+    """遊戲資料夾裡 AI 不能改的檔案。.import、.uid 是 Godot 自動產生的，.git 是 git 自己在用的，都不列"""
+    files = [f for d in GAME_DENY_DIRS if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
+    return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file()] if f.is_file()]
+
+
+def released_contract(name):
+    """模型發布當時的接合規格；讀不到就是 None"""
+    try:
+        return json.loads(read(RELEASED / name / 'spec.json')).get('contract')
+    except (ValueError, AttributeError):
+        return None
+
+
+def contracts():
+    """遊戲用到的每個模型現在的接合規格 {名稱: contract}"""
+    return {m: json.loads(read(MODELS / m / 'spec.json'))['contract'] for m in sorted(CFG.get('uses_models', []))}
+
+
+def sync_contracts(game):
+    """把接合規格寫進遊戲（assets/models/contracts.json）：方塊照它產生，程式也從這裡讀尺寸"""
+    dst = Path(game) / 'assets' / 'models' / 'contracts.json'
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(json.dumps(contracts(), ensure_ascii=False, indent=2) + '\n', 'utf-8')
+
+
+def sync_models(game):
+    """把已發布的 .glb 複製進遊戲：Godot 只讀得到自己專案資料夾裡的素材"""
+    for m in CFG.get('uses_models', []):
+        dst = Path(game) / 'assets' / 'models' / m
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(RELEASED / m / 'model.glb', dst / 'model.glb')
+
+
+def released_problems():
+    """遊戲只能用「已發布且沒被動過」的模型"""
     bad = []
     for m in CFG.get('uses_models', []):
-        rel = released_info(m)
-        f = RELEASED / m / 'model.glb'
-        if not rel:
-            bad.append(f'模型 {m} 尚未發布（或已撤回）'); continue
-        if not f.exists() or sha256(f) != rel['sha256']:
+        info, f = released_info(m), RELEASED / m / 'model.glb'
+        if not info:
+            bad.append(f'模型 {m} 尚未發布（或已撤回）')
+        elif not f.exists() or sha256(f) != info['sha256']:
             bad.append(f'模型 {m} 的發布檔與紀錄不符（被改動過）')
-    # 掃遊戲裡所有程式檔的引用路徑（import / export from / import() / require，可以跨行），
-    # 把相對路徑換算成實際位置：落在模型工坊裡、但不在 _released 底下，就是偷用未發布的版本
-    for p in walk_files(PROJECT):
-        if p.suffix.lower() not in SRC_EXT:
-            continue
-        text = read(p)
-        for m in IMPORT_RE.finditer(text):
-            spec = m.group(1).split('?')[0].split('#')[0]
-            if not spec.startswith(('./', '../')):
-                continue                                   # 套件名稱（例如 three）不是檔案路徑，不用檢查
-            target = (p.parent / spec).resolve()
-            if inside(target, MODELS) and not inside(target, RELEASED):
-                ln = text.count('\n', 0, m.start(1)) + 1
-                bad.append(f'{p.relative_to(PROJECT)}:{ln} 直接引用了未發布的模型（{spec}）；只能引用 models/_released/ 裡的版本')
-    return {'ok': not bad, 'problems': bad}
+    return bad
 
 
-def gate_build():
-    rc, out = sh(CFG['build_cmd'], PROJECT, 600)
-    return {'ok': rc == 0, 'output': tail(out, 2500)}
+def verify_models(game):
+    """遊戲裡的 .glb 要跟發布的一模一樣"""
+    bad = released_problems()
+    for m in CFG.get('uses_models', []):
+        info, f = released_info(m), Path(game) / 'assets' / 'models' / m / 'model.glb'
+        if info and (not f.exists() or sha256(f) != info['sha256']):
+            bad.append(f'遊戲裡的模型 {m} 跟發布的版本不一樣（assets/models/{m}/model.glb）')
+    return bad
 
 
-def gate_browser(shots_dir):
-    entry = PROJECT / CFG['entry']
-    if not entry.exists():
-        return {'ok': False, 'errors': [f'找不到建置產物 {entry}'], 'shots': [], 'perf': None, 'violations': [], 'warnings': []}
-    cmd = [sys.executable, str(ROOT / 'gates' / 'browser_gate.py'), '--entry', str(entry),
-           '--spec', str((P / CFG['shots_spec']).resolve()), '--out', str(shots_dir), '--viewport', CFG['viewport']]
-    if CFG.get('require_webgpu', True):
-        cmd += ['--require-webgpu']
-    if browser_args():
-        cmd += ['--browser-args=' + browser_args()]
-    if CFG.get('headed'):
-        cmd += ['--headed']
-    rc, out = sh(cmd, ROOT, 900)
-    f = Path(shots_dir) / 'gate-result.json'
-    if rc != 0 or not f.exists():
-        return {'ok': False, 'errors': ['瀏覽器關卡本身當掉：' + tail(out, 1500)], 'shots': [], 'perf': None, 'violations': [], 'warnings': []}
+def game_gate_cmd(game, out, mode):
+    """執行遊戲關卡（gates/game_gate.py）的指令。mode：placeholder 用方塊、real 用真模型"""
+    return [sys.executable, str(ROOT / 'gates' / 'game_gate.py'), '--game', str(game), '--out', str(out), '--models', mode,
+            '--shots-spec', str(shots_file()), '--viewport', CFG['viewport']]
+
+
+def gate_game(game, out, mode):
+    """跑一次遊戲關卡，回傳 gate-result.json 的內容"""
+    f = Path(out) / 'gate-result.json'
+    f.unlink(missing_ok=True)
+    rc, o = sh(game_gate_cmd(game, out, mode), ROOT, CFG['gate_timeout_sec'], tool_env())
+    if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
+        return {'ok': False, 'errors': ['遊戲關卡當掉：' + tail(o, 1500)], 'steps': [], 'shots': []}
     return json.loads(f.read_text('utf-8'))
 
 
-def gate_perf(browser):
-    p, t = browser.get('perf'), CFG.get('perf', {})
-    if not p or (t.get('target_avg_ms') is None and t.get('target_p95_ms') is None):
-        return {'ok': True, 'note': '沒設定效能目標，略過'}
-    bad = []
-    if t.get('target_avg_ms') is not None and p['avg_ms'] > t['target_avg_ms']:
-        bad.append(f"平均 {p['avg_ms']} ms > 目標 {t['target_avg_ms']} ms")
-    if t.get('target_p95_ms') is not None and p['p95_ms'] > t['target_p95_ms']:
-        bad.append(f"p95 {p['p95_ms']} ms > 目標 {t['target_p95_ms']} ms")
-    note = '（注意：無頭瀏覽器多半用軟體繪圖，數字不代表你的顯示卡）' if p.get('headless') else ''
-    return {'ok': not bad, 'note': '；'.join(bad) + note if bad else '達標' + note}
-
-
 def gate_extra():
-    return [{'cmd': c, **dict(zip(('rc', 'output'), sh(c, PROJECT, 600)))} for c in CFG.get('extra_checks', [])]
+    """設定的自訂檢查（例如架構檢查），在遊戲資料夾裡執行。{python} 會換成這套工具用的 Python"""
+    py = f'"{sys.executable}"'
+    return [{'cmd': c, **dict(zip(('rc', 'output'), sh(c.replace('{python}', py), PROJECT, 600, tool_env())))} for c in CFG.get('extra_checks', [])]
 
 
-def models_context():
-    """給遊戲開發者與視覺審查者看：目前可用的已發布模型與規格"""
+def check_game(kind, out):
+    """這一輪的所有客觀檢查，回傳 {ok, items: [{name, ok, errors}], shots, integration}。
+    code：自訂檢查＋方塊。run：模型有沒有被換掉＋自訂檢查＋方塊，方塊過了再換真模型。
+    integration：方塊會過、真模型沒過，也就是兩邊接起來才出現的問題"""
+    items = []
+    put = lambda name, errors: items.append({'name': name, 'ok': not errors, 'errors': list(errors)}) or not errors
+    if kind == 'run':
+        log('關卡：模型是否已發布且沒被換過…')
+        put('模型', verify_models(PROJECT))
+    for x in gate_extra():
+        put(f"自訂檢查 `{x['cmd']}`", [] if x['rc'] == 0 else [tail(x['output'], 2500).strip()])
+    log('關卡 1B：Godot 檢查（模型用方塊代替）…')
+    g = gate_game(PROJECT, out if kind == 'code' else Path(f'{out}-placeholder'), 'placeholder')
+    ph_ok, shots, integration = put('程式（方塊）', g['errors']), g['shots'], False
+    if kind == 'run' and ph_ok:
+        log('關卡 2：Godot 檢查（真模型）…')
+        g = gate_game(PROJECT, out, 'real')
+        integration, shots = not put('整體（真模型）', g['errors']), g['shots']
+    return {'ok': all(i['ok'] for i in items), 'items': items, 'shots': shots, 'integration': integration}
+
+
+def models_context(kind='run'):
+    """給遊戲開發者與審查者看的模型說明。code：現在的規格（模型不一定做好了）；run：已發布版本當時的規格"""
     parts = []
     for m in CFG.get('uses_models', []):
-        rel = released_info(m)
-        if not rel:
+        use = f'場景放 ModelSlot 節點並填 model_name = "{m}"，或程式用 Models.create("{m}")'
+        if kind == 'code':
+            parts.append(f"## 模型 {m}（{use}）\n" + read(MODELS / m / 'spec.md') + f"\n接合規格：{json.dumps(contracts()[m], ensure_ascii=False)}")
             continue
-        path = os.path.relpath(RELEASED / m / 'model.glb', PROJECT).replace('\\', '/')     # 從遊戲資料夾算起的相對路徑
-        spec = RELEASED / m / 'spec.md'                 # 發布當時的規格；舊版工具發布的沒有這份，就讀工坊的
-        parts.append(f"## 模型 {m}（已發布 v{rel['version']}，引用路徑（從遊戲資料夾根目錄算起）：{path}）\n" + read(spec if spec.exists() else MODELS / m / 'spec.md') +
-                     f"\n尺寸/統計：{json.dumps(rel.get('stats'), ensure_ascii=False)}")
-    return '\n\n'.join(parts) or '（沒有已發布的模型）'
+        info = released_info(m)
+        if info:
+            spec = RELEASED / m / 'spec.md'             # 發布當時的規格；之後在工坊改的不會影響已發布的版本
+            parts.append(f"## 模型 {m}（已發布 v{info['version']}；{use}）\n" + read(spec if spec.exists() else MODELS / m / 'spec.md') +
+                         f"\n接合規格：{json.dumps(released_contract(m), ensure_ascii=False)}\n尺寸/統計：{json.dumps(info.get('stats'), ensure_ascii=False)}")
+    return '\n\n'.join(parts) or '（這個遊戲沒有用到模型）'
+
+
+# ---------- 過關紀錄 ----------
+def approval_file(kind):
+    """關卡 1B 通過的紀錄是 code-approved.json，關卡 2 是 game-approved.json"""
+    return WS / {'code': 'code-approved.json', 'run': 'game-approved.json'}[kind]
+
+
+def code_fingerprint(ref='HEAD'):
+    """某個版本的遊戲程式指紋：所有檔案的內容，不含 assets/models/（那是工具放進去的，另外比對）"""
+    lines = [l for l in git_ok('ls-tree', '-r', ref).splitlines() if '\tassets/models/' not in l]
+    return fingerprint('\n'.join(lines))
+
+
+def save_approval(kind, status):
+    """記下這次通過的是哪一份程式、接合規格和模型。規格和模型讀遊戲裡實際檢查過的那一份，不讀現在的（途中可能被你改過）"""
+    assets = PROJECT / 'assets' / 'models'
+    d = {'run_id': status['run_id'], 'branch': status['branch'], 'base': status['base'], 'commit': git_ok('rev-parse', 'HEAD'),
+         'code': code_fingerprint(), 'contracts': json.loads(read(assets / 'contracts.json')), 'dry_run': status['dry_run'],
+         'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {},
+         'approved_at': datetime.datetime.now().isoformat(timespec='seconds')}
+    approval_file(kind).write_text(json.dumps(d, ensure_ascii=False, indent=2), 'utf-8')
+
+
+def load_approval(kind):
+    try:
+        return json.loads(approval_file(kind).read_text('utf-8'))
+    except (OSError, ValueError):
+        return None
 
 
 # ---------- 遊戲資料夾的 git 分支 ----------
@@ -1046,12 +1326,12 @@ def git_ok(*args):
     return (r.stdout or '').strip()
 
 
-def git_start(run_id):
-    """開工前的 git 準備，回傳 (原本的分支, AI 用的新分支)。任何一步不對就丟出錯誤，AI 不會開工。"""
+def git_start(branch):
+    """開工前的 git 準備：開出 AI 用的新分支 branch，回傳原本的分支。任何一步不對就丟出錯誤，AI 不會開工。"""
     if not (PROJECT / '.git').exists():
         # 遊戲資料夾還沒用 git：幫它建一個，並把目前的檔案存成第一個版本
         if not (PROJECT / '.gitignore').exists():
-            (PROJECT / '.gitignore').write_text(GAME_GITIGNORE, 'utf-8')
+            shutil.copyfile(TEMPLATES / 'game' / '.gitignore', PROJECT / '.gitignore')
         git_ok('init', '-b', 'main'); git_ok('add', '-A'); git_ok('commit', '-m', 'baseline', '--allow-empty')
         log('遊戲資料夾原本沒有 git，已建立 git 並把目前的檔案存成第一個版本（分支 main）')
     try:
@@ -1079,18 +1359,22 @@ def git_start(run_id):
     if dirty:
         raise RuntimeError('遊戲資料夾有還沒 commit 的修改。為了不動到你的分支，這次不開始。\n'
                            '請先 commit（或還原）下面這些檔案，再按一次開始：\n' + tail(dirty, 1500))
-    branch = f'auto/{run_id}'
     branch_note().parent.mkdir(parents=True, exist_ok=True)
     branch_note().write_text(json.dumps({'project': str(PROJECT), 'base': cur, 'branch': branch}, ensure_ascii=False), 'utf-8')
     git_ok('checkout', '-b', branch)
-    return cur, branch
+    return cur
+
+
+def git_save(msg):
+    """有還沒存的修改就 commit；沒有就什麼都不做"""
+    if git_ok('status', '--porcelain'):
+        git_ok('add', '-A'); git_ok('commit', '-m', msg)
 
 
 def git_finish(base, branch):
     """結束時：把還沒存的修改存進 AI 的分支，再切回原本的分支。回傳要寫進報告的說明"""
     try:
-        if git_ok('status', '--porcelain'):
-            git_ok('add', '-A'); git_ok('commit', '-m', '結束時留下的修改')
+        git_save('結束時留下的修改')
         git_ok('checkout', base)
         branch_note().unlink(missing_ok=True)
         log(f'遊戲資料夾已切回 {base}；AI 的修改在 {branch} 分支')
@@ -1100,163 +1384,227 @@ def git_finish(base, branch):
         return f'**切回 `{base}` 失敗**，遊戲資料夾還停在 `{branch}`。請自己切回：`git -C "{PROJECT}" checkout {base}`\n\n```\n{e}\n```'
 
 
+KIND_TEXT = {'code': '寫程式（關卡 1B，模型用方塊代替）', 'run': '組合（關卡 2，用已發布的真模型）'}
+
+
+def game_problems(kind):
+    """開工前的檢查：任何一項不符就不開始，回傳原因清單"""
+    if not PROJECT.is_dir():
+        return [f'找不到遊戲資料夾 {PROJECT}。請到介面的「設定」確認遊戲資料夾（flow.config.json 的 project_dir）']
+    need = ('project.godot', *GAME_DENY_FILES, 'addons/gut/gut_cmdln.gd')
+    miss = [f for f in need if not (PROJECT / f).is_file()]
+    if miss:
+        return [f"遊戲資料夾缺少這些檔案：{'、'.join(miss)}。它要是用 new-project 建立的 Godot 專案（可以從 templates/game/ 和 GUT 補回）"]
+    bad = tool_problems(('GODOT',))
+    if not shots_file().is_file():
+        bad.append(f"找不到鏡頭清單 {CFG['shots_spec']}")
+    for m in CFG.get('uses_models', []):
+        d = MODELS / m
+        bad += [f'models/{m}/spec.json：{e}' for e in (spec_problems(d) if (d / 'spec.json').exists() else ['檔案不存在（uses_models 列了它，但沒有這個模型）'])]
+    if kind == 'run' and not bad:
+        bad += released_problems()
+    return bad
+
+
+def game_review(kind, ws, rnd, entry, chk, diff, checklist, dry):
+    """客觀檢查都過了才叫審查者，回傳 (視覺審查輸出, 程式審查輸出)。這一輪 AI 沒改程式就不用審程式（組合的第 1 輪）"""
+    vis_out = code_out = ''
+    shots_dir = ws / 'shots' / f'r{rnd:02d}'
+    if CFG['reviewers'].get('visual'):
+        log('視覺審查者（只看截圖）…')
+        note = '注意：畫面裡的粉紅色方塊是用來代替模型的，模型還沒放進來。不要評論方塊的外觀，只看它的位置、大小和其他東西的關係。這一階段所有缺陷的 target 都寫「遊戲」。' if kind == 'code' else ''
+        vis_out = visual_review('reviewer-visual.md', shots_dir, chk['shots'], {'models.md': models_context(kind)}, checklist, dry, 'game_visual', note=note)
+        (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
+        entry['visual'] = verdict(vis_out)
+    if CFG['reviewers'].get('code') and not entry.get('check_only'):
+        log('程式審查者（看 diff）…')
+        # 連設計文件一起給：審查者要對照 prompt.md 的「程式架構」判斷結構問題
+        code_out = code_review(diff, read(P / 'TASK.md') + '\n\n# 設計文件（prompt.md）\n' + read(P / 'prompt.md'), PROJECT, dry, 'game_code')
+        (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
+        entry['code'] = verdict(code_out)
+    return vis_out, code_out
+
+
+def quarantine(added, dst):
+    """AI 在不能改的遊戲資料夾裡偷加的檔案：搬到這次紀錄的 removed/，不讓它混進遊戲（不刪除，你還看得到內容）"""
+    moved = []
+    for f in added:
+        try:
+            r = (ROOT / f).resolve().relative_to(PROJECT)       # 工具資料夾外的檔案本來就是完整路徑，接在後面不影響
+        except ValueError:
+            continue
+        (dst / r).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(PROJECT / r, dst / r); moved.append(r.as_posix())
+    return moved
+
+
+def cmd_code(args):
+    game_flow('code', args)
+
+
 def cmd_run(args):
+    game_flow('run', args)
+
+
+def game_flow(kind, args):
+    """寫程式（code）和組合（run）共用的流程：AI 改 → 客觀檢查 → 審查，重複到通過、卡住或輪數用完。
+    差別只有三個：檢查用方塊還是真模型；run 的第 1 輪先直接檢查，過了就不用叫 AI；模型退件只在 run 發生"""
     dry = args.dry_run
     rounds = args.rounds or CFG['max_rounds']
-    if not PROJECT.is_dir():
-        sys.exit(f'找不到遊戲資料夾 {PROJECT}。請到介面的「設定」確認遊戲資料夾（flow.config.json 的 project_dir）。')
-    recover_note()                  # 上次被強制停止、受保護的檔案來不及還原：先改回來
-    pre = gate_models()
-    if not pre['ok']:
-        print('遊戲整合階段被擋下（模型還沒準備好）：')
-        [print('  -', p) for p in pre['problems']]
-        print('先到模型工坊完成：python orchestrator.py status')
+    problems = game_problems(kind)
+    if problems:
+        print(f'{KIND_TEXT[kind]}還不能開始：')
+        [print('  -', p) for p in problems]
+        print('看每個模型的狀態：python orchestrator.py status')
         sys.exit(3)
-    run_id, ws = new_run_dir('')
+    prefix = 'code-' if kind == 'code' else ''
+    run_id, ws = new_run_dir(prefix)
+    branch = f'auto/{prefix}{run_id}'
     try:
-        base, branch = git_start(run_id)
+        base = git_start(branch)
     except RuntimeError as e:
         shutil.rmtree(ws, ignore_errors=True)          # 剛建的空資料夾，沒開工就不留紀錄
         sys.exit(str(e))
     log('原本的分支：', base, '｜AI 用的分支：', branch)
-    (ws / 'messages').mkdir()
-    (WS / 'LATEST').write_text(run_id, 'utf-8')
-    status = {'kind': 'game', 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'base': base, 'branch': branch}
+    status = {'kind': kind, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'base': base, 'branch': branch, 'dry_run': bool(dry)}
 
     def save():
         (ws / 'status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), 'utf-8')
 
-    shots = (P / CFG['shots_spec']).resolve()
-
-    def protect_list():
-        """遊戲開發者只能改遊戲資料夾；工具資料夾全部保護，遊戲資料夾裡的鏡頭清單（驗收標準）也保護"""
-        files = walk_files(ROOT, exclude=[PROJECT])
-        return files + [shots] if inside(shots, PROJECT) and shots.is_file() else files
-
+    deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file()]
+    protect_list = lambda: protected_files(exclude=[PROJECT]) + game_denied_files()      # AI 只能改遊戲資料夾，裡面不能改的地方也要保護
     feedback = ''
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
     checklist = lambda: read(P / 'checks' / 'visual-checklist.md')
+    # 遊戲、驗收清單、任務、模型說明跟上一輪完全一樣，重跑結果也會一樣
+    get_inputs = lambda: fingerprint(git_ok('rev-parse', 'HEAD^{tree}'), checklist(), read(shots_file()), read(P / 'TASK.md'), models_context(kind))
+    # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區
+    q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
+    self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{PNAME}-game')
+    self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}"
     try:
+        (ws / 'messages').mkdir()
+        (WS / 'LATEST').write_text(ws.name, 'utf-8')
+        sync_contracts(PROJECT)                        # 在 AI 的分支上做，你的分支不會有工具放進去的檔案
+        if kind == 'run':
+            sync_models(PROJECT)
+        git_save('放入接合規格' + ('和已發布的模型' if kind == 'run' else ''))
         for rnd in range(1, rounds + 1):
             status['round'] = rnd; save()
-            log(f'===== 遊戲第 {rnd} 輪 =====')
+            log(f'===== {KIND_TEXT[kind]}：第 {rnd} 輪 =====')
             entry = {'round': rnd}
-            human = read(P / 'human-feedback.md')
+            if kind == 'run' and rnd == 1:
+                entry['check_only'] = True             # 兩邊都各自過關了，先直接檢查，過了就不用叫遊戲 AI
             before = git_ok('rev-parse', 'HEAD')
-
-            log('開發者工作中…')
-            dev_prompt = (agent_md('dev.md') + '\n\n---\n# TASK.md\n' + read(P / 'TASK.md') +
-                          '\n\n---\n# prompt.md（設計文件）\n' + read(P / 'prompt.md') +
-                          '\n\n---\n# 可用的已發布模型（只能用，不能改）\n' + models_context() +
-                          f"\n\n---\n# 專案建置指令\n{CFG['build_cmd']}\n\n---\n# 上一輪回饋\n" + (feedback or '（第 1 輪，沒有回饋）') +
-                          '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-            protected = Protect(protect_list)          # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
-            guard = {'allow_dirs': [PROJECT], 'deny_files': [shots],          # 改遊戲資料夾以外、或鏡頭清單，在改之前就擋下
-                     'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；鏡頭清單 {CFG['shots_spec']} 是驗收標準，不能改。"}
-            try:
-                dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', CFG['dev_allowed_tools'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
-            finally:
-                reverted, added = protected.restore()  # 被 Ctrl+C 中斷也要還原
-            (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
-            git_ok('add', '-A'); git_ok('commit', '-m', f'round {rnd}', '--allow-empty')
-            diff = git_ok('diff', before, 'HEAD')
+            reverted, added = [], []
+            if not entry.get('check_only'):
+                log('開發者工作中…')
+                dev_prompt = (agent_md('dev.md') + '\n\n---\n# TASK.md\n' + read(P / 'TASK.md') +
+                              '\n\n---\n# prompt.md（設計文件）\n' + read(P / 'prompt.md') +
+                              f"\n\n---\n# 這一階段：{KIND_TEXT[kind]}\n" + ('模型還沒放進來，畫面上會是照接合規格產生的粉紅色方塊，這是正常的。' if kind == 'code' else '模型是已發布的真模型，只能用，不能改。') +
+                              '\n\n# 遊戲用到的模型\n' + models_context(kind) +
+                              f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令和唯讀的 git 指令；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                              '\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
+                              '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
+                protected = Protect(protect_list)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
+                guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs,       # 不能改的檔案在改之前就擋下
+                         'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES])} 不能改。"}
+                try:
+                    dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*CFG['dev_allowed_tools'], f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
+                finally:
+                    reverted, added = protected.restore()  # 被 Ctrl+C 中斷也要還原
+                (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
+                quarantine(added, ws / 'removed' / f'r{rnd:02d}')
+                git_ok('add', '-A'); git_ok('commit', '-m', f'round {rnd}', '--allow-empty')
+            # 給審查者看的差異：不含 Godot 自動產生的檔案和工具放進去的東西
+            diff = git_ok('diff', before, 'HEAD', '--', '.', *(f':(exclude,glob)**/*{x}' for x in sorted(GENERATED)), ':(exclude)addons/gut', ':(exclude)assets/models')
             entry['changed'] = bool(diff)
 
-            # 這一輪的「輸入」：遊戲程式、驗收清單、鏡頭清單、任務、已發布模型。跟上一輪完全一樣，重跑結果也會一樣
-            inputs = fingerprint(git_ok('rev-parse', 'HEAD^{tree}'), checklist(), read(shots), read(P / 'TASK.md'), models_context())
-            shots_dir = ws / 'shots' / f'r{rnd:02d}'
-            if prev and inputs == prev['inputs'] and not reverted:
+            if prev and get_inputs() == prev['inputs'] and not reverted and not prev['reverted']:      # 上一輪有還原過就沒有審查，不能沿用
                 log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
-                gm, gb, gbr, gp, gx, vis_out, code_out = prev['res']
-                entry.update({k: prev['entry'][k] for k in ('models', 'build', 'browser', 'perf', 'extra', 'visual', 'code') if k in prev['entry']})
+                chk, vis_out, code_out = prev['res']
+                entry.update({k: prev['entry'][k] for k in ('gate', 'gates', 'visual', 'code', 'integration') if k in prev['entry']})
                 entry['skipped'] = True
             else:
-                log('關卡：模型是否已發布且未被動過…')
-                gm = gate_models(); entry['models'] = gm['ok']
-                log('關卡：建置…')
-                gb = gate_build(); entry['build'] = gb['ok']
-                gbr, gp, gx = None, None, []
-                if gb['ok']:
-                    log('關卡：瀏覽器（錯誤檢查、截圖、幀時間）…')
-                    gbr = gate_browser(shots_dir); entry['browser'] = gbr['ok']
-                    gp = gate_perf(gbr); entry['perf'] = gp['ok']
-                    gx = gate_extra(); entry['extra'] = all(x['rc'] == 0 for x in gx)
-                vis_out = code_out = ''
-                if gm['ok'] and gb['ok'] and gbr and gbr['ok'] and gp['ok'] and all(x['rc'] == 0 for x in gx) and not reverted:
-                    if CFG['reviewers'].get('visual'):
-                        log('視覺審查者（只看截圖）…')
-                        vis_out = visual_review('reviewer-visual.md', shots_dir, gbr['shots'], {'models.md': models_context()}, checklist(), dry, 'game_visual')
-                        (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
-                        entry['visual'] = verdict(vis_out)
-                    if CFG['reviewers'].get('code'):
-                        log('程式審查者（看 diff）…')
-                        # 連設計文件一起給：審查者要對照 prompt.md 的「程式架構」判斷結構問題
-                        code_out = code_review(diff, read(P / 'TASK.md') + '\n\n# 設計文件（prompt.md）\n' + read(P / 'prompt.md'), PROJECT, dry, 'game_code')
-                        (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
-                        entry['code'] = verdict(code_out)
-            gates_ok = bool(gm['ok'] and gb['ok'] and gbr and gbr['ok'] and gp['ok'] and all(x['rc'] == 0 for x in gx) and not reverted)
+                # 遊戲腳本會在 Godot 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案
+                protected = Protect(protect_list)
+                try:
+                    chk = check_game(kind, ws / 'shots' / f'r{rnd:02d}')
+                finally:
+                    rev2, add2 = protected.restore()
+                quarantine(add2, ws / 'removed' / f'r{rnd:02d}-gate')
+                wrote = sorted({f for f in git_ok('ls-files', '-m', '-o', '--exclude-standard', '-z').split('\0') if f and Path(f).suffix not in GENERATED})
+                errs = ([f"檢查時遊戲改了受保護的檔案（已還原）：{'、'.join(rev2)}"] if rev2 else []) + ([f"檢查時遊戲改了自己的檔案：{'、'.join(wrote)}。遊戲執行時要存東西請用 user://"] if wrote else [])
+                if errs:                               # 每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
+                    chk['ok'] = False; chk['items'].append({'name': '檔案保護', 'ok': False, 'errors': errs})
+                git_save('Godot 產生的檔案')
+                reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
+                entry['gates'] = {i['name']: i['ok'] for i in chk['items']}
+                entry['gate'] = chk['ok']
+                if chk['integration']:
+                    entry['integration'] = True
+                vis_out, code_out = game_review(kind, ws, rnd, entry, chk, diff, checklist(), dry) if chk['ok'] and not reverted else ('', '')
 
-            # 缺陷分流：缺陷清單裡標了 [模型:名稱]、且嚴重度高或中的，退回模型工坊，不交給遊戲開發者
+            # 缺陷分流：缺陷清單裡標了 [模型:名稱]、且嚴重度高或中的，退回模型工坊，不交給遊戲開發者。用方塊的階段沒有模型可退
             model_issues, unknown_tags = {}, {}
             for out in (vis_out, code_out):
                 for m, lines in model_defects(out).items():
-                    target = model_issues if (MODELS / m / 'spec.json').exists() else unknown_tags
+                    target = model_issues if kind == 'run' and m in CFG.get('uses_models', []) else unknown_tags
                     target.setdefault(m, []).extend(lines)
             entry['model_defects'] = sorted(model_issues)
             if unknown_tags:
                 entry['unknown_model_tags'] = sorted(unknown_tags)
-                log('注意：審查者把缺陷標成不存在的模型，沒有退件：', '、'.join(sorted(unknown_tags)))
+                log('注意：審查者把缺陷標成這個階段不能退件的模型：', '、'.join(sorted(unknown_tags)))
 
             fb = [f'# 第 {rnd} 輪回饋', '']
             if entry.get('skipped'):
                 fb += ['- 這一輪你沒有做任何修改，所以沒有重新檢查。下面是上一輪的結果，問題都還在。', '']
             if reverted:
-                fb += [f"- 警告：你改了遊戲資料夾以外、或驗收標準的檔案（{'、'.join(reverted)}），已還原。只能改遊戲資料夾裡的程式。", '']
+                fb += [f"- 警告：你改了不能改的檔案（{'、'.join(reverted)}），已還原。只能改遊戲資料夾裡的程式。", '']
             if added:
-                fb += [f"- 警告：你在遊戲資料夾以外新增了檔案（{'、'.join(added)}）。只能改遊戲資料夾裡的程式。", '']
+                fb += [f"- 警告：你在不能改的地方新增了檔案（{'、'.join(map(str, added))}）。只能改遊戲資料夾裡的程式。", '']
             if unknown_tags:
-                fb += [f"- 審查者把缺陷標成不存在的模型（{'、'.join(sorted(unknown_tags))}），沒有退回模型工坊；這些缺陷請當成遊戲的問題處理。", '']
+                fb += [f"- 審查者把缺陷標成模型（{'、'.join(sorted(unknown_tags))}）的問題，但這一階段不會退回模型工坊；這些缺陷請當成遊戲的問題處理。", '']
+            if entry.get('integration'):
+                fb += ['- **接合問題**：同一套檢查用方塊會過，換成真模型就沒過。遊戲多半是照方塊的樣子寫死了，或用到接合規格沒寫的東西。'
+                       '請改遊戲去配合真模型；如果是接合規格漏寫了約定，請在報告裡說明，由人類改規格。不要用縮放或位移去補模型。', '']
             fb.append('## 客觀關卡')
-            fb.append(f"- 模型檢查：{'通過' if gm['ok'] else '失敗'}")
-            fb += ['  - ' + p for p in gm['problems']]
-            fb.append(f"- 建置：{'通過' if gb['ok'] else '失敗'}")
-            if not gb['ok']:
-                fb.append('```\n' + gb['output'] + '\n```')
-            if gbr:
-                fb.append(f"- 瀏覽器檢查：{'通過' if gbr['ok'] else '失敗'}")
-                fb += ['  - ' + e for e in gbr['errors'] + gbr['violations']]
-                fb.append(f"- 效能：{gp['note']}" + (f" ｜ 實測 {gbr['perf']}" if gbr.get('perf') else ''))
-                for x in gx:
-                    fb.append(f"- 自訂檢查 `{x['cmd']}`：{'通過' if x['rc'] == 0 else '失敗'}" + ('' if x['rc'] == 0 else '\n```\n' + tail(x['output'], 1200) + '\n```'))
+            for i in chk['items']:
+                fb.append(f"- {i['name']}：{'通過' if i['ok'] else '失敗'}")
+                fb += [('  - ' + e) if '\n' not in e else '```\n' + e + '\n```' for e in i['errors']]
             if vis_out:
-                fb += ['', '## 視覺審查者意見（標 [模型:…] 的是模型本身的問題，不用你修；其中嚴重度高、中的已退回模型工坊）', review_text(vis_out)]
+                fb += ['', '## 視覺審查者意見' + ('（標 [模型:…] 的是模型本身的問題，不用你修；其中嚴重度高、中的已退回模型工坊）' if kind == 'run' else ''), review_text(vis_out)]
             if code_out:
                 fb += ['', '## 程式審查者意見', review_text(code_out)]
             feedback = '\n'.join(fb)
             (ws / 'messages' / f'r{rnd:02d}-feedback.md').write_text(feedback, 'utf-8')
 
-            approved = gates_ok and not model_issues and all(entry.get(k) == 'APPROVED' for k in ('visual', 'code') if CFG['reviewers'].get(k))
+            need = [k for k in ('visual', 'code') if CFG['reviewers'].get(k) and not (k == 'code' and entry.get('check_only'))]
+            approved = chk['ok'] and not reverted and not model_issues and all(entry.get(k) == 'APPROVED' for k in need)
             entry['approved'] = bool(approved)
             status['history'].append(entry); save()
             log('本輪結果：', json.dumps(entry, ensure_ascii=False))
             if approved:
-                status['state'] = 'approved'; break
+                status['state'] = 'approved'
+                save_approval('code', status)          # run 的每一輪都重跑過 1B，AI 在 run 改過程式也算過了 1B
+                if kind == 'run':
+                    save_approval('run', status)
+                break
             if model_issues:                    # 模型有問題：遊戲開發者修不了，停下來退件
                 for m, lines in model_issues.items():
                     with (MODELS / m / 'reopen.md').open('a', encoding='utf-8') as f:
                         f.write(f'\n## 來自遊戲整合 {run_id} 第 {rnd} 輪\n' + '\n'.join('- ' + l.lstrip('-* ').strip() for l in lines) + '\n')
-                    rf = RELEASED / m / 'release.json'          # 撤回發布：模型修好並重新發布之前，遊戲階段不能再開工
+                    rf = RELEASED / m / 'release.json'          # 撤回發布：模型修好並重新發布之前，不能再組合
                     if rf.exists():
                         rf.rename(rf.with_name(f'release.revoked.{run_id}.json'))
                 status['state'] = 'blocked_on_model'; status['blocked_models'] = sorted(model_issues); break
             # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
-            fails = sorted(gm['problems'] + ([] if gb['ok'] else ['建置失敗：' + re.sub(r'\d+', '', gb['output'])]) +
-                           ((gbr['errors'] + gbr['violations']) if gbr else []) +
-                           [f"自訂檢查失敗：{x['cmd']}" for x in gx if x['rc'] != 0])
-            no_change = no_change + 1 if entry.get('skipped') else 0
-            same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
-            prev = {'inputs': inputs, 'res': (gm, gb, gbr, gp, gx, vis_out, code_out), 'entry': entry, 'fails': fails}
+            fails = sorted(re.sub(r'[\\/]r\d{2}(?=[\\/-])', '/', f"{i['name']}：{e}") for i in chk['items'] for e in i['errors'])
+            tried = prev and not prev['entry'].get('check_only')      # run 的第 1 輪沒有叫 AI，不能算它試過一次
+            no_change = no_change + 1 if entry.get('skipped') and tried else 0
+            same_fail = same_fail + 1 if (tried and fails and fails == prev['fails']) else 0
+            prev = {'inputs': get_inputs(), 'res': (chk, vis_out, code_out), 'entry': entry, 'fails': fails, 'reverted': bool(reverted)}
             if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
                 status['state'] = 'stalled'
                 status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
@@ -1264,8 +1612,8 @@ def cmd_run(args):
                 break
         else:
             status['state'] = 'max_rounds'
-    except RuntimeError as e:                   # git 出錯：停下來，不讓 AI 在不對的分支上繼續改
-        status['state'] = 'error'; status['error'] = str(e)
+    except (RuntimeError, ValueError, KeyError) as e:      # git 出錯，或途中把規格改壞了：停下來，不讓 AI 繼續改
+        status['state'] = 'error'; status['error'] = f'{type(e).__name__}: {e}' if not isinstance(e, RuntimeError) else str(e)
         log('出錯停止：', e)
     finally:
         status['git'] = git_finish(base, branch)  # 不管怎麼結束（包括 Ctrl+C），都切回原本的分支
@@ -1273,38 +1621,43 @@ def cmd_run(args):
             status['state'] = 'error'; status.setdefault('error', '流程被中斷')
         save()
     write_report(ws, status)
-    print('\n' + '=' * 60 + f'\n遊戲流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
+    print('\n' + '=' * 60 + f'\n{KIND_TEXT[kind]}結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
     notify(status['state'], ws / 'REPORT.md')
 
 
 def write_report(ws, status):
     names = {'approved': '通過（全部關卡與審查者都同意）', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住',
              'blocked_on_model': '被模型擋住（模型有問題，已退回模型工坊）', 'error': '出錯停止'}
-    base, branch = status['base'], status['branch']
-    L = [f"# 這次做遊戲的報告：{names.get(status['state'], status['state'])}", '',
+    base, branch, kind, state = status['base'], status['branch'], status['kind'], status['state']
+    L = [f'# {KIND_TEXT[kind]}：{names.get(state, state)}', '',
          f"- 執行編號：{status['run_id']}", f'- 原本的分支：`{base}`', f'- AI 修改用的分支：`{branch}`', '',
          status.get('git', ''), '']
     if status.get('stall_reason'):
         L += [f"卡住的原因：{status['stall_reason']}", '']
     if status.get('error'):
         L += ['出錯的原因：', '```', status['error'], '```', '']
-    L += ['| 輪 | 有改動 | 模型 | 建置 | 瀏覽器 | 效能 | 視覺 | 程式 | 退回的模型 | 通過 |', '|---|---|---|---|---|---|---|---|---|---|']
+    cols = list(dict.fromkeys(k for h in status['history'] for k in h.get('gates', {})))
+    L += ['| 輪 | 有改動 | ' + ' | '.join([*cols, '視覺審查', '程式審查', '退回的模型', '通過']) + ' |', '|---' * (len(cols) + 6) + '|']
     for h in status['history']:
-        c = lambda k: {True: '過', False: '不過', None: '—'}.get(h.get(k), h.get(k, '—'))
-        chg = '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無（開發者沒改任何檔案）')
-        L.append(f"| {h['round']} | {chg} | {c('models')} | {c('build')} | {c('browser')} | {c('perf')} | {h.get('visual', '—')} | {h.get('code', '—')} | {'、'.join(h.get('model_defects', [])) or '—'} | {c('approved')} |")
+        c = lambda v: {True: '過', False: '不過', None: '—'}[v]
+        chg = '—（先直接檢查，沒有叫 AI）' if h.get('check_only') else '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無（開發者沒改任何檔案）')
+        L.append(f"| {h['round']} | {chg} | " + ' | '.join([*(c(h.get('gates', {}).get(k)) for k in cols), h.get('visual', '—'), h.get('code', '—'),
+                 '、'.join(h.get('model_defects', [])) or '—', c(h['approved'])]) + ' |')
+    if any(h.get('integration') for h in status['history']):
+        L += ['', '**有接合問題**：同一套檢查用方塊會過，換成真模型就沒過。多半是遊戲照方塊的樣子寫死了；如果是接合規格漏寫了約定，請你改 spec.json 或 spec.md。']
     unknown = sorted({m for h in status['history'] for m in h.get('unknown_model_tags', [])})
     if unknown:
-        L += ['', f"注意：審查者把缺陷標成不存在的模型（{'、'.join(unknown)}），沒有退件。請看 messages/ 裡的審查意見，自己判斷要不要手動退件。"]
-    if status['state'] == 'blocked_on_model':
+        L += ['', f"注意：審查者把缺陷標成這個階段不能退件的模型（{'、'.join(unknown)}），沒有退件。請看 messages/ 裡的審查意見，自己判斷要不要手動退件。"]
+    if state == 'blocked_on_model':
         L += ['', '## 模型被退件', '', *[f'- `{m}`：缺陷已寫進 `models/{m}/reopen.md`，下次跑 `python orchestrator.py model {m}` 時開發者會看到' for m in status.get('blocked_models', [])],
-              '', '修好、通過、你確認並重新 release 之後，再做一次遊戲。']
+              '', '修好、通過、你確認並重新 release 之後，再組合一次。']
+    after = ('6. 合併之後，等用到的模型都發布了，就可以組合：`python orchestrator.py run`' if kind == 'code' else '6. 合併之後，親自玩過覺得可以，這個版本就完成了')
     L += ['', '## 你現在要做的（人類檢查點）', '',
-          f'1. 看每一輪的意見：`workspace/{status["run_id"]}/messages/`', f'2. 看截圖：`workspace/{status["run_id"]}/shots/`',
-          f'3. 親自玩一次：先切到 AI 的分支 `git -C "{PROJECT}" checkout {branch}`，再打開建置產物',
+          f'1. 看每一輪的意見：`workspace/{ws.name}/messages/`', f'2. 看截圖：`workspace/{ws.name}/shots/`',
+          f'3. 親自玩一次：先切到 AI 的分支 `git -C "{PROJECT}" checkout {branch}`，再用 Godot 開啟遊戲資料夾按執行' + ('（模型會是真模型或載入失敗；想看方塊，執行時加上 `-- --models=placeholder`）' if kind == 'code' else ''),
           f'4. 看改了什麼：`git -C "{PROJECT}" diff {base}..{branch}`',
           f'5. 滿意才合併：`git -C "{PROJECT}" checkout {base}` 然後 `git -C "{PROJECT}" merge {branch}`',
-          '6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次']
+          after if state == 'approved' else '6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次']
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
 
@@ -1314,24 +1667,34 @@ def notify(state, report):
 
 
 def cmd_gates(args):
+    """只跑客觀關卡。在遊戲的暫時副本裡跑，不會在你的遊戲資料夾留下檔案"""
+    kind = 'run' if args.models == 'real' else 'code'
+    problems = game_problems(kind)
+    if problems:
+        sys.exit('還不能檢查：\n' + '\n'.join('- ' + p for p in problems))
     ws = WS / 'gates-only'
     shutil.rmtree(ws, ignore_errors=True); ws.mkdir(parents=True)
-    gm = gate_models(); log('模型檢查：', '通過' if gm['ok'] else '失敗'); [print('  -', p) for p in gm['problems']]
-    gb = gate_build(); log('建置：', '通過' if gb['ok'] else '失敗'); print(gb['output'] if not gb['ok'] else '')
-    if not gb['ok']:
-        return 1
-    br = gate_browser(ws)
-    log('瀏覽器檢查：', '通過' if br['ok'] else '失敗'); [print('  -', e) for e in br['errors'] + br['violations']]
-    gp = gate_perf(br)
-    log('截圖：', [s['file'] for s in br['shots']]); log('幀時間：', br['perf']); log('效能關卡：', '通過' if gp['ok'] else '失敗', gp['note'])
-    gx = gate_extra()
-    for x in gx:
+    ok = True
+    for x in gate_extra():
         log('自訂檢查', x['cmd'], '通過' if x['rc'] == 0 else '失敗')
+        ok &= x['rc'] == 0
         if x['rc'] != 0:
             print(tail(x['output'], 1200))           # 失敗原因（例如架構檢查列出的檔案與行號）
-    log('輸出資料夾：', ws)
-    # 過關條件跟做遊戲（run）一樣：模型、建置、瀏覽器、效能、自訂檢查全部通過
-    return 0 if (gm['ok'] and br['ok'] and gp['ok'] and all(x['rc'] == 0 for x in gx)) else 1
+    tmp = Path(tempfile.mkdtemp(prefix='flow-game-'))
+    try:
+        game = tmp / 'game'
+        shutil.copytree(PROJECT, game, ignore=shutil.ignore_patterns('.git', '.godot', 'build'))
+        sync_contracts(game)
+        if kind == 'run':
+            sync_models(game)
+        g = gate_game(game, ws, args.models)
+    finally:
+        rmtree(tmp)
+    for s in g['steps']:
+        log(s['name'], '通過' if s['ok'] else '失敗')
+    [print('  -', e) for e in g['errors']]
+    log('截圖：', [s['file'] for s in g['shots']]); log('輸出資料夾：', ws)
+    return 0 if ok and g['ok'] else 1
 
 
 def cmd_add_check(args):
@@ -1345,11 +1708,11 @@ def cmd_add_check(args):
 
 def cmd_new_project(args):
     try:
-        p, (git_ok_, git_out) = new_project(args.name, args.game)
+        p, (git_ok_, git_out) = new_project(args.name, args.game, args.path)
     except ValueError as e:
         sys.exit(str(e))
     log(f'已建立專案 {args.name}：{p}，並設為目前專案')
-    log(f'遊戲資料夾：{p / args.game}（已放 shots.json 範本）')
+    log(f'遊戲資料夾：{p / args.game}（Godot 專案範本，含 GUT {GUT_VERSION}）')
     if not git_ok_:
         log('警告：遊戲資料夾 git init 失敗，做遊戲前請自己在遊戲資料夾執行 git init -b main：' + tail(git_out, 300))
     log('接下來：填 TASK.md、prompt.md、遊戲資料夾裡的 shots.json；做遊戲前遊戲資料夾要有第一個 commit')
@@ -1359,42 +1722,56 @@ def cmd_use(args):
     try:
         use_project(args.name)
     except ValueError as e:
-        sys.exit(f"{e}。現有的專案：{'、'.join(project_names()) or '（沒有）'}")
+        sys.exit(f"{e}。\n現有的專案：{'、'.join(project_names()) or '（沒有）'}")
     log(f'目前專案：{args.name}')
 
 
 def main():
     ap = argparse.ArgumentParser(description='遊戲開發自動流程協調器（模型工坊 → 發布 → 遊戲整合）')
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument('--project', help='要操作的專案（projects/ 底下的資料夾名稱）；不寫就用目前專案')
+    common.add_argument('--project', help='要操作的專案名稱；不寫就用目前專案')
     sub = ap.add_subparsers(dest='cmd', required=True)
     np_ = sub.add_parser('new-project'); np_.add_argument('name'); np_.add_argument('--game', default='game', help='遊戲資料夾名稱（預設 game）')
+    np_.add_argument('--path', help='專案要放的資料夾（完整路徑，空的或還不存在的）；不寫就放在 projects/<專案名>/')
     sub.add_parser('use').add_argument('name')
     m = sub.add_parser('model', parents=[common]); m.add_argument('name'); m.add_argument('--rounds', type=int); m.add_argument('--dry-run', action='store_true')
     for k in ('lab', 'unrelease'):
         sub.add_parser(k, parents=[common]).add_argument('name')
     rl = sub.add_parser('release', parents=[common]); rl.add_argument('name'); rl.add_argument('--allow-dry-run', action='store_true')
     sub.add_parser('status', parents=[common])
-    r = sub.add_parser('run', parents=[common]); r.add_argument('--rounds', type=int); r.add_argument('--dry-run', action='store_true')
-    sub.add_parser('gates', parents=[common])
+    for k in ('code', 'run'):
+        r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=int); r.add_argument('--dry-run', action='store_true')
+    sub.add_parser('gates', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), default='placeholder', help='placeholder 用方塊（預設）、real 用已發布的模型')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
-    if a.cmd == 'new-project':
-        return cmd_new_project(a)
-    if a.cmd == 'use':
-        return cmd_use(a)
-    name = a.project or current_project()
-    if not name:
-        sys.exit('還沒有專案。先建立一個：python orchestrator.py new-project <專案名>（或在介面按「新增專案」）')
     try:
+        sys.exit(dispatch(a) or 0)
+    except LockBusy as e:
+        print(e)
+        sys.exit(4)
+
+
+def dispatch(a):
+    """執行指令。會改檔案或用到保護快照的都先拿鎖；status 只看狀態，不用"""
+    if a.cmd in ('new-project', 'use'):
+        with JobLock(f'{a.cmd} {a.name}'):
+            return {'new-project': cmd_new_project, 'use': cmd_use}[a.cmd](a)
+    try:
+        name = a.project or current_project()
+        if not name:
+            sys.exit('還沒有專案。先建立一個：python orchestrator.py new-project <專案名>（或在介面按「新增專案」）')
         set_project(name)
     except ValueError as e:
-        sys.exit(f"{e}。現有的專案：{'、'.join(project_names()) or '（沒有）'}")
+        sys.exit(f"{e}。\n現有的專案：{'、'.join(project_names()) or '（沒有）'}")
     log(f'專案：{name}')
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
-    sys.exit({'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-              'run': cmd_run, 'gates': cmd_gates, 'add-check': cmd_add_check}[a.cmd](a) or 0)
+    cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'add-check': cmd_add_check}[a.cmd]
+    if a.cmd in ('status', 'lab'):                 # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型時不擋其他工作
+        return cmd(a)
+    with JobLock(' '.join(filter(None, [a.cmd, getattr(a, 'name', None)])), name):
+        return cmd(a)
 
 
 if __name__ == '__main__':

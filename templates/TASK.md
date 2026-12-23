@@ -14,11 +14,10 @@
 
 ## 完成標準（全部符合才算完成）
 機器檢查（協調器自己跑，不靠任何 AI 判斷）：
-- [ ] `npm run build` 成功
-- [ ] 開啟頁面後沒有 JavaScript 錯誤、沒有 console 錯誤、沒有載入外部資源
-- [ ] 架構檢查（checks/arch-check.mjs）通過：依賴方向、循環引用、全域變數等規則見 prompt.md 的「程式架構」
-- [ ] 【自訂檢查，例如：連砍同一棵樹 9 次後，樹的狀態要變成 done】（寫成 flow.config.json 的 extra_checks）
-- [ ] 平均幀時間 ≤ 【N】 ms（沒設目標就刪掉這條）
+- [ ] 遊戲開得起來、所有腳本都能編譯、沒有任何 Godot 錯誤訊息
+- [ ] 單元測試（test/unit/）全部通過，新功能有對應的測試
+- [ ] 驗收情境（acceptance/）全部通過：【例如：press_key——按一次 interact，標籤的次數只加一】
+- [ ] 架構檢查（checks/arch_check.py）通過：規則見 prompt.md 的「程式架構」
 
 審查者檢查：
 - [ ] 視覺審查者對 checks/visual-checklist.md 每一條都回答「符合」

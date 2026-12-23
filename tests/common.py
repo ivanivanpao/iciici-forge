@@ -1,0 +1,180 @@
+"""測試共用：建一份工具副本、測試專案、假的 claude。各個 test_*.py 匯入它，各跑各的副本，可以同時跑。
+
+  - 副本在系統暫存區，不會動到你真正的專案和遊戲。全部通過就刪掉；有失敗就保留並印出位置，方便查原因
+  - 用「假的 claude」（fake_claude.py）代替真的 Claude：不呼叫 AI、不消耗訂閱額度
+"""
+import json, os, re, shutil, stat, subprocess, sys, tempfile, time
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding='utf-8')
+REAL = Path(__file__).resolve().parents[1]                  # 專案根目錄
+TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'    # 範例塔：真的能走完整個流程的模型
+FIXTURE_GAME = REAL / 'tests' / 'fixtures' / 'game'         # 按空白鍵計數、中間放一座塔的小遊戲（疊在遊戲範本上）
+PY = sys.executable
+TMP = Path(tempfile.mkdtemp(prefix='flow-test-')).resolve()  # 這次測試的暫存資料夾
+SB = TMP / 'sb'                                             # 工具副本
+PJ = SB / 'projects' / 't'                                  # 副本裡的測試專案
+GAME = PJ / 'game'
+LOG = TMP / 'fake-log.jsonl'      # 假 claude 的呼叫紀錄；放在副本外面，否則會被「保護檔案」機制當成偷改而還原
+results = []
+
+
+def check(name, ok, detail=''):
+    results.append((name, bool(ok)))
+    print(('PASS ' if ok else 'FAIL ') + name + ('' if ok else f'  ← {detail}'), flush=True)
+
+
+def finish():
+    failed = sum(not ok for _, ok in results)
+    print(f"\n共 {len(results)} 項，通過 {len(results) - failed} 項，失敗 {failed} 項")
+    os.chdir(REAL)                     # 先離開副本資料夾，Windows 才刪得掉
+    if failed:
+        print('有失敗項目，測試副本保留在：', TMP)
+    else:
+        rm(TMP)
+    sys.exit(1 if failed else 0)
+
+
+def rm(p):
+    def onerr(f, path, _):
+        os.chmod(path, stat.S_IWRITE); f(path)
+    if p.is_dir():
+        shutil.rmtree(p, onerror=onerr)
+
+
+def g(*a, cwd=None):
+    r = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=cwd or GAME, capture_output=True, text=True, encoding='utf-8')
+    return r.stdout.strip()
+
+
+def commit_all(msg='x', cwd=None):
+    g('add', '-A', cwd=cwd); g('commit', '-m', msg, cwd=cwd)
+
+
+def spec_json(name, lo, hi, views=(), **more):
+    return json.dumps({'name': name, 'source': 'script', 'contract': {'bbox_min': lo, 'bbox_max': hi, 'collision': False, 'tolerance': 0.05},
+                       'checks': {}, 'views': list(views), **more}, ensure_ascii=False)
+
+
+def box_py(x, y, z, color=(0.3, 0.4, 0.5)):
+    """建模腳本：一個置中的方塊，尺寸用 Godot 的 x、y（高）、z"""
+    base = (TOWER / 'build_model.py').read_text('utf-8')
+    return base[:base.index('def build():')] + f"def build():\n    box('Box', ({x}, {z}, {y}), (0, 0, 0), material('m', {color}))\n"
+
+
+ISO = {'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit'}
+
+
+def png1x1():
+    """產生一張 1×1 的 PNG（測試用的參考圖）"""
+    import struct, zlib
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b''))
+
+
+def add_model(name, spec, py=None, md='# 模型', project=None):
+    d = (project or PJ) / 'models' / name; d.mkdir(parents=True)
+    (d / 'spec.json').write_text(spec, 'utf-8'); (d / 'spec.md').write_text(md, 'utf-8'); (d / 'checklist.md').write_text('# 清單', 'utf-8')
+    if py:
+        (d / 'build_model.py').write_text(py, 'utf-8')
+    return d
+
+
+def make_game(dst):
+    """在 dst 建立測試用的小遊戲：遊戲範本＋GUT＋fixtures/game，並存成第一個 commit"""
+    shutil.copytree(REAL / 'templates' / 'game', dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot'))
+    for f in ('acceptance/start.gd', 'test/unit/test_start.gd'):       # 範本的最小情境另外測，這裡只留小遊戲自己的，跑得比較快
+        (dst / f).unlink()
+    shutil.copytree(FIXTURE_GAME, dst, dirs_exist_ok=True)
+    if not (dst / 'addons' / 'gut').exists():
+        shutil.copytree(os.environ['GUT_DIR'], dst / 'addons' / 'gut')
+    if not (dst / '.git').exists():
+        g('init', '-b', 'main', cwd=dst)
+    commit_all('init', cwd=dst)
+
+
+# ---------- 建副本 ----------
+SB.mkdir(parents=True)
+shutil.copy(REAL / 'orchestrator.py', SB)
+for _d in ('gates', 'agents', 'templates', 'gui'):
+    shutil.copytree(REAL / _d, SB / _d, ignore=shutil.ignore_patterns('__pycache__', '.godot'))
+_fake = SB / 'fake'; _fake.mkdir()
+shutil.copy(REAL / 'tests' / 'fake_claude.py', _fake)
+shutil.copy(TOWER / 'build_model.py', _fake / 'tower.py')      # 假開發者在 model_tower 情境會寫出這份
+(_fake / 'claude.cmd').write_text(f'@"{PY}" "%~dp0fake_claude.py" %*\r\n', 'mbcs')   # cmd 用系統編碼讀批次檔，路徑有中文要這樣存
+# 測試專案：任務、清單由協調器切換到專案時從 templates/ 補上（跟新專案一樣）
+(PJ / 'models' / '_released').mkdir(parents=True)
+(SB / 'projects' / '.current').write_text('t', 'utf-8')
+TPL_CFG = json.loads((REAL / 'templates' / 'flow.config.json').read_text('utf-8'))
+cfg = json.loads(json.dumps(TPL_CFG))
+del cfg['model_viewport']                 # 故意少一項、巢狀的也少一項：要靠範本的預設值補上
+del cfg['models']['model_code']
+cfg.update({'project_dir': 'game', 'shots_spec': 'game/shots.json', 'claude_bin': str(_fake / 'claude.cmd'), 'uses_models': [],
+            'stall_rounds': 2, 'agent_timeout_sec': 120, 'viewport': '640x360'})
+CFG_FILE = PJ / 'flow.config.json'
+
+
+def set_cfg(**kw):
+    """改測試專案的設定檔"""
+    cfg.update(kw)
+    CFG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), 'utf-8')
+
+
+set_cfg()
+ENV = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8', 'FLOW_GUARD_RULES')}
+ENV.update(FAKE_LOG=str(LOG), FAKE_SB=str(PJ), PYTHONIOENCODING='utf-8')     # FAKE_SB：假開發者偷改清單時要改的專案
+
+
+def start(*a, scenario='', **env):
+    """在背景啟動協調器"""
+    return subprocess.Popen([PY, str(SB / 'orchestrator.py'), *a], cwd=SB, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+                            errors='replace', env={**ENV, 'FAKE_SCENARIO': scenario, **env})
+
+
+def orch(*a, scenario='', **env):
+    """跑一次協調器，回傳 (回傳碼, 輸出)"""
+    p = start(*a, scenario=scenario, **env)
+    try:
+        out, _ = p.communicate(timeout=600)
+    except subprocess.TimeoutExpired:
+        kill(p); out = p.communicate()[0] + '\n（測試逾時）'
+    return p.returncode, out
+
+
+def kill(p):
+    """跟介面的「停止」一樣，連同子程序強制結束"""
+    subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
+
+
+def wait_for(cond, sec=60):
+    for _ in range(int(sec * 5)):
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def fake_calls():
+    return [json.loads(l) for l in LOG.read_text('utf-8').splitlines()] if LOG.exists() else []
+
+
+def clear_calls():
+    LOG.unlink(missing_ok=True)
+
+
+def last_run(prefix, project=None):
+    """最近一次紀錄：prefix 是 model-<名稱>-、code- 或空字串（run）。回傳 (status.json, 資料夾)"""
+    ds = [p for p in ((project or PJ) / 'workspace').iterdir() if re.fullmatch(re.escape(prefix) + r'\d{8}-\d{6}(-\d+)?', p.name) and (p / 'status.json').exists()]
+    d = max(ds, key=lambda p: p.stat().st_ctime_ns)
+    return json.loads((d / 'status.json').read_text('utf-8')), d
+
+
+def load_orch(project='t'):
+    """把副本的 orchestrator 匯入這個程序（單元測試用）"""
+    sys.path.insert(0, str(SB)); os.chdir(SB)
+    sys.dont_write_bytecode = True
+    import orchestrator as O
+    O.set_project(project)
+    return O

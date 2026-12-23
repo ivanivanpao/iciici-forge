@@ -1,11 +1,10 @@
 # 使用說明
 
-安裝步驟在 [README 的「安裝」](../README.md#安裝)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**：關卡程式用執行協調器的那個 Python 啟動，用系統的 Python 會找不到 Playwright。
+安裝步驟在 [README 的「安裝」](../README.md#安裝)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**。
 
 安裝的補充說明：
-- 做模型要用 Godot 與 Blender，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
-- `npm install` 要在專案根目錄跑：遊戲打包會往上層資料夾找到 three 與 esbuild。
-- `playwright install chromium` 會同時下載完整版與無頭精簡版的 Chromium，關卡要用的是完整版。關卡用完整版的新版無頭模式（`channel='chromium'`）加 `--enable-unsafe-webgpu`，不開視窗也能用到真的顯示卡。預設的無頭精簡版只能拿到 SwiftShader 軟體模擬，Three.js 的 WebGPU 繪圖管線會建立失敗、截圖只剩背景色，所以不用它。
+- 做模型要用 Godot 與 Blender，做遊戲要用 Godot，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
+- 新增專案會從 `GUT_DIR` 指的資料夾複製 GUT（單元測試套件）進遊戲，版本要是 9.7.1。
 
 ## 圖形化介面（不想打指令就用這個）
 
@@ -15,9 +14,9 @@
 |---|---|
 | 總覽 | 環境是否正常、每個模型的狀態、「下一步」該做什麼（會提醒哪些檔案還有【】沒填） |
 | ① 模型工坊 | 新增模型；編輯 spec.md／spec.json／checklist.md／human-feedback.md；看參考圖；做模型（可乾跑）；開檢視器；發布／撤回；加規則 |
-| ② 遊戲整合 | 編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；做遊戲（可乾跑）；只跑關卡；加規則 |
+| ② 遊戲整合 | 編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式、組合（都可乾跑）；只跑關卡；加規則 |
 | 執行紀錄 | 每次執行的報告、每一輪的訊息、截圖與「應該看到什麼」 |
-| 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾、WebGPU、效能目標 |
+| 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾 |
 | 進階 | AI 角色指令（agents/*.md，唯讀；agents.local/ 的客製版可改）、模型通用清單、設定原始檔 |
 
 介面只接受本機連線，只能改你該寫的檔案（build_model.py 等由 AI 管的檔案、工具內建的 agents/ 只能看），也只能執行協調器的既有指令。
@@ -31,13 +30,15 @@
 ```
 python orchestrator.py new-project game-example                  # 建立專案，遊戲資料夾叫 game
 python orchestrator.py new-project forest --game forest-rpg      # 遊戲資料夾自己取名
+python orchestrator.py new-project forest --path "D:/games/forest"  # 放在別的位置
 python orchestrator.py use game-example                          # 切換目前專案
 python orchestrator.py status --project forest                   # 其他指令加 --project，可以只對某個專案執行一次
 ```
 
 - 介面上方的下拉選單就是目前專案，旁邊「＋ 新增專案」。有工作在跑時不能切換。
-- 新增專案會從 `templates/` 建立設定、任務、清單和 `models/_released/`；遊戲資料夾裡放 `shots.json` 範本和 `.gitignore`（排除 `node_modules/`、`dist/`），並執行 `git init -b main`（不 commit）。做遊戲前，遊戲資料夾要有第一個 commit。
-- 建置設定（`build_cmd`、`entry`）用預設值（`npm run build`、`dist/index.html`），跟你的遊戲不同就到「設定」改。
+- **一次只能跑一個工作**：介面和終端機、不同專案都一樣，第二個會被擋下並告訴你是哪個工作在跑（終端機的回傳碼是 4）。工作被強制結束的話，下一個工作會自動清掉留下的鎖、先還原檔案再開始。鎖是 `projects/.lock`；如果專案資料夾在電腦之間同步，看到「別台電腦留下的鎖」，確認那台沒有在跑之後再自己刪掉它。
+- 新增專案會從 `templates/` 建立設定、任務、清單和 `models/_released/`；遊戲資料夾是一個最小的 Godot 專案（含 GUT、`shots.json`、一個範例情境和單元測試，`.gitignore` 排除 `.godot/`、`build/`），並執行 `git init -b main`（不 commit）。做遊戲前，遊戲資料夾要有第一個 commit。
+- **放在別的位置**（`--path`，或介面新增專案時的「位置」）：要寫完整路徑，資料夾必須是空的或還不存在；不能在工具資料夾裡面、不能包住工具、不能跟其他專案互相包住。位置記在 `projects/.registry.json`。那個資料夾之後不見了（例如隨身碟沒插），工具會告訴你原本在哪裡，不會自動重建；搬到新位置的話，改 `projects/.registry.json` 裡的路徑。
 - `projects/` 整個不在工具的版控裡，`git pull` 更新工具不會動到它。工具新增的設定項目，你的設定檔裡沒有也沒關係，會用 `templates/flow.config.json` 裡的預設值（在介面的「設定」存檔時，只會寫入你改過的項目，沒動的項目不會被寫進你的設定檔）；工具新增的範本檔，下次執行時會補進專案。
 
 ## 1. 看目前狀態
@@ -93,25 +94,39 @@ python orchestrator.py add-check "斧頭刀口要與握柄平行，不是垂直"
 
 （`--model axe`：存進這個模型專屬的清單；不加就是存進遊戲的清單。寫法要「看圖就能判斷」，不要寫「要好看」。）
 
-## 4. 第二段：做遊戲（介面的「開始做遊戲」）
+## 4. 第二段：寫程式（模型用方塊代替）
 
 ```
-python orchestrator.py gates               # 只跑客觀關卡，不呼叫 AI
-python orchestrator.py run --dry-run --rounds 1
-python orchestrator.py run                 # 做遊戲：AI 反覆修改你的遊戲程式
+python orchestrator.py gates                       # 只跑客觀關卡，不呼叫 AI
+python orchestrator.py code --dry-run --rounds 1   # 乾跑：AI 用假回覆，關卡是真的跑
+python orchestrator.py code                        # AI 反覆修改你的 Godot 遊戲
 ```
 
-- `gates` 的過關條件跟 `run` 一樣：模型檢查、建置、瀏覽器、效能、自訂檢查（`extra_checks`，例如架構檢查）全部通過，回傳碼才是 0。自訂檢查沒過時會印出它的輸出，看得到是哪個檔案、哪一行。
-- 模型沒發布完，`run` 會直接擋下並列出缺哪些。
-- 遊戲資料夾還沒用 git 的話，`run` 會自動 `git init`，並把目前的檔案存成第一個版本（分支 `main`）。
-- 遊戲資料夾有還沒 commit 的修改，`run` 也會直接擋下並列出是哪些檔案。請先自己 commit，工具不會替你存。
-- 開始時記下你原本的分支（例如 `main`），另開分支 `auto/<時間>` 給 AI 改，每輪一個 commit。**你原本的分支不會被動到。**
+- 模型**不用**先做好或發布，只要 `uses_models` 列的模型都有填好的 `spec.json`：遊戲會照接合規格產生粉紅色方塊代替。
+- 客觀關卡（1B）依序是：匯入 → 開機（要印出 `BOOT_OK`）→ 全部腳本可編譯 → 單元測試 `test/unit/` → 情境測試 `acceptance/`、`test/scenarios/` → 照 `shots.json` 截圖，另外加上自訂檢查 `extra_checks`（預設是架構檢查）。任何一行 Godot 錯誤訊息都算沒過。
+- `gates` 的過關條件一樣，在遊戲的暫時副本裡跑，不會在你的遊戲資料夾留下檔案；全部通過回傳碼才是 0。`gates --models real` 改用已發布的真模型。
+- 通過後把 `auto/code-<時間>` 合併回你的分支，才進下一步。
+
+## 5. 第三段：組合（用已發布的真模型）
+
+```
+python orchestrator.py run
+```
+
+- 模型沒發布完會直接擋下並列出缺哪些。
+- 第 1 輪先直接檢查，不叫遊戲 AI：模型是不是發布的那一份 → 方塊 → 真模型。過了就完成；沒過才讓 AI 改程式。
+- 用方塊會過、換成真模型就沒過，報告會標「接合問題」。多半是遊戲照方塊的樣子寫死了。
+
+以下 `code` 和 `run` 都一樣：
+- 遊戲資料夾還沒用 git 的話，會自動 `git init`，並把目前的檔案存成第一個版本（分支 `main`）。
+- 遊戲資料夾有還沒 commit 的修改，會直接擋下並列出是哪些檔案。請先自己 commit，工具不會替你存。
+- 開始時記下你原本的分支（例如 `main`），另開分支 `auto/code-<時間>`（寫程式）或 `auto/<時間>`（組合）給 AI 改，每輪一個 commit。**你原本的分支不會被動到。**
 - 結束時（不管通過、失敗、出錯、或在命令列按 Ctrl+C）會自動切回你原本的分支。AI 的修改留在 `auto/<時間>`。
-- 在介面按「停止」是強制結束，工具來不及切回去，遊戲資料夾會暫時停在 `auto/<時間>`。下次按「開始做遊戲」時，工具會先發現「上次沒收尾」，把留下的修改存進那個 `auto/` 分支，再切回你原本的分支，然後才開始。
+- 在介面按「停止」是強制結束，工具來不及切回去，遊戲資料夾會暫時停在 `auto/<時間>`。下次再開始時，工具會先發現「上次沒收尾」，把留下的修改存進那個 `auto/` 分支，再切回你原本的分支，然後才開始。
 - 強制結束時，工具也來不及還原「AI 開發者這一輪改過的受保護檔案」（見 [rules.md](rules.md) 的保護機制）。介面按「停止」後會馬上照硬碟上的快照改回來，執行紀錄裡會列出還原了哪些檔案。如果是關掉視窗或當機，下次開始做模型或做遊戲時會先還原。被改回來之前的版本另存在 `projects/.protect/recovered-<時間>/`，萬一那是你停止後自己改的，可以從那裡拿回來。
-- 結束後看 `workspace/<時間>/REPORT.md`，切到 `auto/<時間>` 親自玩，滿意才合併。
+- 結束後看 `workspace/<時間>/REPORT.md`（寫程式是 `workspace/code-<時間>/`），切到 AI 的分支用 Godot 開起來親自玩，滿意才合併。
 
-## 5. 遊戲階段發現模型有問題
+## 6. 組合時發現模型有問題
 
 審查者最後附的 JSON 裡，每筆缺陷都要標 `target`（`"遊戲"` 或 `"模型"`）。有 `"target": "模型", "model": "axe"`、而且嚴重度高或中的缺陷時，協調器會：
 
@@ -123,24 +138,24 @@ python orchestrator.py run                 # 做遊戲：AI 反覆修改你的�
 
 撤回發布用：`python orchestrator.py unrelease axe`。
 
-## 6. 換成你自己的模型／遊戲
+## 7. 換成你自己的模型／遊戲
 
 - 新模型：在介面「新增模型」，寫 `spec.md`、`spec.json`（客觀檢查條件＋截圖角度）。遊戲要用的模型，名稱要在 `flow.config.json` 的 `uses_models` 裡（新增時可以勾選順便加入；遊戲用到哪些，就要先發布哪些）。
 - 新遊戲：新增一個專案（見第 0 節），每個遊戲各自有設定、模型和紀錄。
 - 遊戲與模型要遵守的約定、鏡頭清單 `shots.json` 的格式，見 [conventions.md](conventions.md)。
 
-## 7. 改了工具之後：跑自動測試
+## 8. 改了工具之後：跑自動測試
 
 改了 `orchestrator.py`、`gates/`、`gui/` 之後，跑一次確認之前修好的行為沒被改壞：
 
 ```
-.venv/Scripts/python.exe tests/run_tests.py      # 協調器、介面
-.venv/Scripts/python.exe tests/test_gates.py     # 模型關卡（Blender＋Godot）
+.venv/Scripts/python.exe tests/run_tests.py              # 全部
+.venv/Scripts/python.exe tests/run_tests.py lock gates   # 只跑 tests/test_lock.py、tests/test_gates.py
 ```
 
-兩個都會跳出 Godot 視窗截圖，不要最小化。`test_gates.py` 直接檢查 `gates/` 裡的程式，範例塔在 `tests/fixtures/`。`run_tests.py`：
+會跳出 Godot 視窗截圖，不要最小化。
 
-- 會在系統暫存區建一份專案副本，用「假的 claude」（`tests/fake_claude.py`）跑做模型、做遊戲、GUI 的實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。**
-- 每一項印出 `PASS` 或 `FAIL`，最後一行是總結（共幾項、通過幾項、失敗幾項）。大約三四分鐘。
+- 每一組測試（`tests/test_*.py`）各自在系統暫存區建一份工具副本，用「假的 claude」（`tests/fake_claude.py`）跑實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。** 同時跑幾組由環境變數 `JOBS` 決定（預設 3）。
+- 每一組印出 `PASS` 或 `FAIL`，沒過的項目會列出來，最後一行是總結。
 - 全部通過會自動刪掉副本；有失敗會保留副本並印出位置，方便查原因。
 - 如果是**故意**改變某個行為（例如改了退件規則），測試也要跟著改，不然會顯示失敗。

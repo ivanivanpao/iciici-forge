@@ -8,12 +8,13 @@ AI 開發者每次要用 Edit／Write 這類工具改檔「之前」，Claude Co
 規則由協調器（orchestrator.py 的 run_agent）放在環境變數 FLOW_GUARD_RULES（JSON 字串）：
   allow_files：可以改的檔案（完整路徑）
   allow_dirs ：這些資料夾裡的檔案都可以改
-  deny_files ：就算在 allow_dirs 裡也不能改（例如遊戲資料夾裡的鏡頭清單）
+  deny_files ：就算在 allow_dirs 裡也不能改的檔案（例如遊戲資料夾裡的鏡頭清單）
+  deny_dirs  ：就算在 allow_dirs 裡，這些資料夾裡的檔案也都不能改（例如驗收情境 acceptance/）
   hint       ：被擋下時告訴 AI 它能改什麼
 
 注意：
   - 這支程式自己出錯（沒有規則、讀不懂輸入）時一律擋下（拿不準就不放行）。
-  - 它只擋得到 Claude 的改檔工具，擋不到 Bash（例如 node 指令直接寫檔），
+  - 它只擋得到 Claude 的改檔工具，擋不到其他寫檔方式（例如遊戲腳本執行時自己寫檔），
     所以協調器「做完後比對、還原」的機制（Protect）仍然保留，當最後一道防線。
 """
 import json, os, sys
@@ -35,7 +36,7 @@ def inside(p, d):
 
 
 def allowed(path, rules):
-    if path in {norm(f) for f in rules.get('deny_files', [])}:
+    if path in {norm(f) for f in rules.get('deny_files', [])} or any(inside(path, norm(d)) for d in rules.get('deny_dirs', [])):
         return False
     if path in {norm(f) for f in rules.get('allow_files', [])}:
         return True

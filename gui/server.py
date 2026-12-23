@@ -15,7 +15,7 @@
     但設定檔裡的 build_cmd、extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
   - workspace 裡的 HTML（模型檢視器，裡面是 AI 寫的程式）加上 sandbox 隔離，碰不到這個介面的 API
 """
-import argparse, datetime, importlib, importlib.util, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, webbrowser
+import argparse, datetime, importlib, importlib.util, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -191,12 +191,15 @@ def overview():
         'node_modules': (ROOT / 'node_modules' / 'three').exists(),
     }}
     try:
+        import orchestrator as O           # 專案資料夾可能不在（隨身碟沒插）：先給清單，讓你還能切換到別的專案
+        out['projects'], out['project'] = O.project_names(), O.current_project()
         O = orch(reload=True)              # 每次重讀，才會拿到最新的設定與狀態
     except Exception as e:
+        if type(e) is ValueError:          # 協調器說明的原因（例如找不到專案資料夾）；JSON 格式錯誤是 ValueError 的子類別，走下面
+            out['error'] = str(e)
+            return out
         out['error'] = f'讀取設定失敗（專案的 flow.config.json 格式錯誤？）：{e}'
         return out
-    out['projects'] = O.project_names()
-    out['project'] = O.current_project()
     if not out['project']:
         return out                         # 還沒有專案：介面只顯示「新增專案」
     c = O.CFG
@@ -229,7 +232,7 @@ def overview():
     return out
 
 
-# ---------- 背景工作（一次只跑一個：model / run / gates）----------
+# ---------- 背景工作（一次只跑一個：model / code / run / gates / lab）----------
 JOB = {'proc': None, 'cmd': None, 'log': [], 'started': None, 'ended': None, 'rc': None}
 LOCK = threading.Lock()
 
@@ -246,6 +249,9 @@ def start_job(args, label):
     with LOCK:
         if job_running():
             raise RuntimeError('已經有工作在跑：' + JOB['cmd'])
+        busy = orch().busy_note()             # 從終端機啟動的工作也擋得到；真正的把關在協調器的工作鎖
+        if busy:
+            raise RuntimeError(busy)
         full = with_project(args)
         p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env())
@@ -271,9 +277,19 @@ def stop_job():
         p.terminate()
     JOB['log'].append('（已由介面手動停止）')
     # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能用 node 改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
+    # 還原時要先拿到工作鎖（會順便清掉被停止的工作留下的鎖），免得跟剛啟動的工作撞在一起
     try:
         p.wait(timeout=30)
-        changed, keep = orch().recover_protect()
+        O = orch()
+        for i in range(20):
+            try:
+                with O.JobLock('停止後還原', O.PNAME) as lock:
+                    changed, keep = lock.recovered
+                break
+            except O.LockBusy:                # 剛結束的程序還沒完全消失，等一下再試
+                if i == 19:
+                    raise
+                time.sleep(0.5)
         if changed:
             JOB['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
             JOB['log'].append(f'（改回來之前的版本存在 {keep}）')
@@ -313,11 +329,14 @@ def do_cmd(b):
     if cmd == 'model':
         args = ['model', name] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         start_job(args, ' '.join(args)); return {'started': True}
-    if cmd == 'run':
-        args = ['run'] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
+    if cmd in ('code', 'run'):
+        args = [cmd] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         start_job(args, ' '.join(args)); return {'started': True}
     if cmd == 'gates':
-        start_job(['gates'], 'gates'); return {'started': True}
+        mode = b.get('models') or 'placeholder'
+        if mode not in ('placeholder', 'real'):
+            raise ValueError('models 只能是 placeholder 或 real')
+        start_job(['gates', '--models', mode], f'gates --models {mode}'); return {'started': True}
     if cmd in ('release', 'unrelease'):
         if job_running():
             raise RuntimeError('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回')
@@ -424,7 +443,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else ('gates' if d.name == 'gates-only' else 'game')
+        kind = 'model' if d.name.startswith('model-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
                      'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -585,12 +604,13 @@ class H(BaseHTTPRequestHandler):
                 # 工作在跑的時候換專案，畫面會跟正在跑的工作對不上；等它結束再換
                 if job_running():
                     raise RuntimeError('有工作正在跑，等它結束再切換或新增專案')
-                O = orch()
-                if u.path == '/api/project/use':
-                    O.use_project(str(b.get('name') or ''))
-                    return self._send(200, {'project': b.get('name')})
-                p, (git_ok, git_out) = O.new_project(str(b.get('name') or '').strip(), str(b.get('game') or 'game').strip())
-                return self._send(200, {'project': p.name, 'git_ok': git_ok, 'git_output': git_out[-300:]})
+                import orchestrator as O          # 不用 orch()：目前專案的資料夾不見了，也要能切換到別的專案
+                with O.JobLock('切換或新增專案'):
+                    if u.path == '/api/project/use':
+                        O.use_project(str(b.get('name') or ''))
+                        return self._send(200, {'project': b.get('name')})
+                    p, (git_ok, git_out) = O.new_project(str(b.get('name') or '').strip(), str(b.get('game') or 'game').strip(), str(b.get('path') or '').strip() or None)
+                return self._send(200, {'project': O.current_project(), 'path': str(p), 'git_ok': git_ok, 'git_output': git_out[-300:]})
             self._send(404, {'error': '沒有這個路徑'})
         except Exception as e:
             self._send(400, {'error': str(e)})

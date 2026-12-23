@@ -6,6 +6,7 @@
   "max_rounds": 5,
   "stall_rounds": 2,
   "agent_timeout_sec": 1800,
+  "gate_timeout_sec": 1800,
   "max_diff_chars": 60000,
   "claude_bin": "claude",
   "godot_bin": null,
@@ -20,7 +21,7 @@
     "game_code": null
   },
   "max_budget_usd_per_call": null,
-  "viewport": "1100x700",
+  "viewport": "1280x720",
   "browser_args": "",
   "headed": false,
   "require_webgpu": true,
@@ -29,7 +30,7 @@
     "target_p95_ms": null
   },
   "extra_checks": [
-    "node ../checks/arch-check.mjs"
+    "{python} ../checks/arch_check.py"
   ],
   "reviewers": {
     "visual": true,
@@ -41,10 +42,9 @@
     "Write",
     "Glob",
     "Grep",
-    "Bash(npm *)",
-    "Bash(node *)",
     "Bash(git status*)",
-    "Bash(git diff*)"
+    "Bash(git diff*)",
+    "Bash(git log*)"
   ],
   "notify_cmd": null,
   "models_dir": "models",

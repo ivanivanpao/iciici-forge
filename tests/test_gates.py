@@ -1,8 +1,8 @@
-"""關卡 1A（gates/model_gate.py）的測試：正常要過，故意弄壞要被擋下。需要 GODOT、BLENDER（或 BLENDER_PY）。
+"""關卡 1A（gates/model_gate.py）與 1B（gates/game_gate.py）的測試：正常要過，故意弄壞要被擋下。需要 GODOT、BLENDER（或 BLENDER_PY）、GUT_DIR。
 用法（在專案根目錄）：.venv/Scripts/python.exe tests/test_gates.py        會跳出 Godot 視窗截圖，不要最小化
 
 範例塔在 tests/fixtures/models/tower/。每一項各用自己的資料夾，同時跑幾項（預設 3，可用環境變數 JOBS 改）。
-不呼叫 AI。協調器怎麼用這個關卡，在 tests/run_tests.py 測。
+不呼叫 AI。協調器怎麼用這些關卡，在其他 test_*.py 測。
 """
 import json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -80,6 +80,52 @@ with ThreadPoolExecutor(int(os.environ.get('JOBS', '3'))) as ex:
         if k == 'net':
             check('1A 有違規時沒有開 Blender', not (out / 'blender.log').exists() and not (out / 'model.glb').exists())
 
+
+# ---------- 關卡 1B：遊戲（模型用方塊代替）----------
+def game(name, edits=(), *args):
+    """遊戲範本＋測試用小遊戲，照 edits 改掉幾個檔案（內容是 None 就刪掉），跑一次關卡。回傳 (回傳碼, 結果, 輸出資料夾)"""
+    d = T / name
+    shutil.copytree(ROOT / 'templates' / 'game', d, ignore=shutil.ignore_patterns('.godot'))
+    for f in ('acceptance/start.gd', 'test/unit/test_start.gd'):
+        (d / f).unlink()
+    shutil.copytree(ROOT / 'tests' / 'fixtures' / 'game', d, dirs_exist_ok=True)
+    shutil.copytree(os.environ['GUT_DIR'], d / 'addons' / 'gut')
+    (d / 'assets' / 'models' / 'contracts.json').write_text(json.dumps({'tower': json.loads(SPEC)['contract']}), 'utf-8')
+    for f, text in dict(edits).items():
+        if text is None:
+            (d / f).unlink()
+        else:
+            (d / f).parent.mkdir(parents=True, exist_ok=True); (d / f).write_text(text, 'utf-8')
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
+    out = T / (name + '-out')
+    r = subprocess.run([sys.executable, str(ROOT / 'gates' / 'game_gate.py'), '--game', str(d), '--out', str(out), '--models', 'placeholder', '--viewport', '640x360', *args],
+                       capture_output=True, env=env, timeout=900)
+    f = out / 'gate-result.json'
+    return r.returncode, json.loads(f.read_text('utf-8')) if f.exists() else {'crash': (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:]}, out
+
+
+MAIN = (ROOT / 'tests' / 'fixtures' / 'game' / 'main.gd').read_text('utf-8')
+SHOTS = (ROOT / 'tests' / 'fixtures' / 'game' / 'shots.json').read_text('utf-8')
+GAMES = {      # 名稱: (顯示名稱, 該不該過, 停在哪一步, 錯誤裡要出現的文字, 改掉的檔案)
+    'g-ok': ('正常遊戲通過', True, '截圖 01-after-press', '', {}),
+    'g-syntax': ('主場景語法錯被擋', False, '匯入', 'main.gd', {'main.gd': MAIN + 'func broken(\n'}),
+    'g-unused': ('沒人引用的腳本語法錯也被擋', False, '全部腳本可編譯', 'unused.gd', {'entities/unused.gd': 'extends Node\nfunc broken(\n'}),
+    'g-play': ('玩法壞掉被擋（按鍵沒加一）', False, '情境 press_key', '次數應該是 1', {'main.gd': edit(MAIN, 'counter.add()', 'pass')}),
+    'g-unit': ('單元測試沒過被擋', False, '單元測試', '', {'counter.gd': 'extends RefCounted\nvar value := 0\nfunc add() -> void:\n\tvalue += 2\n'}),
+    'g-badtest': ('測試檔壞掉被擋，不會被當成沒事', False, None, 'test_broken.gd', {'test/unit/test_broken.gd': 'extends GutTest\nfunc test_x(\n'}),
+    'g-notest': ('沒有任何單元測試被擋', False, '單元測試', '沒有任何測試', {'test/unit/test_counter.gd': None}),
+    'g-empty': ('情境沒有檢查任何東西被擋', False, None, '情境 empty', {'test/scenarios/empty.gd': 'extends RefCounted\nfunc run(t) -> void:\n\tawait t.frames(1)\n'}),
+    'g-noshots': ('鏡頭清單是空的被擋', False, '截圖', '沒有任何截圖', {'shots.json': '{"shots": []}'}),
+    'g-badshot': ('鏡頭清單的截圖名稱想寫到別的地方被擋', False, '截圖', 'name', {'shots.json': SHOTS.replace('01-after-press', '../x')}),
+}
+with ThreadPoolExecutor(int(os.environ.get('JOBS', '3'))) as ex:
+    done = {k: ex.submit(game, k, c[4]) for k, c in GAMES.items()}
+    for k, (label, want, last, text, _) in GAMES.items():
+        rc, res, out = done[k].result()
+        steps = res.get('steps') or [{}]
+        check('1B ' + label, (rc == 0) == want and res.get('ok') is want and (last is None or steps[-1].get('name') == last) and text in json.dumps(res.get('errors'), ensure_ascii=False), res)
+        if k == 'g-ok':
+            check('1B 正常遊戲：有截圖', [s['file'] for s in res['shots']] == ['01-after-press.png'] and (out / '01-after-press.png').read_bytes()[16:24] == (640).to_bytes(4, 'big') + (360).to_bytes(4, 'big'), res)   # PNG 標頭裡的寬、高
 
 if os.name == 'nt':
     import ctypes

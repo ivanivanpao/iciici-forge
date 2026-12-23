@@ -276,7 +276,8 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
         <label><input type="checkbox" id="g-dry"> 乾跑（不呼叫 AI，只測流程）</label>
         <span class="spacer"></span>
         <button class="b" onclick="cmd({cmd:'gates'})">只跑關卡（不呼叫 AI）</button>
-        <button class="b p" onclick="runGame()">開始做遊戲</button>
+        <button class="b p" onclick="runGame('code')">寫程式（模型用方塊代替）</button>
+        <button class="b p" onclick="runGame('run')">組合（用已發布的模型）</button>
       </div>
       <p class="help" style="margin-top:10px">AI 會反覆修改，直到通過或跑滿輪數。開始前遊戲資料夾不能有還沒 commit 的修改。</p>
       <h3>新增一條遊戲驗收規則</h3>
@@ -335,9 +336,10 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
   <div class="form" style="grid-template-columns:140px 260px">
     <label>專案名稱（英文）</label><input type="text" id="p-name" placeholder="例如 game-example">
     <label>遊戲資料夾名稱</label><input type="text" id="p-game" value="game">
+    <label>位置（選填）</label><input type="text" id="p-path" placeholder="例如 D:\games\my-game">
   </div>
-  <p class="help">一個遊戲一個專案，會建立 <code>projects/專案名稱/</code>：設定、TASK.md、prompt.md、human-feedback.md、驗收清單、models/，
-    以及遊戲資料夾（放好 shots.json 範本，並執行 git init）。建好後會切換到這個專案。</p>
+  <p class="help">一個遊戲一個專案。位置不填就建在 <code>projects/專案名稱/</code>；要放在別的地方就填完整路徑，資料夾要是空的或還不存在。會建立：設定、TASK.md、prompt.md、human-feedback.md、驗收清單、models/，
+    以及 Godot 遊戲資料夾（含 GUT，並執行 git init）。建好後會切換到這個專案。</p>
   <div class="row"><button class="b p" onclick="newProject()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
 <dialog id="zoom" onclick="this.close()"><img id="zoom-img" alt=""></dialog>
@@ -552,7 +554,7 @@ async function switchProject(name) {
 }
 async function newProject() {
   try {
-    const r = await api('/api/project/new', {name: $('p-name').value.trim(), game: $('p-game').value.trim()});
+    const r = await api('/api/project/new', {name: $('p-name').value.trim(), game: $('p-game').value.trim(), path: $('p-path').value.trim()});
     if (!r.git_ok) alert('專案已建立，但遊戲資料夾的 git init 失敗，做遊戲前請自己在遊戲資料夾執行 git init -b main：\n' + r.git_output);
     location.reload();
   } catch (e) { alert(e.message); }
@@ -644,10 +646,10 @@ async function newModel() {
 }
 
 // ---------- 遊戲整合 ----------
-async function runGame() {
+async function runGame(kind) {
   const dry = $('g-dry').checked;
-  if (!dry && !confirm('要真的呼叫 Claude 做遊戲嗎？AI 會在新分支 auto/<時間> 上修改你的遊戲程式。每一輪約呼叫 3 次，會消耗訂閱用量。')) return;
-  await cmd({cmd: 'run', rounds: $('g-rounds').value, dry});
+  if (!dry && !confirm('要真的呼叫 Claude 嗎？AI 會在 auto/ 開頭的新分支上修改你的遊戲程式。每一輪約呼叫 3 次，會消耗訂閱用量。')) return;
+  await cmd({cmd: kind, rounds: $('g-rounds').value, dry});
 }
 async function buildGameEditor() {
   let shots = null; try { shots = (await api('/api/config')).shots_spec; } catch (e) {}
@@ -692,7 +694,7 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', game: '遊戲', gates: '只跑關卡'};
+  const kind = {model: '模型', code: '寫程式', run: '組合', gates: '只跑關卡'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
     <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';

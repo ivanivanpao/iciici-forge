@@ -7,8 +7,8 @@
 > **核心規則**：模型要先在獨立環境做完、測試沒問題、你確認並「發布」，遊戲才能使用。遊戲裡發現模型本身有問題，不准在遊戲裡硬補，要退回模型工坊。
 
 > **`godot` 分支施工中**：正在改成 Godot 4＋Blender 版，照 [docs/godot/2-改法.md](docs/godot/2-改法.md) 分階段做。
-> - 已完成：第一段「模型工坊」改用 Blender 做模型、Godot 檢查（階段 1）。
-> - 還沒改：第二段「遊戲整合」仍是網頁版（Three.js／WebGPU）。**這段期間兩段還接不起來**：發布的 `.glb` 要到階段 3 才能放進 Godot 遊戲。
+> - 已完成：模型工坊改用 Blender 做模型、Godot 檢查（階段 1）；遊戲程式改成 Godot 專案、模型用方塊代替就能先寫程式、工作鎖、專案可以放在任意位置（階段 2）。
+> - 還沒做：組合前的完整把關（階段 3）、介面改版與移除網頁版殘留（階段 4）、匯出（階段 5）、同時跑多個工作（階段 6）。
 > - 要用完整的網頁版，請切到 `main`。
 
 ## 流程概覽
@@ -21,65 +21,74 @@
 【人工確認】你用檢視器轉著看，滿意才「發布」
     │
     ▼
-【第二段：遊戲整合】自動重複，AI 只在 auto/<時間> 分支上改
-  AI 改遊戲程式 → 建置＋瀏覽器檢查＋截圖 → 視覺審查＋程式審查
+【第二段：寫程式】指令 code，自動重複，AI 只在 auto/code-<時間> 分支上改
+  AI 改 Godot 遊戲（模型用粉紅色方塊代替，不用等模型做好）
+  → 開機、編譯、單元測試、情境測試、截圖、架構檢查 → 視覺審查＋程式審查
     │
-    ├─ 模型本身有問題 → 撤回發布，退回第一段
+    ▼
+【第三段：組合】指令 run，用已發布的真模型
+  先直接檢查，過了就不用叫 AI；沒過才讓 AI 改程式
+    │
+    ├─ 模型本身有問題 → 撤回發布，退回模型工坊
     ▼
 【你】親自玩，滿意才合併回你的分支
 ```
+
+模型和程式可以分頭進行，兩邊都過了再組合。
 
 完整流程圖與設計理由見 [docs/workflow.md](docs/workflow.md)。
 
 ## 特色
 
 - **停止條件寫在程式裡**：過不過關由協調器判斷，不交給 AI 自己說「完成了」。
-- **客觀關卡先過，再給 AI 審查**：尺寸、三角形數、console 錯誤、外部素材、幀時間、WebGPU 後端都由程式檢查。
+- **客觀關卡先過，再給 AI 審查**：尺寸、三角形數、Godot 錯誤訊息、單元測試、情境測試、程式架構都由程式檢查。
 - **只看畫面的審查者**：視覺審查者在隔離資料夾裡只看得到截圖與清單，看不到程式碼和開發者的自評；結論以固定格式的 JSON 回報。
 - **AI 改不了驗收標準**：改檔前用 hook 擋下，做完再比對還原，兩層保護。
 - **不動你的分支**：做遊戲時 AI 只在 `auto/<時間>` 分支上改，滿意才由你合併。
 - **累積式驗收清單**：你每抓到一個「看起來不對」的錯就存一條，之後每一輪都會被檢查。
 - **模型兩種做法、同一套檢查**：AI 寫 `build_model.py`，或你自己在 Blender 做 `source.blend`；都由 Blender 匯出成 `.glb`，再放進 Godot 量尺寸、截圖。
-- **遊戲只准 WebGPU**（第二段，還沒改）：用 Three.js 的 WebGPURenderer，拿不到 WebGPU 就報錯停止，不退回 WebGL。
+- **程式不用等模型**：模型還沒做好時，遊戲用照接合規格產生的方塊代替，照樣能寫、能測。
+- **一次只跑一個工作**：介面和終端機共用一個工作鎖，不會兩個工作互相蓋掉檔案。
 
 ## 快速開始
 
 ### 需要
 
-- Node.js、Python（測試環境是 3.10）、Git
+- Python（測試環境是 3.10）、Git
 - [Claude Code](https://claude.com/claude-code)（終端機打 `claude --version` 有反應），用你的訂閱登入
 - [Godot](https://godotengine.org/download/windows/) 4.8 標準版（不是 .NET 版）
 - [Blender](https://www.blender.org/download/) 5.3
-- 支援 WebGPU 的顯示卡（第二段的網頁遊戲用）
+- [GUT](https://github.com/bitwes/Gut) 9.7.1（Godot 的單元測試套件，MIT 授權）：下載 [v9.7.1](https://github.com/bitwes/Gut/releases/tag/v9.7.1) 的原始碼壓縮檔並解壓縮
 
 ### 安裝
 
 在專案根目錄執行（只做一次）：
 
 ```
-npm install                                                   # 安裝 three 與 esbuild（第二段的網頁遊戲用）
 python -m venv .venv                                          # 建立專案專用的 Python 虛擬環境
-.venv/Scripts/python.exe -m pip install -r requirements.txt   # 安裝 Playwright（瀏覽器自動化）
-.venv/Scripts/python.exe -m playwright install chromium       # 下載關卡用的 Chromium
+.venv/Scripts/python.exe -m pip install -r requirements.txt   # 安裝 Playwright（只有自動測試會用到）
+.venv/Scripts/python.exe -m playwright install chromium       # 下載測試用的 Chromium
 ```
 
-告訴工具 Godot 和 Blender 在哪裡（路徑換成你的；設定後要重開終端機才會生效）：
+告訴工具 Godot、Blender 和 GUT 在哪裡（路徑換成你的；設定後要重開終端機才會生效）：
 
 ```
 setx GODOT "C:\你的路徑\Godot_v4.8-stable_win64_console.exe"
 setx BLENDER "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 ```
 
 - `setx`：把環境變數存進你的 Windows 使用者設定，前面是名稱、後面是值。
 - Godot 要指向檔名帶 `_console` 的那一個，否則讀不到它的輸出。
-- 不想用環境變數，也可以在專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先於環境變數）。
+- `GUT_DIR` 指向解壓縮後裡面的 `addons\gut` 資料夾。新增專案時會複製一份進你的遊戲（授權檔也一起）。
+- Godot、Blender 不想用環境變數，也可以在專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先於環境變數）。
 
 > 電腦裡如果設了環境變數 `ANTHROPIC_API_KEY`，`claude -p` 會改用它，變成按 API 用量計費。用訂閱就不要設。詳見 [docs/claude-code.md](docs/claude-code.md)。
 
 ### 開始用
 
 雙擊 `gui.bat` 開啟圖形化介面（`http://127.0.0.1:8765/`）；習慣 PowerShell 的話，對 `gui.ps1` 按右鍵「用 PowerShell 執行」，或在終端機執行 `.\gui.ps1`：
-1. 按上方「＋ 新增專案」：一個遊戲一個專案，專案名稱和遊戲資料夾名稱由你取。
+1. 按上方「＋ 新增專案」：一個遊戲一個專案，專案名稱和遊戲資料夾名稱由你取，也可以指定放在哪個資料夾。
 2. 在「① 模型工坊」按「新增模型」，填完規格後按「開始做模型」。檢查時會跳出 Godot 視窗截圖，不要最小化。
 
 也可以用指令：
@@ -91,19 +100,20 @@ setx BLENDER "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
 .venv/Scripts/python.exe orchestrator.py model axe                       # 做模型
 .venv/Scripts/python.exe orchestrator.py lab axe                         # 開檢視器自己看
 .venv/Scripts/python.exe orchestrator.py release axe                     # 滿意就發布
-.venv/Scripts/python.exe orchestrator.py run                             # 做遊戲
+.venv/Scripts/python.exe orchestrator.py code                            # 寫程式（模型用方塊代替）
+.venv/Scripts/python.exe orchestrator.py run                             # 組合（用已發布的模型）
 ```
 
 指令都針對「目前專案」；要操作別的專案，在指令後面加 `--project <專案名>`，或用 `use <專案名>` 切換。
 
-你的東西都在 `projects/<專案名>/` 裡，一個遊戲一個資料夾：
+你的東西都在 `projects/<專案名>/` 裡（或你指定的位置），一個遊戲一個資料夾：
 
 ```
 projects/game-example/
 ├── flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/   ← 從 templates/ 建立
 ├── agents.local/      （選用）這個遊戲客製的 AI 角色指令
 ├── models/            這個遊戲的模型
-├── game/              你的遊戲程式（名稱由你取，有自己的 git）
+├── game/              你的遊戲：Godot 專案（名稱由你取，有自己的 git）
 └── workspace/         執行紀錄
 ```
 
@@ -130,7 +140,7 @@ git pull
 
 ## 目前狀態
 
-- 還沒用真的 Claude 實跑過；流程邏輯已用假的 claude 測過（`tests/run_tests.py`、`tests/test_gates.py`）。第一次實跑請先 `--rounds 1`。
+- 還沒用真的 Claude 實跑過；流程邏輯已用假的 claude 測過（`tests/run_tests.py`）。第一次實跑請先 `--rounds 1`。
 - 專案裡沒有範例模型與範例遊戲，要從「新增模型」和你自己的遊戲開始。
 - 審查者是 AI，會漏看；最後一關一定是你親自看、親自玩。
 

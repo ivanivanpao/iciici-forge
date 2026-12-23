@@ -12,32 +12,35 @@ game-dev-flow/                  ← 工具本身
 ├── gui.bat                     ← 雙擊啟動圖形化介面
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
 ├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁）
-├── package.json                ← 第二段的網頁遊戲用（three 與 esbuild；根目錄 npm install）
+├── package.json                ← 舊的網頁版用，已經不用，階段 4 移除
 ├── requirements.txt            ← Python 套件（playwright）
-├── tests/                      ← 工具本身的自動測試（run_tests.py 協調器與介面、test_gates.py 模型關卡、fixtures/ 範例塔、假的 claude：fake_claude.py）
+├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
 ├── lab/                        ← 舊的網頁檢視器，已經不用，階段 4 移除
 ├── gates/
 │   ├── model_gate.py           ← 模型關卡 1A（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
 │   ├── blender/export_model.py ← 在 Blender 裡檢查並匯出 .glb
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
-│   ├── browser_gate.py         ← 遊戲關卡（抓錯誤／截圖／幀時間）
+│   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
+│   ├── browser_gate.py         ← 舊的網頁遊戲關卡，已經不用，階段 4 移除
 │   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案時，在改之前就擋下
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
 │   ├── model-dev.md、reviewer-model-visual.md      ← 模型工坊用
 │   └── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
-├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、shots.json
+├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、game/（最小的 Godot 遊戲）
 │                                  設定也拿它當預設值，你的設定少了哪項就用這裡的
 │
 └── projects/                   ← 你的專案，一個遊戲一個資料夾（不進工具的版控）
     ├── .current                ← 目前專案的名稱（介面的下拉選單、指令 use 會改它）
+    ├── .registry.json          ← 放在別的位置的專案在哪裡（用 --path 建立時才有）
+    ├── .lock                   ← 工作鎖，有工作在跑時才有
     └── <專案名>/
         ├── flow.config.json    ← 這個遊戲的設定
         ├── prompt.md / TASK.md / human-feedback.md   ← 設計文件／本輪任務／你的意見
         ├── checks/
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單
-        │   └── arch-check.mjs       ← 架構檢查（掛在 extra_checks）：依賴方向、循環引用、全域變數…；規則在檔案開頭的 RULES
+        │   └── arch_check.py        ← 架構檢查（掛在 extra_checks）：依賴方向、循環引用、Autoload、模型引用；規則在檔案開頭的 RULES
         ├── agents.local/       ← （選用）客製的 agent 指令：放同名檔案就取代 agents/ 裡的那份；
         │                          代價是工具更新那份指令時，你的不會跟著更新
         ├── models/
@@ -51,11 +54,15 @@ game-dev-flow/                  ← 工具本身
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
-        ├── <遊戲資料夾>/       ← 你的遊戲程式（名稱在新增專案時取，預設 game；設定的 project_dir），有自己的 git
-        │     shots.json        ←   鏡頭清單：每張截圖怎麼擺場景、應該看到什麼
+        ├── <遊戲資料夾>/       ← 你的 Godot 專案（名稱在新增專案時取，預設 game；設定的 project_dir），有自己的 git
+        │     main.gd、core/、entities/、systems/、test/   ← AI 寫
+        │     shots.json、acceptance/                     ← 你的驗收標準，AI 不能改
+        │     core/models.gd、core/model_slot.gd、core/test_driver.gd、addons/gut/、assets/models/   ← 工具放的，AI 不能改
         └── workspace/          ← 執行時自動產生
             ├── model-<名稱>-<時間>/  ← 模型迴圈：messages/、snapshots/（每輪 build_model.py 快照）、shots/（截圖與當輪的 model.glb）、REPORT.md
-            ├── <時間>/         ← 遊戲迴圈：messages/、shots/、REPORT.md
+            ├── code-<時間>/    ← 寫程式：messages/、shots/、removed/（AI 偷加、被搬出來的檔案）、REPORT.md
+            ├── <時間>/         ← 組合：同上；shots/r01-placeholder/ 是用方塊的截圖
+            ├── code-approved.json、game-approved.json  ← 最近一次通過的是哪一份程式、接合規格和模型
             └── lab/<名稱>/     ← `lab` 指令臨時匯出的模型（還沒通過檢查時才會用到）
 ```
 
@@ -105,50 +112,44 @@ game-dev-flow/                  ← 工具本身
 
 ## 遊戲的約定
 
-1. 暴露測試介面（如 `window.__game`），讓關卡能擺場景、截圖。
-2. 所有隨機用可指定種子的亂數，否則每輪截圖不同。
-3. 不載入外部素材（關卡會偵測並判不通過）。
-4. 建置指令一個就能跑完，結果是一個可直接開啟的 HTML。
-5. 只准 WebGPU：用 `three/webgpu` 的 `WebGPURenderer`，`await renderer.init()` 後確認 `renderer.backend.isWebGPUBackend`，再設定 `window.__renderBackend = 'webgpu'`。關卡會檢查這個值（`flow.config.json` 的 `require_webgpu`，預設開啟）。瀏覽器不支援時要顯示訊息並停止，不退回 WebGL。
+1. 主場景啟動完成時印 `BOOT_OK`，不能有任何 Godot 錯誤訊息。
+2. 所有隨機用固定種子的亂數，否則每輪截圖不同。
+3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
+4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
+5. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
+6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
 
-6. 原始碼照 `prompt.md` 的「程式架構」分模組（預設 `src/main.js`、`src/models.js`、`core/`、`entities/`、`systems/`、`debug/`）。依賴方向、循環引用、全域變數、模型從哪裡引用、`main.js` 只做組裝，由 `checks/arch-check.mjs` 檢查（新專案預設掛在 `extra_checks` 的 `node ../checks/arch-check.mjs`）；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch-check.mjs` 開頭的 `RULES` 要一起改。
+### 情境（acceptance/ 是你的，test/scenarios/ 是 AI 的）
 
-> 下面這段是網頁版的寫法，階段 2、3 會換成 Godot 的。模型現在發布成 `.glb`，這個寫法暫時接不起來。
+情境就是「自動操作遊戲並檢查結果」的小腳本，兩個資料夾的格式一樣：
 
-遊戲裡引用模型的寫法（只能引用 `_released`，而且集中在 `src/models.js`）。遊戲資料夾和 `models/` 在同一個專案資料夾裡，路徑從檔案所在位置往上找，例如 `game/src/models.js`：
+```gdscript
+extends RefCounted
 
-```js
-import * as THREE from 'three/webgpu';
-import { build as buildAxe, meta as axeMeta } from '../../models/_released/axe/model.js';
-export const createAxe = () => buildAxe(THREE);   // THREE 由遊戲傳入，模型自己不 import 任何東西
-export { axeMeta };
+func run(t) -> void:
+	Input.action_press("interact")
+	await t.frames(10)
+	Input.action_release("interact")
+	t.check(t.scene().get_node("UI/Label").text == "count: 1", "按一次鍵，次數應該是 1")
 ```
 
-其他檔案從 `src/models.js` 拿模型（例如 `import { createAxe } from '../models.js'`）。模型改版、座標約定變了，只要改這一個檔案。
-
-直接 import 工坊裡的 `models/axe/model.js` 會被「模型檢查」判為違規；在 `src/models.js` 以外的檔案 import `_released` 會被架構檢查判為違規。
+`t.scene()` 是主場景，`t.frames(n)` 等 n 個物理幀，`t.check(條件, 沒過時的說明)`。一個情境至少要檢查一件事，沒檢查也算沒過。
 
 ## 鏡頭清單（shots.json）
 
 ```json
 {
-  "ready": "window.__game && window.__game.ready",
-  "settle_ms": 1500,
   "shots": [
-    { "name": "01-overview", "setup": "window.__game.setCamera([4, 3, 4], [0, 0, 0])", "wait_ms": 800,
-      "describe": "整個場景：樹在左邊、玩家拿著斧頭站在中間" }
-  ],
-  "perf": { "seconds": 8 }
+    { "name": "01-after-press", "scenario": "press_key",
+      "describe": "畫面中間有一座塔，左上角文字是 count: 1" }
+  ]
 }
 ```
 
 | 欄位 | 意思 |
 |---|---|
-| `ready` | 一段 JS，結果為真才算遊戲就緒（最多等 `ready_timeout_ms`，預設 60000） |
-| `settle_ms` | 就緒後再等多久才開始截圖（預設 1500） |
-| `shots[].name` | 截圖檔名 |
-| `shots[].setup` | 選填：截圖前在頁面執行的 JS（擺鏡頭、觸發動作、凍結動畫…，用遊戲自己暴露的測試介面；上面的 `setCamera` 只是例子） |
-| `shots[].wait_ms` | 執行 setup 後等多久再拍（預設 800） |
-| `shots[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
-| `perf` | 選填：量幀時間。`seconds` 量幾秒（預設 8），也可以加 `setup` |
-| `ignore_console` | 選填：要忽略的 console 訊息（正規表示式清單） |
+| `name` | 截圖檔名：文字、數字、底線、連字號，不能重複 |
+| `scenario` | 跑完哪個情境後拍（`acceptance/` 或 `test/scenarios/` 的檔名，不含 `.gd`） |
+| `describe` | 這張圖應該看到什麼（給視覺審查者對照） |
+
+截圖大小由設定的 `viewport` 決定。至少要有一張。

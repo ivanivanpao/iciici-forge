@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="New Game"
+run/main_scene="res://main.tscn"
+
+[autoload]
+Models="*res://core/models.gd"
+TestDriver="*res://core/test_driver.gd"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
