@@ -3,6 +3,14 @@ import json, os, re, sys
 from pathlib import Path
 
 args = sys.argv[1:]
+if '--output-format' in args and args[args.index('--output-format') + 1] == 'json' and not os.environ.get('FAKE_PLAIN'):
+    # 跟真的一樣：回答和用量包成一個 JSON，結束時才輸出。FAKE_JSON_ERROR：回傳碼是 0，但 JSON 裡說出錯
+    import atexit, io
+    real, sys.stdout = sys.stdout, io.StringIO()
+    err = os.environ.get('FAKE_JSON_ERROR')
+    atexit.register(lambda: (real.write(json.dumps({
+        'type': 'result', 'subtype': 'success', 'is_error': bool(err), 'result': err or sys.stdout.getvalue(), 'total_cost_usd': 0.25,
+        'usage': {'input_tokens': 1, 'output_tokens': 1}, 'modelUsage': {'fake-model': {'inputTokens': 1000, 'outputTokens': 20, 'cacheReadInputTokens': 300, 'cacheCreationInputTokens': 4, 'costUSD': 0.25}}})), real.flush()))
 prompt = sys.stdin.read()
 mode = args[args.index('--permission-mode') + 1]
 tools = args[args.index('--tools') + 1]

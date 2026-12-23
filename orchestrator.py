@@ -1052,6 +1052,64 @@ def guard_settings():
     return Path(path)
 
 
+SLOT_TEXT = {'model_dev': '模型開發者', 'model_visual': '模型視覺審查者', 'model_code': '模型程式審查者',
+             'game_dev': '遊戲開發者', 'game_visual': '遊戲視覺審查者', 'game_code': '遊戲程式審查者'}
+USAGE = []                  # 這次流程每一次叫 AI 的用量；開工時換成 status['usage']，跟著紀錄一起存
+
+
+def new_usage(status):
+    """開始一次新的流程：之後的用量都記進這個 status"""
+    global USAGE
+    USAGE = status['usage'] = []
+
+
+def read_agent(out):
+    """讀 claude -p --output-format json 的輸出，回傳 (AI 的回答, 整份結果, 是不是出錯)。看不懂就當成純文字，結果是 None"""
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return out, None, False
+    if not isinstance(d, dict) or d.get('type') != 'result':
+        return out, None, False
+    text = d['result'] if isinstance(d.get('result'), str) else '\n'.join(map(str, d.get('errors') or [d.get('subtype')]))
+    return text, d, bool(d.get('is_error')) or d.get('subtype') != 'success'
+
+
+def add_usage(slot, d, sec):
+    """記下一次呼叫的用量。d 是 read_agent 的整份結果；None 代表查不到（逾時，或輸出看不懂）"""
+    u = {'slot': slot, 'sec': round(sec), 'cost_usd': None}
+    try:
+        per = (d or {}).get('modelUsage') or {}         # 每個模型各自的用量，包含它另外叫的小幫手
+        total = lambda a, b: sum(m.get(a) or 0 for m in per.values()) if per else ((d.get('usage') or {}).get(b) or 0)
+        if d:
+            u.update(models=sorted(per), cost_usd=d.get('total_cost_usd'), input=total('inputTokens', 'input_tokens'), output=total('outputTokens', 'output_tokens'),
+                     cache_read=total('cacheReadInputTokens', 'cache_read_input_tokens'), cache_write=total('cacheCreationInputTokens', 'cache_creation_input_tokens'))
+    except (AttributeError, TypeError):                 # 格式跟預期不同：用量只是參考，不能讓流程停下來
+        pass
+    USAGE.append(u)
+    log('  用量：' + usage_text([u]))
+
+
+def usage_text(us):
+    """一行文字：這幾次呼叫共用了多少"""
+    known = [u for u in us if u.get('cost_usd') is not None]
+    n = lambda k: f"{sum(u.get(k) or 0 for u in known):,}"
+    parts = [f"約 ${sum(u['cost_usd'] for u in known):.2f}（估算），輸入 {n('input')}、快取 {n('cache_read')}＋{n('cache_write')}、輸出 {n('output')} token"] if known else []
+    return '；'.join(parts + ([f'{len(us) - len(known)} 次查不到用量'] if len(us) > len(known) else []))
+
+
+def usage_report(us):
+    """報告裡的用量表；沒有叫 AI 就沒有這一段"""
+    if not us:
+        return []
+    L = ['', '## 用量', '', f'共叫 AI {len(us)} 次：{usage_text(us)}。', '', '| 角色 | 模型 | 約（美元） | 輸入 | 快取讀＋寫 | 輸出 | 秒 |', '|---|---|---|---|---|---|---|']
+    for u in us:
+        c = u.get('cost_usd')
+        L.append(f"| {SLOT_TEXT.get(u['slot'], u['slot'])} | {'、'.join(u.get('models') or []) or '—'} | " +
+                 (f"{c:.3f} | {u['input']:,} | {u['cache_read']:,}＋{u['cache_write']:,} | {u['output']:,}" if c is not None else '查不到 | — | — | —') + f" | {u['sec']} |")
+    return L + ['', '金額是 Claude Code 在你的電腦上依價目表估算的，不是帳單。用訂閱方案的話，可以用來比較哪一次用得多；方案額度還剩多少要在 Claude 的用量頁看。']
+
+
 def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None):
     """
     role    : dev / visual / code
@@ -1071,7 +1129,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
     exe = shutil.which(CFG['claude_bin'])
     if not exe:
         raise Unavailable(f"找不到指令 {CFG['claude_bin']}。請先安裝 Claude Code，或在 flow.config.json 的 claude_bin 填完整路徑。")
-    cmd = [exe, '-p', '--output-format', 'text', '--tools', tools]            # -p：無頭模式，讀 stdin 的提示詞後輸出結果就結束
+    cmd = [exe, '-p', '--output-format', 'json', '--tools', tools]            # -p：無頭模式，讀 stdin 的提示詞後輸出結果就結束；json：回答之外還有用量
     if allowed:
         cmd += ['--allowedTools'] + allowed                                     # 這些工具免詢問（無頭模式沒人可以按「允許」）
     cmd += ['--permission-mode', 'acceptEdits' if role == 'dev' else 'dontAsk']  # 審查者 dontAsk：沒在允許清單的一律拒絕
@@ -1085,21 +1143,26 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         cmd += ['--settings', str(settings)]                                    # 載入額外設定：掛上改檔守門員
         env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
             {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs', 'commands')} | {'hint': guard.get('hint', '')}))
+    t0 = time.time()
     try:
         r = run_tree(cmd, timeout, prompt, cwd=cwd, text=True, encoding='utf-8', errors='replace', env=env)
     except subprocess.TimeoutExpired:
+        add_usage(slot, None, time.time() - t0)
         return f'（{role} 逾時 {timeout} 秒，沒有輸出）\n'
     finally:
         if settings:
             settings.unlink(missing_ok=True)
-    if r.returncode != 0:
-        why = tail((r.stderr or '') + '\n' + (r.stdout or ''), 800).strip()
+    text, d, failed = read_agent(r.stdout or '')
+    if d or not (r.returncode or failed):
+        add_usage(slot, d, time.time() - t0)
+    if r.returncode != 0 or failed:
+        why = tail((r.stderr or '') + '\n' + text, 800).strip()
         if UNAVAILABLE_RE.search(why):
             if JOB:
                 STOP_AI.write_text(why, 'utf-8')
             raise Unavailable(f'Claude 沒有登入或額度用完：{why}')
-        return f'（{role} 執行失敗，回傳碼 {r.returncode}）\n{tail(r.stderr or r.stdout)}\n'
-    return r.stdout
+        return f'（{role} 執行失敗，回傳碼 {r.returncode}）\n{tail(r.stderr or text)}\n'
+    return text
 
 
 def agent_failed(role, out):
@@ -1402,6 +1465,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     (ws / 'messages').mkdir(); (ws / 'snapshots').mkdir()
     started(ws.name)
     status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': src.name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
+    new_usage(status)
 
     def save():
         write_json(ws / 'status.json', status)
@@ -1588,6 +1652,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
               f'3. 滿意：`python orchestrator.py release {name}`（發布後遊戲才能用）',
               f'4. 不滿意：' + (f'在 Blender 修改 `models/{name}/{src.name}`' if manual else f'把意見寫進 `models/{name}/human-feedback.md`') +
               f'，重要的規則用 `python orchestrator.py add-check "…" --model {name}` 存起來，再跑一次']
+    L += usage_report(status['usage'])
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
     print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
     notify(status['state'], ws / 'REPORT.md')
@@ -1628,6 +1693,11 @@ def save_queue(ws, q):
     for n, i in enumerate(q['items'], 1):
         L.append(f"| {n} | {i['name']} | {QUEUE_TEXT.get(i['state'], i['state'])} | {(i.get('reason') or '—').replace(chr(10), '；').replace('|', '／')} | " +
                  (f"`workspace/{i['run']}/REPORT.md`" if i.get('run') else '—') + ' |')
+    used = []
+    for i in q['items']:
+        with contextlib.suppress(ValueError, AttributeError):
+            used += json.loads(read(WS / i['run'] / 'status.json')).get('usage') or [] if i.get('run') else []
+    L += ['', f'共叫 AI {len(used)} 次：{usage_text(used)}。每次的明細在各自的報告。'] if used else []
     L += ['', '**沒有任何模型被自動發布。** 通過的請逐個看過，滿意再發布：`python orchestrator.py lab <名稱>`、`python orchestrator.py release <名稱>`']
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
@@ -2332,6 +2402,7 @@ def game_flow(kind, args):
         sys.exit(str(e))
     log('原本的分支：', base, '｜AI 用的分支：', branch)
     status = {'kind': kind, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'base': base, 'branch': branch, 'dry_run': bool(dry)}
+    new_usage(status)
 
     def save():
         write_json(ws / 'status.json', status)
@@ -2536,6 +2607,7 @@ def write_report(ws, status):
           f'4. 看改了什麼：`git -C "{PROJECT}" diff {base}..{branch}`',
           f'5. 滿意才合併：`git -C "{PROJECT}" checkout {base}` 然後 `git -C "{PROJECT}" merge {branch}`',
           after if state == 'approved' else '6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次']
+    L += usage_report(status.get('usage'))
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
 

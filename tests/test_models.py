@@ -138,6 +138,14 @@ add_model('bigbox', spec_json('bigbox', [-1] * 3, [1] * 3, [ISO]), box_py(2, 2, 
 rc, out = orch('model', 'bigbox', '--rounds', '1')
 w_, h_, rows_, n_ = png_pixels(sorted((PJ / 'workspace').glob('model-bigbox-*'))[-1] / 'shots' / 'r01' / '1-iso.png')
 seen = [sum(r[x + i] > 200 and max(r[x + j] for j in range(3) if j != i) < 60 for r in rows_ for x in range(0, w_ * n_, n_)) for i in range(3)]
+ust, uws = last_run('model-bigbox-'); urep = (uws / 'REPORT.md').read_text('utf-8')
+check('用量：每次叫 AI 都記下來，輸出和報告看得到', [u['slot'] for u in ust['usage']] == ['model_dev', 'model_visual'] and [u['cost_usd'] for u in ust['usage']] == [0.25, 0.25]
+      and '用量：約 $0.25' in out and '共叫 AI 2 次：約 $0.50' in urep and '輸入 2,000' in urep and '模型視覺審查者 | fake-model' in urep and '不是帳單' in urep, (ust.get('usage'), urep[-900:]))
+rc, out = orch('model', 'bigbox', '--rounds', '1', FAKE_PLAIN='1'); ust, uws = last_run('model-bigbox-')
+check('用量：Claude 只回純文字時流程照走，寫明查不到', ust['state'] == 'approved' and all(u['cost_usd'] is None for u in ust['usage']) and '2 次查不到用量' in (uws / 'REPORT.md').read_text('utf-8'), (ust, out[-600:]))
+rc, out = orch('model', 'bigbox', '--rounds', '3', FAKE_JSON_ERROR='Not logged in · Please run /login'); ust, uws = last_run('model-bigbox-')
+check('JSON 裡說沒登入（就算回傳碼是 0）→ 整個停下，不會當成 AI 的回答', ust['state'] == 'error' and '/login' in ust['error'] and len(ust['usage']) == 1, (ust, out[-600:]))
+rc, out = orch('model', 'bigbox', '--dry-run', '--rounds', '1'); check('用量：乾跑沒有用量', last_run('model-bigbox-')[0]['usage'] == [] and '## 用量' not in (last_run('model-bigbox-')[1] / 'REPORT.md').read_text('utf-8'), out[-600:])
 check('模型比座標軸大也看得到方向：截圖裡有紅、綠、藍三條軸', min(seen) > 100, (seen, out[-600:]))
 
 finish()

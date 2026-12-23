@@ -797,7 +797,7 @@ async function loadRuns() {
   const runs = await api('/api/runs');
   const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
-    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}</span></button>`).join('')
+    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
 }
 async function openRun(id) {

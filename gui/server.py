@@ -567,7 +567,7 @@ def list_runs():
                 pass
         kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
-                     'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
+                     'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
 
 
