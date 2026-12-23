@@ -12,6 +12,10 @@ var orbit_dist := 5.0
 var interactive := false
 var player: AnimationPlayer        # 模型沒有動作就是 null
 var caption := Label.new()
+var edges: Array[Vector2i] = []
+var edge_rest := PackedFloat32Array()       # 每條邊靜止時的長度
+var edge_points := 0
+var stretch := {}                  # {動作: 邊拉長最多幾公尺}
 var home := {}                     # 每個零件靜止時的位置，播完動作要放回去
 var grid_cell := 1.0        # 地板每格幾公尺（給審查者看截圖時換算尺寸）
 
@@ -61,11 +65,20 @@ func _ready() -> void:
 		shots.append({"name": v["name"], "file": file, "describe": v.get("describe", "")})
 	_checker(false)
 	var clips := {}
+	var joints := {}
+	if player or model.find_children("*", "Skeleton3D", true, false).size() > 0:
+		var still := _points(model, true)
+		edges = _edges()
+		edge_points = still.size()
+		for e in edges:
+			edge_rest.append(still[e.x].distance_to(still[e.y]))
+		joints = await _joints(args["out"], shots)
 	for n in player.get_animation_list() if player else PackedStringArray():
 		clips[n] = _measure(n)
 		shots.append(await _sheet(n, args["out"]))
+		clips[n]["stretch"] = stretch[n]
 	var f := FileAccess.open(args["out"].path_join("lab.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json")), "clips": clips, "shape": shape_only}))
+	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json")), "clips": clips, "joints": joints, "shape": shape_only}))
 	f.close()
 	print("LAB_OK shots=%d" % shots.size())
 	get_tree().quit()
@@ -126,8 +139,8 @@ func _stats() -> Dictionary:
 		"collision_shapes": model.find_children("*", "CollisionShape3D", true, false).size(),
 	}
 
-## 每個頂點現在的位置（世界座標）。有骨架的照骨頭算；rest 是 true 就算骨架靜止時的位置
-func _points(root: Node3D, rest := false) -> PackedVector3Array:
+## 每個頂點現在的位置（世界座標）。有骨架的照骨頭算；rest 是 true 就算骨架靜止時的位置；every：每幾個點取一個
+func _points(root: Node3D, rest := false, every := 1) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
@@ -142,12 +155,13 @@ func _points(root: Node3D, rest := false) -> PackedVector3Array:
 			var a := m.mesh.surface_get_arrays(s)
 			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			if mats.is_empty() or a[Mesh.ARRAY_BONES] == null:
-				out.append_array(m.global_transform * v)
+				for i in range(0, v.size(), every):
+					out.append(m.global_transform * v[i])
 				continue
 			var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
 			var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
 			var n := bones.size() / v.size()
-			for i in v.size():
+			for i in range(0, v.size(), every):
 				var p := Vector3.ZERO
 				for k in range(i * n, i * n + n):
 					if weights[k] > 0.0:
@@ -157,7 +171,8 @@ func _points(root: Node3D, rest := false) -> PackedVector3Array:
 
 ## 停止播放，每個零件和骨頭回到靜止時的位置
 func _rest() -> void:
-	player.stop()
+	if player:
+		player.stop()
 	for n: Node3D in home:
 		n.transform = home[n]
 	for sk: Skeleton3D in model.find_children("*", "Skeleton3D", true, false):
@@ -204,10 +219,74 @@ func _same_shape() -> Dictionary:
 				most = maxf(most, best)
 	return {"moved": moved, "most": most}
 
+## 模型所有面的邊 [[點, 點], …]，編號跟 _points() 的順序一樣
+func _edges() -> Array[Vector2i]:
+	var seen := {}
+	var start := 0
+	for m: MeshInstance3D in _meshes():
+		for s in m.mesh.get_surface_count():
+			var a := m.mesh.surface_get_arrays(s)
+			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(a[Mesh.ARRAY_VERTEX].size()))
+			for t in range(0, ix.size(), 3):
+				for k in 3:
+					var p := start + ix[t + k]
+					var q := start + ix[t + (k + 1) % 3]
+					seen[Vector2i(mini(p, q), maxi(p, q))] = true
+			start += a[Mesh.ARRAY_VERTEX].size()
+	var out: Array[Vector2i] = []
+	out.assign(seen.keys())
+	return out
+
+## 跟靜止時比，被拉長最多的邊拉長了幾公尺。權重刷錯的點會被別的骨頭帶走，邊就會被扯得很長
+func _stretch(now: PackedVector3Array) -> float:
+	var most := 0.0
+	for i in edges.size():
+		most = maxf(most, now[edges[i].x].distance_to(now[edges[i].y]) - edge_rest[i])
+	return most
+
+## 關節檢查：影響最多點的 6 根骨頭，一次把一根彎 60 度，拼成一張。回傳 {骨頭: 邊拉長了幾公尺}
+func _joints(out: String, shots: Array) -> Dictionary:
+	var result := {}
+	var weight := {}                   # [骨架, 骨頭編號]: 權重總和
+	for m: MeshInstance3D in _meshes():
+		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
+		for s in m.mesh.get_surface_count() if sk and m.skin else 0:
+			var a := m.mesh.surface_get_arrays(s)
+			for i in a[Mesh.ARRAY_BONES].size() if a[Mesh.ARRAY_BONES] != null else 0:
+				var b := m.skin.get_bind_bone(a[Mesh.ARRAY_BONES][i])
+				if b < 0:
+					b = sk.find_bone(m.skin.get_bind_name(a[Mesh.ARRAY_BONES][i]))
+				if sk.get_bone_parent(b) >= 0:       # 最上層的骨頭會帶著整個模型轉，看不出關節
+					weight[[sk, b]] = weight.get([sk, b], 0.0) + a[Mesh.ARRAY_WEIGHTS][i]
+	var bones := weight.keys()
+	bones.sort_custom(func(x: Array, y: Array) -> bool: return weight[x] > weight[y])
+	bones = bones.slice(0, 6)
+	if bones.is_empty():
+		return result
+	bones.sort_custom(func(x: Array, y: Array) -> bool: return x[1] < y[1])
+	var area := _aabb()
+	var poses: Array[Callable] = []
+	var names: Array[String] = []
+	for x: Array in bones:
+		var sk: Skeleton3D = x[0]
+		names.append(sk.get_bone_name(x[1]))
+		poses.append(func() -> void:
+			_rest()
+			sk.set_bone_pose_rotation(x[1], sk.get_bone_rest(x[1]).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(60))))
+		poses[-1].call()
+		var now := _points(model)
+		result[names[-1]] = _stretch(now)
+		for p in now:
+			area = area.expand(p)
+	shots.append(await _grid(out.path_join("joints.png"), poses, names, area))
+	shots[-1].merge({"name": "joints", "describe": "關節檢查：每一格把一根骨頭彎 60 度（左上角是骨頭的名稱），其他不動。看彎的地方有沒有塌掉、擠扁、破洞，不該動的部位有沒有被帶走。這不是動作，姿勢不自然沒關係"})
+	return result
+
 ## 逐格量一個動作（每秒 30 格）
 func _measure(clip: String) -> Dictionary:
 	var length := player.get_animation(clip).length
 	var frames := maxi(int(round(length * 30)), 1)
+	var every := ceili(edge_points / 8000.0)         # 點很多的模型抽樣量，不然要等很久
 	var box := _aabb()
 	var m := {"low": INF, "low_at": 0.0, "gap": 0.0, "jump": 0.0, "jump_at": 0.0, "outside": 0.0, "moved": 0.0}
 	var first: PackedVector3Array
@@ -216,7 +295,7 @@ func _measure(clip: String) -> Dictionary:
 	for f in frames + 1:
 		var t := minf(length * f / frames, length - 0.0001)
 		player.seek(t, true)
-		var now := _points(model)
+		var now := _points(model, false, every)
 		if f == 0:
 			first = now
 		var step := 0.0
@@ -250,30 +329,43 @@ func _sheet(clip: String, out: String) -> Dictionary:
 	for t in times:
 		player.seek(minf(t, length - 0.0001), true)
 		var now := _points(model)
+		stretch[clip] = maxf(stretch.get(clip, 0.0), _stretch(now))
 		var b := AABB(now[0], Vector3.ZERO)
 		for p in now:
 			b = b.expand(p)
 		area = b if t == 0.0 else area.merge(b)
+	var poses: Array[Callable] = []
+	var names: Array[String] = []
+	for t in times:
+		poses.append(player.seek.bind(minf(t, length - 0.0001), true))
+		names.append("%s  %.2f s" % [clip, t])
+	var shot := await _grid(out.path_join("anim-%s.png" % clip), poses, names, area)
+	shot.merge({"name": "anim-" + clip, "describe": "動作 %s（%.2f 秒，%s）的 6 個時間點，由左到右、由上到下，左上角寫著秒數。每一格的姿勢都要合理，連起來看得出是這個動作" % [clip, length, "循環" if loops else "播一次"]})
+	return shot
+
+## 擺好每個姿勢各拍一張，拼成 3 欄的一張圖。area：全部姿勢會用到的範圍
+func _grid(path: String, poses: Array[Callable], names: Array[String], area: AABB) -> Dictionary:
 	var c := area.get_center()
 	var size := get_viewport().get_visible_rect().size
-	var sheet := Image.create(int(size.x) / 2 * 3, int(size.y) / 2 * 2, false, Image.FORMAT_RGB8)
+	var w := int(size.x) / 2
+	var h := int(size.y) / 2
+	var sheet := Image.create(w * mini(poses.size(), 3), h * ceili(poses.size() / 3.0), false, Image.FORMAT_RGB8)
 	_set_view({"dir": [0.7, 0.3, 1], "target": [c.x, c.y, c.z], "dist": area.size.length() * 1.5, "axes": false, "human": false})
-	for k in 6:
-		player.seek(minf(times[k], length - 0.0001), true)
-		caption.text = "%s  %.2f s" % [clip, times[k]]
+	for k in poses.size():
+		poses[k].call()
+		caption.text = names[k]
 		for i in 3:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		img.convert(Image.FORMAT_RGB8)
-		img.resize(int(size.x) / 2, int(size.y) / 2)
-		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(k % 3 * img.get_width(), k / 3 * img.get_height()))
+		img.resize(w, h)
+		sheet.blit_rect(img, Rect2i(0, 0, w, h), Vector2i(k % 3 * w, k / 3 * h))
 	caption.text = ""
 	_rest()
-	var file := "anim-%s.png" % clip
-	if sheet.save_png(out.path_join(file)) != OK:
-		push_error("截圖存檔失敗：" + file)
-	return {"name": "anim-" + clip, "file": file, "describe": "動作 %s（%.2f 秒，%s）的 6 個時間點，由左到右、由上到下，左上角寫著秒數。每一格的姿勢都要合理，連起來看得出是這個動作" % [clip, length, "循環" if loops else "播一次"]}
+	if sheet.save_png(path) != OK:
+		push_error("截圖存檔失敗：" + path)
+	return {"file": path.get_file()}
 
 ## 看圖片貼到模型上的部分：spread 是顏色的變化範圍（0 是整片同一色），missing 是沒有烤到（全黑或透明）的比例
 func _textures(path: String) -> Dictionary:

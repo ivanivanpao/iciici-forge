@@ -57,6 +57,14 @@ man.vertex_groups.new(name='leg.L').add(range(40, 48), 1, 'REPLACE')      # 這 
 man.parent = rig
 man.modifiers.new('Armature', 'ARMATURE').object = rig
 ```
+- 平滑的身體（整個是一塊網格）：讓 Blender 自動算權重。身體要靠近骨頭，**手臂、兩腿、軀幹之間要分開**（手臂平舉或斜舉），黏在一起的話彎起來會扯出一片膜：
+```python
+man.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.parent_set(type='ARMATURE_AUTO')      # 會建立頂點群組、修改器和父子關係
+```
+- 截圖裡會有一張 `joints`：每一格把一根骨頭彎 60 度，看關節有沒有塌掉、扯開。
 
 ## anim 做動畫
 - 有骨架的：在 `rig.pose.bones[…]` 上加關鍵影格。骨頭的座標是它自己的：Y 沿著骨頭方向，X 是前後彎的軸。

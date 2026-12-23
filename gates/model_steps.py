@@ -14,7 +14,8 @@ PRESETS = {'prop': ('道具', ()), 'pattern': ('有花紋', ('uv', 'bake', 'text
 # 檢查的上限，寫在 spec.json 的 checks，沒寫就用這裡的；只有你能改
 LIMITS = {'max_bones': 80, 'max_texture': 1024, 'max_uv_overlap': 0.05, 'max_uv_stretch': 0.1, 'max_bake_missing': 0.01, 'uv_tiling': False}
 # 動作的容許值，寫在 checks.motion，單位公尺；沒寫就照模型最長的一邊乘上這裡的比例。個別動作寫在 checks.motion.clips.<動作>
-MOTION_LIMITS = {'below_ground': (0.035, '低於地板'), 'loop_gap': (0.01, '循環的頭尾差'), 'jump': (0.2, '相鄰兩格的移動'), 'outside': (0.75, '超出靜止時的範圍')}
+MOTION_LIMITS = {'below_ground': (0.035, '低於地板'), 'loop_gap': (0.01, '循環的頭尾差'), 'jump': (0.2, '相鄰兩格的移動'), 'outside': (0.75, '超出靜止時的範圍'),
+                 'stretch': (0.07, '一條邊被拉長')}
 CLIP_RE = re.compile(r'[A-Za-z][A-Za-z0-9_]*$')
 IMAGE_EXTS = ('.png', '.jpg', '.jpeg')       # inputs/ 裡可以放的圖片
 SOURCES_MD = 'SOURCES.md'
@@ -252,7 +253,16 @@ def check_motion(spec, size, clips, ground):
         if animations(spec).get(n, {}).get('loop'):
             put(m['gap'] <= max(lim['loop_gap'], m['jump'] if m['jump'] <= lim['jump'] else 0), f"循環的頭尾差 {m['gap']:.3f} 公尺（上限 {lim['loop_gap']:.3f}，或平常一格的移動量）")
         put(m['jump'] <= lim['jump'], f"相鄰兩格最多移動 {m['jump']:.3f} 公尺，在第 {m['jump_at']:.2f} 秒（上限 {lim['jump']:.3f}）")
+        put(m['stretch'] <= lim['stretch'], f"表面最多被拉長 {m['stretch']:.3f} 公尺（上限 {lim['stretch']:.3f}）" + ('，可能有點的權重刷到別的骨頭' if m['stretch'] > lim['stretch'] else ''))
         put(m['outside'] <= lim['outside'], f"最遠超出靜止時的範圍 {m['outside']:.3f} 公尺（上限 {lim['outside']:.3f}）")
+    return bad, good
+
+
+def check_joints(spec, size, joints):
+    """每根骨頭彎 60 度，表面有沒有被扯開。joints：{骨頭: 邊拉長了幾公尺}"""
+    lim, bad, good = motion_limits(spec, '', size)['stretch'], [], []
+    for n, v in joints.items():
+        (good if v <= lim else bad).append(f"關節 {n} 彎 60 度：表面最多被拉長 {v:.3f} 公尺（上限 {lim:.3f}）" + ('，可能有點的權重刷到別的骨頭' if v > lim else ''))
     return bad, good
 
 

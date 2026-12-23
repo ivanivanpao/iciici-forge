@@ -8,7 +8,7 @@ def src(name, f): return (FIX / name / f).read_text('utf-8')
 def spec(name): return json.loads(src(name, 'spec.json'))
 
 
-MAN, DOOR = src('man', 'motion.py'), src('door', 'motion.py')
+MAN, DOOR, SMOOTH = src('man', 'motion.py'), src('door', 'motion.py'), src('smooth', 'motion.py')
 def edit(text, *pairs):
     for a, b in pairs:
         assert text.count(a) == 1, a
@@ -28,7 +28,7 @@ check('規則：動作容許值寫錯會說明', not why({'dive': ok}, motion={'
       and '沒有「speed」' in why({'dive': ok}, motion={'speed': 1}))
 
 # ---------- 關卡：先做好外形，再用各種動作接上去 ----------
-shapes = {n: gate_model(n, src(n, 'build_model.py'), spec(n), (), '--stage', 'shape') for n in ('man', 'door')}
+shapes = {n: gate_model(n, src(n, 'build_model.py'), spec(n), (), '--stage', 'shape') for n in ('man', 'door', 'smooth')}
 check('外形那一段：不用有骨架和動作就能過，並留下 shape.blend', all(r.get('ok') and (o / 'shape.blend').exists() for r, o in shapes.values()), [r for r, _ in shapes.values()])
 
 
@@ -52,11 +52,20 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'moved': ('綁骨架時偷改外形被擋', False, '個點的位置跟通過的外形不同', 'man', edit(MAN, ("    rig = rig_up(bpy.data.objects['Man'])\n", "    rig = rig_up(bpy.data.objects['Man'])\n    bpy.data.meshes['Man'].vertices[20].co.z += .03\n"))),
     'paint': ('做動作時改材質被擋', False, '外觀變了', 'man', MAN + "    bpy.data.materials['shirt'].node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0, 1, 0, 1)\n"),
     'bones': ('骨頭太多被擋', False, '骨頭 7 根（上限 5）', 'man', MAN, {'checks': {'max_bones': 5}}),
+    'smooth': ('平滑的人形、自動權重通過', True, '', 'smooth', SMOOTH),
+    'smear': ('平滑的人形有點的權重刷到別的骨頭被擋', False, '可能有點的權重刷到別的骨頭', 'smooth', edit(SMOOTH, ("    clip(rig, 'walk'", """    man = bpy.data.objects['Man']
+    hand = max(man.data.vertices, key=lambda v: v.co.x).index
+    for g in man.vertex_groups:
+        g.remove([hand])
+    man.vertex_groups['leg.R'].add([hand], 1, 'REPLACE')
+    clip(rig, 'walk'"""))),
+    'rig': ('只綁骨架、不做動畫：通過', True, '', 'man', edit(MAN[:MAN.index("    clip(rig, 'idle'")], ("    rig = rig_up(", '    rig_up(')), {'steps': {'rig': 'script'}, 'contract': {k: v for k, v in spec('man')['contract'].items() if k != 'animations'}}),
     'free': ('人類放寬某個動作的地板限制：通過', True, '', 'man', edit(MAN, ('-.85 * (1 - math.cos(s))', '-.85 * (1 - math.cos(s)) - .15')), {'checks': {'motion': {'clips': {'walk': {'below_ground': .5}}}}}),
 }
 done = gate_cases(CASES, motion)
 res, out_ = done['m-ok']
-check('關卡：每個動作有一張連續圖，不重拍外形的角度', [s['file'] for s in res.get('shots', [])] == ['anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and all((out_ / s['file']).stat().st_size > 20000 for s in res['shots']), res)
+check('關卡：每個動作有一張連續圖，有骨架的多一張關節檢查，不重拍外形的角度', [s['file'] for s in res.get('shots', [])] == ['joints.png', 'anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and all((out_ / s['file']).stat().st_size > 20000 for s in res['shots']), res)
+check('關卡：只綁骨架時，拍關節檢查給審查者看；沒有骨架的門不拍', [s['file'] for s in done['rig'][0].get('shots', [])] == ['joints.png'] and [s['file'] for s in done['d-ok'][0].get('shots', [])] == ['anim-close.png', 'anim-open.png'], done['rig'][0])
 import glb as GLB
 check('關卡：循環的動作由工具加上 -loop，Godot 才會自動循環', set(GLB.facts(out_ / 'model.glb')['clips']) == {'idle-loop', 'walk-loop', 'wave'})
 
@@ -78,7 +87,7 @@ calls = fake_calls(); roles = ['審查' if c['tools'] == 'Read' else '動作' if
 check('兩段：外形過了接著做動作；動作沒過只重做動作，外形沒有重新審查', st['state'] == 'approved' and roles == ['外形', '審查', '動作', '動作', '審查'] and [h['stage'] for h in st['history']] == ['shape', 'motion', 'motion'], (st, roles, out[-1500:]))
 check('兩段：動作開發者拿到外形的物件清單、做法和上一輪量到的數字', '| Man | 56 |' in calls[2]['prompt'] and 'keyframe_insert' in calls[2]['prompt'] and '動作 walk：最低點 -0.' in calls[3]['prompt']
       and '骨架和動作是下一段的事' in calls[0]['prompt'], calls[2]['prompt'][-1500:])
-check('兩段：審查者看動作時只拿到連續圖，並知道不要挑外形', [f for f in calls[4]['files'] if f.endswith('.png')] == ['anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and '只審查動作' in calls[4]['shots_md'], calls[4]['files'])
+check('兩段：審查者看動作時只拿到連續圖，並知道不要挑外形', [f for f in calls[4]['files'] if f.endswith('.png')] == ['anim-idle.png', 'anim-walk.png', 'anim-wave.png', 'joints.png'] and '只審查動作' in calls[4]['shots_md'], calls[4]['files'])
 rep = (ws / 'REPORT.md').read_text('utf-8')
 check('兩段：報告分得出外形和動作', '| 1 | 外形 |' in rep and '| 3 | 動作 |' in rep, rep)
 
@@ -124,6 +133,28 @@ st, _ = last_run('model-door-')
 check('動作由你做：放好 motion.blend 就檢查並審查動作，沒有叫模型 AI', st['state'] == 'approved' and [c['tools'] for c in fake_calls()] == ['Read'], (st, out[-1500:]))
 rc, out = orch('release', 'door')
 check('門：發布成功', rc == 0, out[-400:])
+
+# ---------- 平滑的人形：AI 做完，你在 Blender 修權重再接回來 ----------
+sd = add_model('smooth', src('smooth', 'spec.json'), None, '# 人形')
+dev_files(r1=('build_model.py', src('smooth', 'build_model.py')), m1=('motion.py', SMOOTH))
+rc, out = orch('model', 'smooth', scenario='files', FAKE_DEV=str(dev))
+st, ws = last_run('model-smooth-'); first = st['state']
+(TMP / 'fix.py').write_text('''import bpy
+man, rig = bpy.data.objects['Man'], bpy.data.objects['Rig']
+bpy.context.scene.frame_set(9)                       # 停在走路的途中存檔，工具要會放回原本的姿勢
+knee = [v.index for v in man.data.vertices if v.co.z < .2 and v.co.x > 0]
+man.vertex_groups['leg.L'].add(knee, 1, 'REPLACE')
+bpy.ops.wm.save_as_mainfile(filepath=%r)
+''' % str(sd / 'motion.blend'), 'utf-8')
+code = ("import bpy,runpy;bpy.ops.wm.open_mainfile(filepath=%r);runpy.run_path(%r)['animate']();runpy.run_path(%r)") % (str(ws / 'shape' / 'shape.blend'), str(sd / 'motion.py'), str(TMP / 'fix.py'))
+subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', '--python-expr', code], capture_output=True, stdin=subprocess.DEVNULL)
+ss = spec('smooth'); ss['steps'] = {'rig': 'manual', 'anim': 'manual'}
+(sd / 'spec.json').write_text(json.dumps(ss, ensure_ascii=False), 'utf-8')
+clear_calls()
+rc, out = orch('model', 'smooth', scenario='ok')
+st, _ = last_run('model-smooth-')
+rc, rel = orch('release', 'smooth')
+check('平滑的人形：AI 做的通過；改成你修過權重的 motion.blend，外形不重做，只審查一次就能發布', first == 'approved' and st['state'] == 'approved' and len(fake_calls()) == 1 and rc == 0, (first, st, out[-1500:], rel[-300:]))
 
 # ---------- 遊戲：先用方塊的假動作寫程式，再換真模型 ----------
 make_game(GAME)

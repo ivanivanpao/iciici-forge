@@ -1533,7 +1533,7 @@ def shape_hashes(d, refs):
     spec = json.loads(read(d / 'spec.json'))
     spec.pop('pause_after_shape', None)
     spec['steps'] = {k: v for k, v in spec['steps'].items() if k not in MOTION}
-    for part, keys in (('contract', ('animations',)), ('checks', ('motion', 'max_bones', 'max_stretch'))):
+    for part, keys in (('contract', ('animations',)), ('checks', ('motion', 'max_bones'))):
         spec[part] = {k: v for k, v in (spec.get(part) or {}).items() if k not in keys}
     return {**spec_hashes(d, refs), 'spec.json': fingerprint(json.dumps(spec, sort_keys=True)), 'spec.md': fingerprint(split_motion(read(d / 'spec.md'))[0]),
             'human-feedback.md': fingerprint(split_motion(read(d / 'human-feedback.md'))[0])}
