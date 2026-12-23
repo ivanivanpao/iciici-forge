@@ -1146,9 +1146,10 @@ def cmd_status(args):
             cur = source_file(d).exists() and sha256(source_file(d)) == rel.get('source_sha256')
             relt = f"v{rel['version']}" + ('（dry-run 假通過）' if rel.get('dry_run') else '') + ('' if same else '（發布檔被改動！）') + ('' if cur else '（工坊版本比發布版新）')
         print(f'  {d.name:12s} {source_kind(d):6s} 最近一次工坊迴圈：{run:10s} 發布：{relt}')
-    miss = [m for m in CFG.get('uses_models', []) if not released_info(m)]
     print('遊戲用到的模型：', CFG.get('uses_models', []))
-    print('整體檢查（run）：', '模型都發布了' if not miss else f'被擋住（尚未發布：{miss}）；寫程式（code）不用等模型')
+    for k, text in (('code', '程式（關卡 1B）'), ('run', '整體（關卡 2）')):
+        bad = game_problems(k) or [p for p in [approval_problem(k)] if p]
+        print(f'{text}：', '通過，而且之後沒有再改過' if not bad else '；'.join(bad))
 
 
 # =====================================================================
@@ -1206,6 +1207,8 @@ def released_problems():
             bad.append(f'模型 {m} 尚未發布（或已撤回）')
         elif not f.exists() or sha256(f) != info['sha256']:
             bad.append(f'模型 {m} 的發布檔與紀錄不符（被改動過）')
+        elif released_contract(m) != contracts()[m]:
+            bad.append(f'模型 {m} 發布之後，spec.json 的接合規格（contract）又改過。請重新做到通過、重新發布')
     return bad
 
 
@@ -1279,9 +1282,9 @@ def models_context(kind='run'):
 
 
 # ---------- 過關紀錄 ----------
-def approval_file(kind):
-    """關卡 1B 通過的紀錄是 code-approved.json，關卡 2 是 game-approved.json"""
-    return WS / {'code': 'code-approved.json', 'run': 'game-approved.json'}[kind]
+def approval_file(kind, dry=False):
+    """關卡 1B 通過的紀錄是 code-approved.json，關卡 2 是 game-approved.json。乾跑另外存一份，不會蓋掉真的通過紀錄"""
+    return WS / ({'code': 'code-approved', 'run': 'game-approved'}[kind] + ('.dry' if dry else '') + '.json')
 
 
 def code_fingerprint(ref='HEAD'):
@@ -1297,14 +1300,57 @@ def save_approval(kind, status):
          'code': code_fingerprint(), 'contracts': json.loads(read(assets / 'contracts.json')), 'dry_run': status['dry_run'],
          'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {},
          'approved_at': datetime.datetime.now().isoformat(timespec='seconds')}
-    approval_file(kind).write_text(json.dumps(d, ensure_ascii=False, indent=2), 'utf-8')
+    approval_file(kind, status['dry_run']).write_text(json.dumps(d, ensure_ascii=False, indent=2), 'utf-8')
 
 
-def load_approval(kind):
+def load_approval(kind, dry=False):
     try:
-        return json.loads(approval_file(kind).read_text('utf-8'))
+        return json.loads(approval_file(kind, dry).read_text('utf-8'))
     except (OSError, ValueError):
         return None
+
+
+def user_ref():
+    """你的程式在哪個分支：平常是目前的分支；上次被強制停止、停在 auto/ 分支時，是紙條記的原本分支"""
+    cur = git_ok('rev-parse', '--abbrev-ref', 'HEAD')
+    if cur.startswith('auto/'):
+        try:
+            note = json.loads(read(branch_note(), '{}') or '{}')
+        except ValueError:
+            note = {}
+        if note.get('project') == str(PROJECT) and note.get('base'):
+            return note['base']
+    return 'HEAD'
+
+
+def approval_problem(kind, dry=False):
+    """你現在的程式是不是通過關卡的那一份（kind：code 關卡 1B、run 關卡 2）。是就回傳 None，不是就回傳原因。
+    dry：乾跑時，乾跑的通過紀錄也算"""
+    gate, cmd = {'code': ('關卡 1B（寫程式）', 'code'), 'run': ('關卡 2（組合）', 'run')}[kind]
+    found = [a for a in ([load_approval(kind, True)] if dry else []) + [load_approval(kind)] if a]
+    if not found:
+        return f'程式還沒通過{gate}。先執行 {cmd}' + ('（乾跑的通過不算）' if load_approval(kind, True) else '')
+    why = ''
+    for a in found:
+        try:
+            ref = user_ref()
+            if a['code'] != code_fingerprint(ref):
+                merged = subprocess.run(GIT + ['merge-base', '--is-ancestor', a['commit'], ref], cwd=PROJECT, capture_output=True).returncode == 0
+                why = f'你的程式在通過{gate}之後又改過。請重新執行 {cmd}' if merged else \
+                      f"通過{gate}的程式還在 {a['branch']} 分支，沒有合併到你的分支。看過之後先合併：git -C \"{PROJECT}\" merge {a['branch']}（不想要那一份，就重新執行 {cmd}）"
+                continue
+        except RuntimeError as e:
+            return f'遊戲資料夾的 git 有問題：{e}'
+        now = contracts()
+        diff = sorted(m for m in {*now, *a['contracts']} if now.get(m) != a['contracts'].get(m))
+        if diff:
+            why = f"接合規格在通過{gate}之後改過：{'、'.join(diff)}。請重新執行 {cmd}"
+            continue
+        if kind == 'run' and a['models'] != {m: (released_info(m) or {}).get('sha256') for m in now}:
+            why = '用到的模型在通過關卡 2 之後重新發布或撤回過。請重新執行 run'
+            continue
+        return None
+    return why
 
 
 # ---------- 遊戲資料夾的 git 分支 ----------
@@ -1452,6 +1498,8 @@ def game_flow(kind, args):
     dry = args.dry_run
     rounds = args.rounds or CFG['max_rounds']
     problems = game_problems(kind)
+    if kind == 'run' and not problems:
+        problems = [p for p in [approval_problem('code', dry)] if p]      # 兩邊各自過關才能組合
     if problems:
         print(f'{KIND_TEXT[kind]}還不能開始：')
         [print('  -', p) for p in problems]

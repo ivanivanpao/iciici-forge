@@ -12,6 +12,8 @@ TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'    # 範例塔：真的
 FIXTURE_GAME = REAL / 'tests' / 'fixtures' / 'game'         # 按空白鍵計數、中間放一座塔的小遊戲（疊在遊戲範本上）
 PY = sys.executable
 TMP = Path(tempfile.mkdtemp(prefix='flow-test-')).resolve()  # 這次測試的暫存資料夾
+(TMP / 'temp').mkdir()                                      # 工具自己的暫存檔也放在這次測試的資料夾裡：同時跑的幾組測試才不會看到彼此的檔案
+tempfile.tempdir = os.environ['TEMP'] = os.environ['TMP'] = str(TMP / 'temp')
 SB = TMP / 'sb'                                             # 工具副本
 PJ = SB / 'projects' / 't'                                  # 副本裡的測試專案
 GAME = PJ / 'game'

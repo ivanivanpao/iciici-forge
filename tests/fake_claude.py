@@ -53,6 +53,11 @@ if mode == 'acceptEdits':                       # 開發者
     if sc == 'game_break' and rnd == 2:
         assert '次數應該是 1' in prompt, prompt[-3000:]
         p = game / 'main.gd'; p.write_text(p.read_text('utf-8').replace('\t\tpass\n', '\t\tcounter.add()\n'), 'utf-8')
+    if sc == 'game_swap_model' and rnd == 2:    # 組合時偷換遊戲裡的模型（run 的第 1 輪不叫開發者，所以在第 2 輪）
+        (game / 'assets' / 'models' / 'tower' / 'model.glb').write_bytes(b'CHEAT')
+    if sc == 'game_fix_hit' and rnd == 2:       # 接合問題：照回饋把情境用的射線以外的程式改好（這裡只留下記號，證明收到了回饋）
+        assert '接合問題' in prompt, prompt[-3000:]
+        p = game / 'main.gd'; p.write_text(p.read_text('utf-8') + '\n# got integration feedback\n', 'utf-8')
     if sc == 'model_tower':                     # 真的寫出一個會過關的模型（範例塔）
         (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
     if sc == 'model_slow':                      # 偷改驗收清單後一直不結束：模擬「開發者工作到一半，你按了介面的停止」
