@@ -61,7 +61,7 @@ game-dev-flow/                  ← 工具本身
         │   │     human-feedback.md  ← 你對這個模型的意見（第一次在介面編輯時才建立）
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
         │   │     motion.py 或 motion.blend  ← 有勾骨架、動畫才有：第二段，AI 寫的腳本或你在 Blender 做的
-        │   │     inputs/       ← （選用）你或素材提供的圖片，和 SOURCES.md（來源、作者、授權）
+        │   │     inputs/       ← （選用）你或素材提供的圖片，和 SOURCES.md（來源、作者、授權）；_old/ 是換掉的舊圖片
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
         ├── sounds/             ← 有音效功能的專案才有：sounds.json（清單、來源、授權）、<名稱>.wav／ogg／mp3、_released/（發布區）、_old/（換掉的舊檔）
@@ -135,6 +135,7 @@ game-dev-flow/                  ← 工具本身
 
 步驟寫 `manual` 或 `asset` 時，把檔案放進 `models/<名稱>/inputs/`，工具會先載入 Blender，AI 的腳本只用檔名取用，不能自己讀檔。
 
+- 介面的模型頁可以直接選圖片、填來源和授權，會放進這個資料夾、寫進 `SOURCES.md`。
 - 貼圖：放 png 或 jpg。沒勾烘焙的話，每一張都一定要用到。
 - 用到別人的素材（`asset`）時，在 `inputs/SOURCES.md` 每個檔案寫一列，**四格都要填**，沒寫齊不能開工。匯出遊戲時會寫進 `CREDITS.txt`。
 

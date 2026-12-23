@@ -116,6 +116,29 @@ def asset_rows(d):
     return out
 
 
+def set_asset_rows(text, rows):
+    """把 {檔案: {source, author, license}} 寫進 SOURCES.md 的內容，回傳新的內容。已經有的那一列直接換掉，沒有的接在表格最後，
+    值是 None 就拿掉那一列；你在表格以外寫的文字都不動"""
+    for n, r in rows.items():
+        if any(c in v for v in (n, *(r or {}).values()) for c in '|\r\n【】`'):
+            raise ValueError(f'{n}：檔名和來源、作者、授權裡不能有 |、【】、` 或換行')
+    line = lambda n: '| ' + ' | '.join((n, *(rows[n].get(k, '').strip() for k in ('source', 'author', 'license')))) + ' |'
+    name = lambda l: l.strip().strip('|').split('|')[0].strip().strip('`') if l.strip().startswith('|') else None
+    out, done = [], set()
+    for l in text.splitlines():
+        n = name(l)
+        if n not in rows or n in done:
+            out.append(l)
+        else:
+            done.add(n)
+            out += [line(n)] if rows[n] is not None else []
+    new = [line(n) for n in rows if n not in done and rows[n] is not None]
+    if new and not any(name(l) == '檔案' for l in out):
+        out += ([''] if out and out[-1].strip() else []) + SOURCES_HEAD.splitlines()
+    last = max((i for i, l in enumerate(out) if l.strip().startswith('|')), default=len(out) - 1)
+    return '\n'.join(out[:last + 1] + new + out[last + 1:]) + '\n'
+
+
 def input_problems(spec, d):
     """你或素材提供的檔案還沒放好、來源和授權沒寫"""
     s, manual = steps_of(spec) or {}, spec.get('source') == 'manual'

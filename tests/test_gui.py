@@ -1,11 +1,12 @@
 """介面（gui/server.py、index.html）的測試。網頁用 Windows 內建的 Edge 在背景打開（不開視窗），另外會開一次 Godot 檢視器"""
-import urllib.request
+import base64, urllib.request
 from common import *
 
 O = load_orch()
 mcl = PJ / 'checks' / 'model-checklist.md'
 add_model('axe', spec_json('axe', [-1, -1, -1], [1, 1, 1]))
 add_model('box', spec_json('box', [-3, -3, -3], [3, 3, 3], [{**ISO, 'describe': '方塊'}]), box_py(0.3, 0.3, 0.3))
+add_model('photo', json.dumps({**json.loads(spec_json('photo', [-1, -1, -1], [1, 1, 1])), 'steps': {'uv': 'script', 'texture': 'asset'}}))
 (add_model('refcar', spec_json('refcar', [-0.15] * 3, [0.15] * 3, [{**ISO, 'describe': '車'}]), box_py(0.3, 0.3, 0.3)) / 'ref.png').write_bytes(png1x1())
 # 一個真的發布過的 manual 模型（.blend 用腳本存出來）
 mspec = json.loads((TOWER / 'spec.json').read_text('utf-8')); mspec.update(name='handmade', source='manual')
@@ -31,6 +32,10 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   r.env = [...document.querySelectorAll('#env .tag')].map(x => x.textContent + (x.classList.contains('ok') ? '+' : '-'));
   r.stages = [...document.querySelectorAll('.stage')].map(x => x.innerText.replace(/\\s+/g, ' ').trim());
   document.querySelector('.mcard[data-name="box"]').click(); r.model = CUR_MODEL; r.boxHead = $('m-head').innerText;
+  pickModel('photo'); r.srcNames = [...document.querySelectorAll('#m-inputs .src b')].map(b => b.textContent);
+  const box = document.querySelector('#m-inputs [data-k=license]'); r.srcLicense = box.value; box.value = 'CC0'; box.oninput();
+  pickModel('box'); r.noInputs = !$('m-inputs') && $('m-head').innerText.includes('選擇圖片'); pickModel('photo'); r.srcKept = document.querySelector('#m-inputs [data-k=license]').value;
+  await saveSources(); r.srcSaved = OV.models.find(m => m.name === 'photo').inputs;
   pickModel('handmade'); r.manualHead = $('m-head').innerText; r.manualFiles = [...document.querySelectorAll('#m-editor .tabs button')].map(b => b.textContent);
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
@@ -114,6 +119,38 @@ try:
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1'); rm(PJ / 'models' / 'gm2')
     check('S4 .blend 不能當文字開啟', api('/api/file?path=models/handmade/source.blend')[0] in (400, 403, 404))
 
+    # ---------- 選擇圖片：參考圖、素材 ----------
+    b64 = lambda d: base64.b64encode(d).decode()
+    pic = lambda kind, name, data=png1x1(), **more: api('/api/model/picture', {'model': 'photo', 'kind': kind, 'name': name, 'data': b64(data), **more})
+    pd = PJ / 'models' / 'photo'
+    got = [pic('ref', '我的 照片.PNG'), pic('ref', 'side view.png'), pic('ref', 'ref-top.png')]
+    check('選擇圖片：參考圖自動取成 ref 開頭的檔名，工具認得', [g[1] for g in got] == [{'saved': n} for n in ('ref.png', 'ref-side-view.png', 'ref-top.png')] and [p.name for p in O.ref_images(pd)[0]] == ['ref.png', 'ref-side-view.png', 'ref-top.png'], got)
+    pic('ref', 'four.png')
+    check('選擇圖片：參考圖第 5 張、太大、內容不是圖片、格式不收、模型不存在，都擋下', [pic('ref', 'five.png')[0], pic('ref', 'ref.png', b'x' * (O.REF_MAX_BYTES + 1), replace=True)[0], pic('input', 'a.png', b'MZ hello')[0], pic('input', 'a.webp')[0],
+          pic('input', 'a.png', b'')[0], api('/api/model/picture', {'model': '../photo', 'kind': 'input', 'name': 'a.png', 'data': b64(png1x1())})[0], api('/api/model/picture', {'model': 'photo', 'kind': '..', 'name': 'a.png', 'data': b64(png1x1())})[0]] == [400] * 7
+          and len(O.ref_images(pd)[0]) == 4 and not (pd / 'inputs').exists())
+    other = png1x1() + b'2'
+    got = [pic('input', '../../wood|a.png'), pic('input', 'wood.png'), pic('input', 'wood.png', other), pic('input', 'wood.png', other, replace=True)]
+    check('選擇圖片：素材放進 inputs/，檔名裡的路徑和特殊字元拿掉；同名的先問，換掉的舊檔搬到 _old', [g[1] for g in got] == [{'saved': 'wood-a.png'}, {'saved': 'wood.png'}, {'exists': 'wood.png'}, {'saved': 'wood.png'}]
+          and (pd / 'inputs' / 'wood.png').read_bytes() == other and (pd / 'inputs' / '_old' / 'wood.png').read_bytes() == png1x1() and sorted(p.name for p in pd.parent.parent.rglob('wood*')) == ['wood-a.png', 'wood.png', 'wood.png'], got)
+    check('介面拿得到素材圖片，拿不到 inputs/ 的其他檔案', http_status('/input/photo/wood.png') == (200, 'image/png') and http_status('/input/photo/SOURCES.md')[0] == 404 and http_status('/input/photo/..%2Fspec.json')[0] == 404
+          and http_status('/input/photo/wood.png', token_q=False)[0] == 403)
+    removed = [api('/api/model/picture/remove', {'model': 'photo', 'kind': k, 'name': n})[0] for k, n in (('input', 'wood-a.png'), ('ref', 'ref-four.png'), ('input', '../spec.json'), ('ref', 'spec.json'))]
+    check('移除圖片：搬到 _old，不刪除；不是圖片的檔案不能移除', removed == [200, 200, 400, 400] and (pd / 'inputs' / '_old' / 'wood-a.png').exists() and (pd / '_old' / 'ref-four.png').exists() and (pd / 'spec.json').exists(), removed)
+
+    # ---------- 素材授權的欄位 ----------
+    inp = lambda: next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'photo')['inputs']
+    src = pd / 'inputs' / 'SOURCES.md'
+    save = lambda rows: api('/api/model/sources', {'model': 'photo', 'rows': rows})[0]
+    check('素材授權：還沒填會列出缺什麼', '素材 wood.png 沒有寫來源、作者、授權' in inp()['problems'][0], inp())
+    src.write_text('# 我的筆記\n\n| 檔案 | 來源（網址或怎麼來的） | 作者 | 授權 |\n|---|---|---|---|\n| `old.png` | 自己拍的 | 我 | CC0 |\n\n最後一行不要動\n', 'utf-8')
+    code_ = save({'wood.png': {'source': 'https://example.org/w', 'author': '小明', 'license': ''}})
+    check('素材授權：填好的欄位寫進原本的表格，自己寫的字都還在；少一格仍不能開工', code_ == 200 and src.read_text('utf-8') == '# 我的筆記\n\n| 檔案 | 來源（網址或怎麼來的） | 作者 | 授權 |\n|---|---|---|---|\n| `old.png` | 自己拍的 | 我 | CC0 |\n'
+          '| wood.png | https://example.org/w | 小明 |  |\n\n最後一行不要動\n' and inp()['problems'] == ['素材 wood.png 沒有寫授權：請填在 inputs/SOURCES.md'], (src.read_text('utf-8'), inp()['problems']))
+    save({'old.png': None})
+    check('素材授權：拿掉一列；內容有 | 或換行、格式不對時不存', 'old.png' not in src.read_text('utf-8') and inp()['rows'] == {'wood.png': {'source': 'https://example.org/w', 'author': '小明', 'license': ''}}
+          and [save({'wood.png': {'author': 'a|b'}}), save({'wood.png': {'author': 'a\nb'}}), save({'wood.png': {'x': 'a'}}), save([])] == [400] * 4, inp())
+
     # #23 名稱有引號、括號的資料夾（可能是 AI 建的）不會出現在介面上，避免變成網頁裡的程式碼
     bad_m, bad_r = PJ / 'models' / "x'),alert(1),('", PJ / 'workspace' / "r'),alert(1),('"
     bad_m.mkdir(); (bad_m / 'spec.json').write_text('{}', 'utf-8'); bad_r.mkdir()
@@ -169,8 +206,10 @@ try:
     import html as html_
     r = json.loads(html_.unescape(m_[1])) if m_ else {}
     check('S4 網頁打得開、沒有任何錯誤', r and r['errors'] == [], r.get('errors') if r else dom[-1500:])
-    r = r or dict.fromkeys(('tabs', 'env', 'stages', 'model', 'boxHead', 'manualHead', 'manualFiles', 'code', 'run', 'order', 'pick', 'queue', 'settings'), '')
+    r = r or dict.fromkeys(('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved', 'tabs', 'env', 'stages', 'model', 'boxHead', 'manualHead', 'manualFiles', 'code', 'run', 'order', 'pick', 'queue', 'settings'), '')
     check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型', r['model'] == 'box', r['model'])
+    check('素材的欄位：一個檔案一組；換到別的模型再回來，沒存的修改還在；存檔後可以開工', r['srcNames'] == ['wood.png'] and r['srcLicense'] == '' and r['noInputs'] is True and r['srcKept'] == 'CC0' and r['srcSaved'] and r['srcSaved']['problems'] == []
+          and r['srcSaved']['rows']['wood.png']['license'] == 'CC0', {k: r[k] for k in ('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved')})
     check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
           and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
     check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))

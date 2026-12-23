@@ -251,15 +251,112 @@ def sounds_state(O):
     return out
 
 
+PICTURE_MAGIC = {'.png': b'\x89PNG\r\n\x1a\n', '.jpg': b'\xff\xd8\xff', '.jpeg': b'\xff\xd8\xff', '.webp': b'RIFF'}
+INPUT_MAX_BYTES = 40 * 1024 * 1024           # 素材圖片每張上限；參考圖的上限在協調器（REF_MAX_BYTES）
+
+
+def model_dir(name):
+    if name not in model_names():
+        raise ValueError(f'找不到模型 {name}')
+    return models_dir() / name
+
+
+def put_aside(O, p):
+    """換掉或移除圖片時，舊的搬到旁邊的 _old/，不刪除"""
+    if p.exists():
+        old = p.parent / '_old'; old.mkdir(exist_ok=True)
+        to, n = old / p.name, 2
+        while to.exists():
+            to, n = old / f'{p.stem}-{n}{p.suffix}', n + 1
+        with O.user_write(p, to):
+            p.rename(to)
+
+
+def picture_place(O, d, kind, name):
+    """選的圖片要存成哪個檔案。參考圖的檔名一定是 ref 開頭；素材用原本的檔名"""
+    f = Path(str(name).replace('\\', '/')).name
+    stem, ext = re.sub(r'[\s|【】\'"<>`\\&#%?*:]+', '-', Path(f).stem).strip('-. '), Path(f).suffix.lower()
+    import model_steps as S
+    exts = O.REF_EXTS if kind == 'ref' else S.IMAGE_EXTS
+    if ext not in exts:
+        raise ValueError(f"{f}：只收 {'、'.join(e[1:] for e in exts)}")
+    if kind != 'ref':
+        return d / 'inputs' / ((stem or 'image') + ext)
+    if stem.lower().startswith('ref'):
+        return d / (stem + ext)
+    taken = {p.stem.lower() for p in d.iterdir()}
+    return d / (f"ref-{stem or 'image'}{ext}" if 'ref' in taken else 'ref' + ext)
+
+
+def add_picture(b):
+    """從介面選一張圖片放進模型資料夾。kind：ref 參考圖、input 素材。已經有同名的檔案時，沒有 replace 就先不換，回傳 exists 讓網頁問你"""
+    O = orch(); d, kind = model_dir(b.get('model')), b.get('kind')
+    if kind not in ('ref', 'input'):
+        raise ValueError('圖片的用途只能是 ref 或 input')
+    data = base64.b64decode(b.get('data') or '', validate=True)
+    p = picture_place(O, d, kind, b.get('name') or '')
+    top = O.REF_MAX_BYTES if kind == 'ref' else INPUT_MAX_BYTES
+    if not data or len(data) > top:
+        raise ValueError(f"{b.get('name')}：是空的，或超過 {top // 1024 // 1024} MB")
+    if not data.startswith(PICTURE_MAGIC[p.suffix.lower()]):
+        raise ValueError(f"{b.get('name')}：內容不是 {p.suffix[1:]} 圖片")
+    if kind == 'ref' and not p.exists() and len(O.ref_images(d)[0]) >= O.REF_MAX:
+        raise ValueError(f'參考圖最多 {O.REF_MAX} 張，請先移除一張')
+    if p.exists():
+        if p.read_bytes() == data:
+            return {'saved': p.name}
+        if not b.get('replace'):
+            return {'exists': p.name}
+        put_aside(O, p)
+    p.parent.mkdir(exist_ok=True)
+    with O.user_write(p):
+        p.write_bytes(data)
+    return {'saved': p.name}
+
+
+def remove_picture(b):
+    """從模型移除一張參考圖或素材：搬到 _old/，不刪除"""
+    O = orch(); d = model_dir(b.get('model'))
+    p = picture_file(O, d, b.get('kind'), b.get('name'))
+    if not p:
+        raise ValueError('找不到這張圖片')
+    put_aside(O, p)
+    return {'saved': True}
+
+
+def picture_file(O, d, kind, name):
+    """模型的參考圖或素材圖片；不在清單上的檔案一律回傳 None"""
+    import model_steps as S
+    if kind == 'ref':
+        use, skip = O.ref_images(d)
+        return d / name if name in [p.name for p in use] + [f for f, _ in skip] else None
+    return next((p for p in S.input_files(d) if kind == 'input' and p.name == name and p.suffix.lower() in S.IMAGE_EXTS), None)
+
+
+def save_sources(b):
+    """素材的來源、作者、授權：把網頁填的欄位寫進 inputs/SOURCES.md"""
+    O = orch(); d, rows = model_dir(b.get('model')), b.get('rows')
+    import model_steps as S
+    keys = {'source', 'author', 'license'}
+    if not isinstance(rows, dict) or not all(isinstance(n, str) and n.strip() and (r is None or isinstance(r, dict) and set(r) <= keys and all(isinstance(v, str) for v in r.values())) for n, r in rows.items()):
+        raise ValueError('素材來源的格式錯誤')
+    f = d / 'inputs' / S.SOURCES_MD
+    write_text(f, S.set_asset_rows(f.read_text('utf-8-sig') if f.is_file() else SOURCES_MD.format(title=d.name, head=S.SOURCES_HEAD), rows))
+    return {'saved': True}
+
+
 def inputs_state(O, d):
     """模型用到你或素材提供的檔案時：inputs/ 裡有什麼、還缺什麼；用不到是 None"""
     import model_steps as S
     if not {'manual', 'asset'} & set((O.model_steps(d) or {}).values()):
         return None
     try:
-        return {'files': [p.name for p in S.input_files(d) if p.name != S.SOURCES_MD], 'problems': S.input_problems(json.loads((d / 'spec.json').read_text('utf-8')), d)}
+        steps = O.model_steps(d)
+        files = [{'name': p.name, 'image': p.suffix.lower() in S.IMAGE_EXTS, 'v': int(p.stat().st_mtime)} for p in S.input_files(d) if p.name != S.SOURCES_MD]
+        return {'files': files, 'rows': S.asset_rows(d), 'problems': S.input_problems(json.loads((d / 'spec.json').read_text('utf-8')), d), 'licenses': O.SOUND_LICENSES,
+                'pictures': steps.get('texture') in ('manual', 'asset') and O.source_kind(d) != 'manual', 'asset': 'asset' in steps.values()}
     except (ValueError, OSError) as e:       # 檔案改壞了也要看得到其他頁面
-        return {'files': [], 'problems': [str(e)]}
+        return {'files': [], 'rows': {}, 'problems': [str(e)], 'licenses': O.SOUND_LICENSES, 'pictures': False, 'asset': False}
 
 
 def overview():
@@ -723,8 +820,9 @@ class H(BaseHTTPRequestHandler):
             return self._serve_ws(unquote(u.path[4:]))
         if u.path.startswith('/sound/'):
             return self._serve_sound(unquote(u.path[7:]))
-        if u.path.startswith('/ref/'):
-            return self._serve_ref(unquote(u.path[5:]))
+        if u.path.startswith(('/ref/', '/input/')):
+            kind, _, rest = u.path[1:].partition('/')
+            return self._serve_picture(kind, unquote(rest))
         if not self._guard():
             return
         try:
@@ -767,9 +865,9 @@ class H(BaseHTTPRequestHandler):
         ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8'}.get(p.suffix, 'image/png')
         self._send(200, p.read_bytes(), ctype)
 
-    def _serve_ref(self, rel):
-        """唯讀提供模型的參考圖（/ref/<模型>/<檔名>，給模型頁預覽用；圖片無法帶標頭，所以 token 放網址）。
-        只認協調器認得的參考圖檔名（ref 開頭的 png／jpg／webp），模型資料夾裡的其他檔案一律拿不到"""
+    def _serve_picture(self, kind, rel):
+        """唯讀提供模型的參考圖（/ref/<模型>/<檔名>）和素材圖片（/input/<模型>/<檔名>），給模型頁預覽用；圖片無法帶標頭，所以 token 放網址。
+        只認協調器認得的參考圖檔名（ref 開頭的 png／jpg／webp）和 inputs/ 裡的圖片，模型資料夾裡的其他檔案一律拿不到"""
         if not self._guard(token_in_query=True):
             return
         parts = rel.split('/')
@@ -777,12 +875,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {'error': '找不到'})
         d = models_dir() / parts[0]
         try:
-            use, skip = orch().ref_images(d)
+            p = picture_file(orch(), d, kind, parts[1])
         except Exception as e:
             return self._send(400, {'error': f'讀取設定失敗：{e}'})
-        if parts[1] not in [p.name for p in use] + [f for f, _ in skip]:
+        if not p:
             return self._send(404, {'error': '找不到'})
-        p = d / parts[1]
         ctype = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}[p.suffix.lower()]
         self._send(200, p.read_bytes(), ctype)
 
@@ -842,6 +939,9 @@ class H(BaseHTTPRequestHandler):
                 if st and st['run'] == b.get('id'):
                     (ws_dir() / st['run'] / 'seen.txt').write_text('', 'utf-8')
                 return self._send(200, {'saved': True})
+            if u.path in ('/api/model/picture', '/api/model/picture/remove', '/api/model/sources'):
+                pdir()
+                return self._send(200, {'picture': add_picture, 'remove': remove_picture, 'sources': save_sources}[u.path.rsplit('/', 1)[1]](b))
             if u.path == '/api/sounds/save':
                 pdir(); O = orch()
                 if not O.sounds_on():

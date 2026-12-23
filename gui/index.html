@@ -172,6 +172,8 @@ audio{height:34px;max-width:100%}
 .md pre code{padding:0;background:none;border:0}
 .md table{width:auto;margin:8px 0}.md ul{padding-left:22px}.md blockquote{margin:0;padding-left:12px;border-left:3px solid var(--line-strong);color:var(--muted)}
 #r-detail>h2{font:600 15px/1.4 "Cascadia Code",Consolas,monospace;margin-bottom:14px;overflow-wrap:anywhere}
+.src{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.src img{width:96px;height:96px;object-fit:cover;border-radius:7px;cursor:zoom-in}
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .shots figure{margin:0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel-2)}
 .shots img{width:100%;display:block;cursor:zoom-in;background:#0b0c0e}
@@ -444,7 +446,7 @@ async function api(path, body) {
   return j;
 }
 const wsUrl = rel => '/ws/' + rel.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(TOKEN);
-const refUrl = (model, file) => '/ref/' + encodeURIComponent(model) + '/' + encodeURIComponent(file) + '?t=' + encodeURIComponent(TOKEN);
+const refUrl = (model, file, kind = 'ref') => `/${kind}/` + encodeURIComponent(model) + '/' + encodeURIComponent(file) + '?t=' + encodeURIComponent(TOKEN);
 function flash(el, msg, cls = 'ok') { el.textContent = msg; el.className = cls; setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4000); }
 
 // 極簡 Markdown 轉換：標題、清單、表格、程式碼區塊、引用、粗體、行內程式碼（先跳脫 HTML，避免注入）
@@ -539,7 +541,7 @@ function editor(host, files) {
   if (files.length) open(files[0], tabs.querySelector('button'));
   host._dirty = dirty;
 }
-window.addEventListener('beforeunload', e => { if ([...document.querySelectorAll('[data-ed]')].some(h => h._dirty && h._dirty())) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if ([...document.querySelectorAll('[data-ed]')].some(h => h._dirty && h._dirty()) || Object.values(SRCS).some(s => s.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- 分頁切換 ----------
 $('nav').onclick = e => {
@@ -725,19 +727,73 @@ function renderModelHead() {
         <div class="row push"><button class="b p" onclick="release()">發布</button>
           <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
     </div>
-    ${m.inputs ? `<div class="card"><h3>你提供的檔案</h3>
-      <p class="help">放在 <code>models/${esc(m.name)}/inputs/</code>。用到別人的素材，要在下方「inputs/SOURCES.md」寫來源、作者、授權。</p>
-      <p>${m.inputs.files.map(f => `<span class="tag">${esc(f)}</span>`).join(' ') || '<span class="help">還沒有檔案</span>'}</p>
-      ${m.inputs.problems.length ? `<div class="notice">${m.inputs.problems.map(esc).join('<br>')}</div>` : ''}</div>` : ''}
-    <div class="card"><h3>參考圖（給 AI 看的）</h3>
+    ${m.inputs ? '<div class="card" id="m-inputs"></div>' : ''}
+    <div class="card"><div class="card-head"><h3>參考圖（給 AI 看的，不會放進遊戲）</h3><span class="spacer"></span>${pickButton('ref', '.png,.jpg,.jpeg,.webp')}</div>
     ${m.refs.length ? `<div class="shots">${m.refs.map(r => `<figure><img src="${refUrl(m.name, r.file)}" alt="${esc(r.file)}" onclick="zoom(this.src)">
-      <figcaption><b>${esc(r.file)}</b>${r.skip ? ` <span class="tag bad">${esc(r.skip)}，不會用</span>` : ''}</figcaption></figure>`).join('')}</div>
+      <figcaption><b>${esc(r.file)}</b>${r.skip ? ` <span class="tag bad">${esc(r.skip)}，不會用</span>` : ''} <a href="#" data-kind="ref" data-name="${esc(r.file)}" onclick="removePicture(this);return false">移除</a></figcaption></figure>`).join('')}</div>
       <p class="help" style="margin-top:10px">模型開發者與視覺審查者每一輪都會看這些圖。要參考哪些地方、哪些不用照做，寫在 spec.md；跟 spec.md 衝突時以 spec.md 為準。</p>`
-    : `<p class="help">沒有參考圖。要給 AI 看的話，把圖片放進 <code>models/${esc(m.name)}/</code>，檔名用 ref 開頭（例如 ref.png、ref-side.jpg；png／jpg／webp，最多 4 張、每張 5MB 以內），再重新整理這個頁面。</p>`}</div>
+    : `<p class="help">沒有參考圖。想讓 AI 照著某張圖做，按「選擇圖片」（png／jpg／webp，最多 4 張、每張 5MB 以內），再到 spec.md 寫要參考哪些地方。</p>`}
+    ${m.inputs || !m.steps || m.source === 'manual' ? '' : '<p class="help">參考圖只是給 AI 看樣子。要把照片真的貼到模型上（例如實拍木紋），在 spec.json 的 steps 寫 <code>"uv": "script", "texture": "asset"</code>（自己拍的照片寫 <code>"manual"</code>），存檔後這裡會多一區讓你放素材。</p>'}</div>
     <div class="card"><h3>不滿意？</h3>
     <p class="help">把意見寫進下方「human-feedback.md」再做一次${m.motion ? '（只跟動作有關的寫在 <code>## 動作</code> 標題下面，外形就不會重做）' : ''}；會一再出現的錯，存成永久規則：</p>
     <div class="row"><input type="text" id="m-check" style="flex:1;min-width:240px" placeholder="例如：刀口要與握柄平行，不是垂直">
       <button class="b" onclick="addCheck(CUR_MODEL,'m-check')">加入這個模型的清單</button></div></div>`;
+  if (m.inputs) renderInputs();
+}
+// ---------- 參考圖和素材：選擇圖片、填來源和授權 ----------
+// SRCS：每個模型畫面上正在填的 {rows: {檔案: {source, author, license}}, dirty}；有沒存的修改時（dirty）不讓總覽的更新蓋掉。SRC 是現在這個模型的
+const SRCS = {};
+let SRC = {rows: {}, dirty: false};
+const SRC_FIELDS = {source: ['來源（網址，或怎麼來的）', '例如 https://polyhaven.com/a/…'], author: ['作者', '下載頁寫的作者名稱'], license: ['授權', '照下載頁寫的，例如 CC0']};
+const pickButton = (kind, types) => `<button class="b" onclick="this.nextElementSibling.click()">選擇圖片</button><input type="file" accept="${types}" multiple hidden data-kind="${kind}" onchange="addPictures(this)">`;
+function renderInputs() {
+  const m = OV.models.find(x => x.name === CUR_MODEL), o = m && m.inputs, el = $('m-inputs'); if (!o || !el) return;
+  if (!(SRCS[m.name] || {}).dirty) SRCS[m.name] = {model: m.name, rows: JSON.parse(JSON.stringify(o.rows)), dirty: false};
+  SRC = SRCS[m.name];
+  const names = [...new Set([...o.files.map(f => f.name), ...Object.keys(SRC.rows).filter(n => SRC.rows[n])])];
+  el.innerHTML = `<div class="card-head"><h3>素材（會真的用在模型上）</h3><span class="spacer"></span>${o.pictures ? pickButton('input', '.png,.jpg,.jpeg') : ''}</div>
+    <p class="help">${o.asset ? '現成素材：每個檔案的三格都要填，沒填齊不能開工；匯出遊戲時會寫進 CREDITS.txt。工具只檢查有沒有填，授權是不是真的，要自己看下載頁。' : '你自己做的檔案，來源可以不填；用到別人的素材才要填。'}</p>
+    ${names.map(n => { const f = o.files.find(x => x.name === n), r = SRC.rows[n] || {};
+      return `<div class="src">${f && f.image ? `<img src="${refUrl(m.name, n, 'input')}&v=${f.v}" alt="${esc(n)}" onclick="zoom(this.src)">` : '<span></span>'}
+        <div><b>${esc(n)}</b> ${f ? (f.image ? `<a href="#" data-kind="input" data-name="${esc(n)}" onclick="removePicture(this);return false">移除</a>` : '')
+          : `<span class="tag">${m.source === 'manual' ? '在 source.blend 裡' : '找不到這個檔案'}</span> <a href="#" data-name="${esc(n)}" onclick="dropSource(this.dataset.name);return false">拿掉這一列</a>`}
+        <div class="snd-f">${Object.entries(SRC_FIELDS).map(([k, [label, eg]]) => `<label>${label}<input type="text" value="${esc(r[k] || '')}" placeholder="${esc(eg)}" data-name="${esc(n)}" data-k="${k}" ${k === 'license' ? 'list="licenses"' : ''} oninput="srcEdit(this)"></label>`).join('')}</div></div></div>`; }).join('') || '<p class="help">還沒有檔案。</p>'}
+    <datalist id="licenses">${Object.entries(o.licenses).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</datalist>
+    <div class="row">${names.length ? '<button class="b p" id="src-save" onclick="saveSources()">儲存來源和授權</button>' : ''}
+      ${m.source === 'manual' ? '<button class="b" onclick="addSource()">加一個素材</button>' : ''}<span class="muted" id="src-msg"></span></div>
+    ${o.problems.length ? `<div class="notice">${o.problems.map(esc).join('<br>')}</div>` : ''}`;
+  srcMark();
+}
+function srcMark() { if ($('src-save')) $('src-save').disabled = !SRC.dirty; $('src-msg').textContent = SRC.dirty ? '有還沒存的修改' : ''; }
+function srcEdit(el) { SRC.rows[el.dataset.name] = {...SRC.rows[el.dataset.name], [el.dataset.k]: el.value}; SRC.dirty = true; srcMark(); }
+function dropSource(n) { SRC.rows[n] = null; SRC.dirty = true; renderInputs(); }
+function addSource() { const n = (prompt('素材的名稱（例如木紋貼圖）') || '').trim(); if (n) { SRC.rows[n] = SRC.rows[n] || {}; SRC.dirty = true; renderInputs(); } }
+async function saveSources() {
+  if (!await okToWrite('存檔', '存的來源')) return false;
+  const now = SRC;
+  try { await api('/api/model/sources', {model: now.model, rows: now.rows}); } catch (e) { alert(e.message); return false; }
+  now.dirty = false; await loadOverview();
+  const on = document.querySelector('#m-editor .tabs .on'); if (on && on.textContent.includes('SOURCES.md') && !$('m-editor')._dirty()) $('m-editor').querySelector('.rl').click();      // 開著同一份檔案的話，換成新的內容
+  return true;
+}
+async function addPictures(input) {
+  const files = [...input.files], kind = input.dataset.kind, model = CUR_MODEL; input.value = '';
+  if (!files.length || !await okToWrite('放進圖片', '放的圖片')) return;
+  for (const file of files) {
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+    const send = replace => api('/api/model/picture', {model, kind, name: file.name, data, replace});
+    try {
+      const r = await send(false);
+      if (r.exists && confirm(`已經有 ${r.exists}，要換成新選的圖片嗎？\n\n舊的會搬到旁邊的 _old 資料夾，不會刪除。`)) await send(true);
+    } catch (e) { alert(e.message); }
+  }
+  loadOverview();
+}
+async function removePicture(el) {
+  const {kind, name} = el.dataset;
+  if (!confirm(`移除 ${name}？\n\n檔案會搬到旁邊的 _old 資料夾，不會刪除。${kind === 'input' ? '填好的來源和授權會留著，不要的話再按「拿掉這一列」。' : ''}`) || !await okToWrite('移除圖片', '移除的圖片')) return;
+  try { await api('/api/model/picture/remove', {model: CUR_MODEL, kind, name}); } catch (e) { alert(e.message); }
+  loadOverview();
 }
 // ---------- 模型排隊 ----------
 const Q_NAMES = {waiting: '還沒輪到', running: '進行中', approved: '通過', max_rounds: '沒過', stalled: '卡住', needs_fix: '等你修改', shape_ok: '外形通過', need_motion: '等你做動作', error: '出錯', not_ready: '還不能開始', removed: '已移除',
