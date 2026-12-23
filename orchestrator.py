@@ -632,10 +632,21 @@ def list_jobs():
     return [(*holder_state(f), f) for f in sorted(JOBS_DIR.glob('*.json'))]
 
 
+def patient(f, tries=40):
+    """Windows：別的程式正好在讀或換這個檔案時會說「存取被拒」，等一下再試；一直不行（約 2 秒）才算真的失敗"""
+    for i in range(tries):
+        try:
+            return f()
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.05)
+
+
 def base_load():
     """共用快照的清單 {projects, files: {路徑: sha256}, incidents: [...]}；沒有就是 None。檔案內容用 sha256 當檔名存在 files/"""
     try:
-        return json.loads((BASE_DIR / 'index.json').read_text('utf-8'))
+        return json.loads(patient(lambda: (BASE_DIR / 'index.json').read_text('utf-8')))
     except (FileNotFoundError, ValueError):  # 內容被改壞了也當成不見，由 base_repair 補回來
         return None
 
@@ -643,7 +654,7 @@ def base_load():
 def base_save(idx):
     tmp = BASE_DIR / 'index.tmp'
     tmp.write_text(json.dumps(idx, ensure_ascii=False), 'utf-8')
-    os.replace(tmp, BASE_DIR / 'index.json')
+    patient(lambda: os.replace(tmp, BASE_DIR / 'index.json'))
 
 
 def base_store(idx, p):
@@ -689,7 +700,7 @@ def base_starts():
     自己的那一份記在記憶體裡，最可靠，所以優先；其他的先開工的優先"""
     out = dict(JOB.mine) if JOB else {}
     for _, _, d, _ in list_jobs():
-        for p, h in json.loads(read(BASE_DIR / f"start-{d.get('id')}.json", '{}')).items():
+        for p, h in json.loads(patient(lambda: read(BASE_DIR / f"start-{d.get('id')}.json", '{}'))).items():
             out.setdefault(p, h)
     return out
 
@@ -751,14 +762,7 @@ def write_json(path, data):
     tmp = path.with_name(path.name + '.tmp')
     with own_write(path):
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf-8')
-        for i in range(40):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:              # Windows：別的程式正好在讀，等一下再換
-                if i == 39:
-                    raise
-                time.sleep(0.05)
+        patient(lambda: os.replace(tmp, path))   # 別的程式可能正好在讀
 
 
 def base_skip():
@@ -939,7 +943,8 @@ class ParallelJob(JobLock):
             self.std = {p: h for p, h in idx['files'].items() if base_standard(p)}
             if self.info['counted']:                        # 會執行 AI 的工作才需要：快照從現在起握在手上，直到結束
                 self.mine = {p: h for p, h in idx['files'].items() if base_fixed(p) or p in self.info['locks']}
-                self.start.write_text(json.dumps(self.mine, ensure_ascii=False), 'utf-8')
+                tmp = self.start.with_suffix('.tmp')         # 寫好再換上去，別的工作不會讀到寫了一半的
+                tmp.write_text(json.dumps(self.mine, ensure_ascii=False), 'utf-8'); os.replace(tmp, self.start)
                 self.held.add(self.start, *(BASE_DIR / 'files' / h for h in set(idx['files'].values()) if (BASE_DIR / 'files' / h).exists()))
             JOB = self
         return self

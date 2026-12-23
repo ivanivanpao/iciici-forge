@@ -223,6 +223,19 @@ try:
 finally:
     kill(srv)
 
+# ---------- 共用清單：一個在讀、一個在換 ----------
+code = f"""import sys, time; sys.path.insert(0, r'{SB}'); import orchestrator as O, pathlib
+O.BASE_DIR = pathlib.Path(r'{TMP / 'race'}'); t = time.time(); n = 0
+while time.time() - t < 3:
+    n += 1
+    if sys.argv[1] == 'r': O.base_load()
+    else: O.base_save({{'projects': [], 'files': {{str(i): 'x' * 64 for i in range(300)}}, 'incidents': []}}); time.sleep(0.002)
+print(n)"""
+(TMP / 'race').mkdir()
+race = [subprocess.Popen([PY, '-c', code, m], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for m in 'wr']
+res = [(p.communicate()[0][-300:], p.returncode) for p in race]
+check('共用清單同時有人讀、有人換新內容 → 等一下再試，不會當掉', all(c == 0 for _, c in res), res)
+
 # ---------- 排隊同時做幾個 ----------
 set_cfg(max_parallel_jobs=2)
 reset('tower', 'p2', 'p3'); a = start('model', *NAMES, '--rounds', '1', scenario='par')
