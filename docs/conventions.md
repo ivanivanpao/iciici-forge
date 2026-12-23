@@ -59,6 +59,7 @@ game-dev-flow/                  ← 工具本身
         │   │     checklist.md  ←   這個模型專屬的累積清單
         │   │     human-feedback.md  ← 你對這個模型的意見（第一次在介面編輯時才建立）
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
+        │   │     inputs/       ← （選用）你或素材提供的圖片，和 SOURCES.md（來源、作者、授權）
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
         ├── sounds/             ← 有音效功能的專案才有：sounds.json（清單、來源、授權）、<名稱>.wav／ogg／mp3、_released/（發布區）、_old/（換掉的舊檔）
@@ -121,11 +122,27 @@ game-dev-flow/                  ← 工具本身
 | `contract.tolerance` | 允許的誤差（公尺），不寫是 0.05 |
 | `ground_y` | 檢視器的地板高度，不寫是 0 |
 | `checks` | 選填：`max_triangles`、`max_materials`、`max_meshes` |
+| `checks` 的步驟上限 | 選填，不寫就用括號裡的：`max_texture` 圖片邊長（1024）、`max_uv_overlap` UV 重疊比例（0.05）、`max_uv_stretch` 變形的面佔多少（0.1）、`max_bake_missing` 沒烤到的比例（0.01）、`uv_tiling` 花紋刻意重複貼（false；設成 true 就不檢查超出範圍和重疊） |
 | `views` | 截圖角度清單，**至少要有一個**。空的會在開工前擋下，因為沒有截圖就沒有東西可以審查 |
 | `views[].dir` | 從哪個方向看。選填 `up`（畫面上方）、`target`（看向哪一點）、`dist`（距離，公尺）、`axes`／`human`（false 就不顯示座標軸／人形。人形站在 -x 那一側，從 -x 看時會擋住模型，預設角度已經關掉） |
 | `views[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
 
 門的位置、握把這類方框表達不了的約定，寫在 spec.md。
+
+### 你提供的檔案（inputs/）
+
+步驟寫 `manual` 或 `asset` 時，把檔案放進 `models/<名稱>/inputs/`，工具會先載入 Blender，AI 的腳本只用檔名取用，不能自己讀檔。
+
+- 貼圖：放 png 或 jpg。沒勾烘焙的話，每一張都一定要用到。
+- 用到別人的素材（`asset`）時，在 `inputs/SOURCES.md` 每個檔案寫一列，**四格都要填**，沒寫齊不能開工。匯出遊戲時會寫進 `CREDITS.txt`。
+
+```
+| 檔案 | 來源（網址或怎麼來的） | 作者 | 授權 |
+|---|---|---|---|
+| wood.png | https://… | 作者名 | CC0 |
+```
+
+- 通過之後換了這些檔案，要重新過關。
 
 ### 可選步驟（steps）
 
@@ -156,6 +173,7 @@ game-dev-flow/                  ← 工具本身
 - `source` 是 `manual` 時，全部由你在 `source.blend` 做好，所以只能寫 `manual` 或 `asset`。
 - 搭配不起來的勾選，開工前就會停下，不會叫 AI。
 - **沒勾卻做了也不會過**：沒勾貼圖、烘焙卻有圖片，沒勾骨架卻有骨頭，沒勾動畫卻有動作。
+- 展 UV、烘焙、貼圖檢查：每個面都有 UV、沒有超出圖片範圍、沒有重疊、沒有拉長變形；圖片大小在上限內、不是空白、沒有漏烤的地方。有勾展 UV 時會多拍一張棋盤格（`uv-checker`）給審查者和你看。
 - 用 Blender 節點做的花紋（雜訊、波紋、漸層…）匯出後會不見，要先烘焙成圖片，沒烘焙會被擋。
 - **沒有 `steps` 的舊規格照原本的方式檢查**，通過和發布紀錄都還有效。替舊模型加上 `steps` 等於改規格，要重新過關、重新發布。
 

@@ -17,6 +17,14 @@ EXPORTABLE_NODES = {'OUTPUT_MATERIAL', 'BSDF_PRINCIPLED', 'EMISSION', 'BSDF_TRAN
                     'SEPARATE_COLOR', 'SEPRGB', 'COMBINE_COLOR', 'COMBRGB', 'MIX', 'MIX_RGB', 'MATH', 'RGB', 'VALUE', 'VERTEX_COLOR', 'ATTRIBUTE', 'GROUP', 'REROUTE'}
 
 
+def load_inputs():
+    """你或素材提供的圖片先載入好：建模腳本不能讀檔，用檔名取用，例如 bpy.data.images['face.png']"""
+    if (steps or {}).get('texture') in ('manual', 'asset') and (spec_file.parent / 'inputs').is_dir():
+        for f in sorted((spec_file.parent / 'inputs').iterdir()):
+            if f.suffix.lower() in ('.png', '.jpg', '.jpeg'):
+                i = bpy.data.images.load(str(f)); i.name = f.name; i.pack()
+
+
 def problems():
     bad, meshes = [], [o for o in bpy.context.scene.objects if o.type == 'MESH']
     visible = [o for o in meshes if not is_collision(o)]
@@ -60,6 +68,7 @@ def main():
         bpy.ops.wm.open_mainfile(filepath=str(src), use_scripts=False)     # 不執行 .blend 內嵌的腳本
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)                   # 從空場景開始，結果才會每次一樣
+        load_inputs()
         ns = runpy.run_path(str(src), run_name='model')
         if 'build' not in ns:
             raise RuntimeError('build_model.py 裡沒有 build()')

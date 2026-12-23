@@ -206,6 +206,32 @@ def last_run(prefix, project=None):
     return json.loads((d / 'status.json').read_text('utf-8')), d
 
 
+def gate_model(name, py, spec, inputs=(), *args, source='build_model.py'):
+    """在自己的資料夾跑一次模型關卡（gates/model_gate.py），回傳 (gate-result.json 的內容, 輸出資料夾)。
+    spec：spec.json 的內容；inputs：放進 inputs/ 的檔案 {檔名: 內容}；py 是 None 就不寫腳本"""
+    d = TMP / 'gate' / name; d.mkdir(parents=True, exist_ok=True)
+    (d / 'spec.json').write_text(json.dumps(spec, ensure_ascii=False), 'utf-8')
+    if py is not None:
+        (d / source).write_text(py, 'utf-8')
+    for f, data in dict(inputs).items():
+        (d / 'inputs').mkdir(exist_ok=True); (d / 'inputs' / f).write_bytes(data)
+    r = subprocess.run([PY, str(SB / 'gates' / 'model_gate.py'), '--source', str(d / source), '--spec', str(d / 'spec.json'), '--out', str(d / 'out'), *map(str, args)],
+                       capture_output=True, env=ENV, timeout=900)
+    f = d / 'out' / 'gate-result.json'
+    return json.loads(f.read_text('utf-8')) if f.exists() else {'crash': (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:]}, d / 'out'
+
+
+def gate_cases(cases, start):
+    """同時跑幾個模型關卡並逐一比對。cases：{名稱: (顯示名稱, 該不該過, 結果裡要出現的文字, …)}；start(名稱, 剩下的欄位) 跑關卡。回傳 {名稱: (結果, 輸出資料夾)}"""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as ex:
+        done = {k: ex.submit(start, k, *c[3:]) for k, c in cases.items()}
+    for k, (label, want, text, *_) in cases.items():
+        res = done[k].result()[0]
+        check('關卡：' + label, res.get('ok') is want and text in json.dumps([res.get('errors'), res.get('failed_checks')], ensure_ascii=False), {f: res.get(f) for f in ('crash', 'errors', 'failed_checks', 'violations')})
+    return {k: f.result() for k, f in done.items()}
+
+
 def load_orch(project='t'):
     """把副本的 orchestrator 匯入這個程序（單元測試用）"""
     sys.path.insert(0, str(SB)); os.chdir(SB)

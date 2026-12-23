@@ -1,24 +1,10 @@
 """模型的可選步驟：規格怎麼勾、開工前的把關、勾了和沒勾的檢查。需要 GODOT、BLENDER。會跳出 Godot 視窗截圖，不要最小化"""
-from concurrent.futures import ThreadPoolExecutor
 from common import *
 
 O = load_orch()
 import model_steps as MS
 READY = MS.READY
 BOX = ([-0.15] * 3, [0.15] * 3)
-
-
-def gate(name, py, steps=None, **more):
-    """在自己的資料夾跑一次模型關卡，回傳 (gate-result.json 的內容, 輸出資料夾)"""
-    d = TMP / 'gate' / name; d.mkdir(parents=True)
-    spec = json.loads(spec_json(name, *BOX)); spec.update(more)
-    if steps is not None:
-        spec['steps'] = steps
-    (d / 'build_model.py').write_text(py, 'utf-8'); (d / 'spec.json').write_text(json.dumps(spec, ensure_ascii=False), 'utf-8')
-    r = subprocess.run([PY, str(SB / 'gates' / 'model_gate.py'), '--source', str(d / 'build_model.py'), '--spec', str(d / 'spec.json'), '--out', str(d / 'out')],
-                       capture_output=True, env=ENV, timeout=900)
-    f = d / 'out' / 'gate-result.json'
-    return json.loads(f.read_text('utf-8')) if f.exists() else {'crash': (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:]}, d / 'out'
 
 
 # ---------- 搭配規則：不合就不開工 ----------
@@ -38,6 +24,7 @@ check('規則：source 是 manual 不能寫 script；script 的展 UV 不能寫 
 MS.READY = ()
 check('規則：還沒做好的步驟不能勾', '還沒做好' in why({'uv': 'script'}))
 MS.READY = READY
+check('規則：檢查上限寫錯會說明', len(MS.limit_problems({'checks': {'max_texture': '1024', 'uv_tiling': 1, 'max_uv_overlap': -1}})) == 3 and not MS.limit_problems({'checks': {'max_triangles': 5}}))
 clear_calls()
 d = add_model('combo', spec_json('combo', *BOX, steps={'texture': 'script'}), box_py(0.3, 0.3, 0.3))
 rc, out = orch('model', 'combo')
@@ -86,11 +73,7 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'bone': ('沒勾綁骨架卻有骨頭被擋', False, '卻有 1 根骨頭', BONE, {}),
     'old': ('沒有 steps 的舊規格照舊檢查：有圖片也不多管', True, '', TEX, None),
 }
-with ThreadPoolExecutor(3) as ex:
-    done = {k: ex.submit(gate, k, c[3], c[4]) for k, c in CASES.items()}
-    for k, (label, want, text, *_) in CASES.items():
-        res, _ = done[k].result()
-        check('關卡：' + label, res.get('ok') is want and text in json.dumps([res.get('errors'), res.get('failed_checks')], ensure_ascii=False), res)
+gate_cases(CASES, lambda k, py, steps: gate_model(k, py, {**json.loads(spec_json(k, *BOX)), **({} if steps is None else {'steps': steps})}))
 
 # ---------- 舊的範例塔：規格不改，發布紀錄照樣有效 ----------
 shutil.copytree(TOWER, PJ / 'models' / 'tower')

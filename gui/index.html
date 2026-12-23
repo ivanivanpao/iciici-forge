@@ -481,6 +481,7 @@ const HELP = {
   'spec.json': '接合規格 contract（尺寸、原點、碰撞，單位公尺）、檢查條件（三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。',
   'checklist.md': '這個模型專屬的驗收清單（只增不減）。你每抓到一個錯就加一條。',
   'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
+  'SOURCES.md': '用到別人的素材時，每個檔案一列：來源、作者、授權。沒寫齊不能開工；匯出遊戲時會寫進 CREDITS.txt。',
   'build_model.py': '在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。',
   'reopen.md': '遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。',
   'shots.json': '遊戲的截圖清單：每張跑完哪個情境後拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
@@ -692,6 +693,7 @@ function pickModel(name) {
   const files = [{label: 'spec.md 規格', path: `models/${name}/spec.md`}, {label: 'spec.json 檢查條件', path: `models/${name}/spec.json`},
     {label: 'checklist.md 專屬清單', path: `models/${name}/checklist.md`}, {label: 'human-feedback.md 你的意見', path: `models/${name}/human-feedback.md`},
     ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}])];
+  if (m && m.inputs) files.push({label: 'inputs/SOURCES.md 素材來源', path: `models/${name}/inputs/SOURCES.md`});
   if (m && m.reopen) files.push({label: 'reopen.md 退件內容（唯讀）', path: `models/${name}/reopen.md`});
   files.forEach(f => f.onSave = loadOverview);
   editor($('m-editor'), files);
@@ -720,6 +722,10 @@ function renderModelHead() {
         <div class="row push"><button class="b p" onclick="release()">發布</button>
           <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
     </div>
+    ${m.inputs ? `<div class="card"><h3>你提供的檔案</h3>
+      <p class="help">放在 <code>models/${esc(m.name)}/inputs/</code>。用到別人的素材，要在下方「inputs/SOURCES.md」寫來源、作者、授權。</p>
+      <p>${m.inputs.files.map(f => `<span class="tag">${esc(f)}</span>`).join(' ') || '<span class="help">還沒有檔案</span>'}</p>
+      ${m.inputs.problems.length ? `<div class="notice">${m.inputs.problems.map(esc).join('<br>')}</div>` : ''}</div>` : ''}
     <div class="card"><h3>參考圖（給 AI 看的）</h3>
     ${m.refs.length ? `<div class="shots">${m.refs.map(r => `<figure><img src="${refUrl(m.name, r.file)}" alt="${esc(r.file)}" onclick="zoom(this.src)">
       <figcaption><b>${esc(r.file)}</b>${r.skip ? ` <span class="tag bad">${esc(r.skip)}，不會用</span>` : ''}</figcaption></figure>`).join('')}</div>

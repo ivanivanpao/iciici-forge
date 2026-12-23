@@ -43,7 +43,8 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import step_problems, steps_of
+from model_steps import (GLB_IMPORT, IMAGES_INSIDE, STEPS, WHO, asset_rows, input_problems, limit_problems, step_problems, steps_of,
+                         used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -865,7 +866,7 @@ def job_locks(cmd, names):
     """這個工作拿來當標準的規格和清單：同時跑多個工作時，途中誰都不能改（介面會擋，偷改會還原並算沒過）。其他模型的照常能改"""
     if cmd == 'model':
         d = MODELS / names[0]
-        return [P / 'checks' / 'model-checklist.md', *(d / f for f in ('spec.md', 'spec.json', 'checklist.md')), *ref_images(d)[0]]
+        return [P / 'checks' / 'model-checklist.md', *(d / f for f in ('spec.md', 'spec.json', 'checklist.md')), *model_input_files(d), *ref_images(d)[0]]
     used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))] + ([sounds_file()] if sounds_on() else [])
     if cmd == 'gates':
         return [shots_file(), *used]
@@ -1349,6 +1350,14 @@ def model_steps(d):
         return None
 
 
+def model_input_files(d):
+    """這個模型用得到的 inputs/ 檔案（你或素材提供的）"""
+    try:
+        return used_inputs(json.loads(read(Path(d) / 'spec.json')), d)
+    except (ValueError, AttributeError):
+        return []
+
+
 def source_file(d):
     return Path(d) / SOURCES[source_kind(d)]
 
@@ -1378,7 +1387,7 @@ def spec_problems(d):
         bad.append('contract.collision 要是 true 或 false')
     if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
         bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
-    return bad + step_problems(spec)
+    return bad + step_problems(spec) + limit_problems(spec) + input_problems(spec, d)
 
 
 NO_VIEWS = '截圖角度清單（views）是空的，沒有截圖可以審查。至少要有一個角度；從介面新增的模型預設有 6 個，寫法見 docs/conventions.md'
@@ -1410,17 +1419,31 @@ def ref_images(d):
     return use, skip
 
 
+def steps_text(d):
+    """給模型開發者看的步驟說明：只附上勾選的那幾步（agents/model-steps.md 的各節），和可以取用的素材"""
+    steps = model_steps(d)
+    if steps is None:
+        return ''
+    guide = dict(re.findall(r'(?ms)^## (\w+)[^\n]*\n(.*?)(?=^## |\Z)', agent_md('model-steps.md')))
+    L = ['', '', '# 這個模型要做的步驟'] + ([f'- {STEPS[k]}：{WHO[w]}' for k, w in steps.items()] or ['- 只做粗模，不能有圖片、骨架、動作'])
+    files = [p.name for p in model_input_files(d) if p.name != 'SOURCES.md']
+    if files:
+        L += ['', '人類提供的檔案在 inputs/，工具已經先載入 Blender，腳本用檔名取用（不要自己讀檔）；可以先用 Read 開圖片來看：'] + [f"- `bpy.data.images['{f}']`" for f in files]
+    return '\n'.join(L + [x for k in steps if k in guide for x in ('', f'## {STEPS[k]}', guide[k].strip())])
+
+
 def model_inputs(source, d, checklist, refs):
     """這一輪的「輸入」指紋：來源檔內容、規格、驗收清單、參考圖。跟上一輪完全一樣，重跑檢查與審查的結果也會一樣"""
-    return fingerprint(source, read(d / 'spec.md'), read(d / 'spec.json'), checklist, *(f'{p.name}:{sha256(p)}' for p in refs))
+    return fingerprint(source, read(d / 'spec.md'), read(d / 'spec.json'), checklist, *(f'{p.name}:{sha256(p)}' for p in [*model_input_files(d), *refs]))
 
 
 def spec_hashes(d, refs):
-    """審查時對照的每個檔案各自的指紋（規格、兩份驗收清單、參考圖）。通過時記下，發布時再比一次：
+    """審查時對照的每個檔案各自的指紋（規格、兩份驗收清單、你提供的素材、參考圖）。通過時記下，發布時再比一次：
     通過之後改了規格，那次通過就不算數（來源檔另外比對）。回傳 {顯示名稱: 指紋}，檔案不存在是 None"""
     files = {'spec.json': d / 'spec.json', 'spec.md': d / 'spec.md', 'checklist.md': d / 'checklist.md',
              'checks/model-checklist.md': P / 'checks' / 'model-checklist.md'}
     out = {k: (sha256(p) if p.exists() else None) for k, p in files.items()}
+    out.update({f'inputs/{p.name}': sha256(p) for p in model_input_files(d)})
     out.update({f'參考圖 {p.name}': sha256(p) for p in refs})
     return out
 
@@ -1535,7 +1558,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 before = read(src)
                 log('模型開發者工作中…')
                 prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + ref_text +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d) + ref_text +
                           f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                           '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
@@ -1949,6 +1972,8 @@ def cmd_release(args):
     stats = json.loads(read(glb_file.parent / 'gate-result.json'))['stats']
     info = {'name': name, 'version': ver, 'sha256': glb['sha256'], 'source': src.name, 'source_sha256': st['source_sha'], 'spec_sha256': sha256(d / 'spec.json'),
             'released_at': datetime.datetime.now().isoformat(timespec='seconds'), 'approved_run': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'stats': stats}
+    if 'asset' in (model_steps(d) or {}).values():
+        info['assets'] = asset_rows(d)                     # 用到的素材來源和授權，匯出遊戲時寫進 CREDITS.txt
     with own_write(*(out / f for f in ('model.glb', 'spec.json', 'spec.md', 'release.json', 'history.jsonl'))):
         shutil.copy(glb_file, out / 'model.glb')
         shutil.copy(d / 'spec.json', out / 'spec.json')    # 發布當時的接合規格
@@ -2080,6 +2105,19 @@ def sync_models(game):
         dst = Path(game) / 'assets' / 'models' / m
         dst.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(RELEASED / m / 'model.glb', dst / 'model.glb')
+        imp = dst / 'model.glb.import'
+        if has_images(RELEASED / m / 'model.glb') and not images_inside(imp):       # 沒有圖片的模型不用管，舊遊戲的檔案不會變
+            imp.write_text(GLB_IMPORT, 'utf-8', newline='\n')
+
+
+def has_images(glb):
+    import glb as GLB                        # gates/glb.py
+    return bool(GLB.load(glb)[0].get('images'))
+
+
+def images_inside(imp):
+    """模型的匯入設定有沒有寫「圖片留在模型裡」"""
+    return bool(re.search(rf'(?m)^{re.escape(IMAGES_INSIDE)}\s*$', read(imp)))
 
 
 def released_problems():
@@ -2103,6 +2141,8 @@ def verify_models(game):
         info, f = released_info(m), Path(game) / 'assets' / 'models' / m / 'model.glb'
         if info and (not f.exists() or sha256(f) != info['sha256']):
             bad.append(f'遊戲裡的模型 {m} 跟發布的版本不一樣（assets/models/{m}/model.glb）')
+        elif info and has_images(f) and not images_inside(f.with_name('model.glb.import')):
+            bad.append(f'模型 {m} 的匯入設定被改過：圖片要留在模型裡（assets/models/{m}/model.glb.import 的 {IMAGES_INSIDE}）')
     return bad
 
 
@@ -2504,7 +2544,7 @@ def sound_setup():
 
 
 def credits_text(game):
-    """CREDITS.txt：音效的來源和授權，加上 Godot 自己的授權文字"""
+    """CREDITS.txt：音效、模型素材的來源和授權，加上 Godot 自己的授權文字"""
     L = [f'{PNAME}', '', '== 音效 Sounds ==', '']
     for s in sound_list():
         f, r = sound_audio(s['name']), sound_released(s['name'])
@@ -2522,7 +2562,11 @@ def credits_text(game):
     m = re.search(r'LICENSE_BEGIN\r?\n(.*)LICENSE_END', out, re.S)
     if not m:
         raise RuntimeError('拿不到 Godot 的授權文字：' + tail(out, 500))
-    return '\n'.join(L if sound_list() else L[:1]) + '\n\n== Godot Engine ==\n\n' + m[1].replace('\r\n', '\n')
+    L = L if sound_list() else L[:1]
+    rows = {(m, k): v for m in sorted(CFG.get('uses_models', [])) for k, v in ((released_info(m) or {}).get('assets') or {}).items()}
+    if rows:
+        L += ['', '== 模型素材 Models ==', ''] + [f"{m}：{k}\n  作者：{v['author']}\n  授權：{v['license']}\n  來源：{v['source']}" for (m, k), v in rows.items()]
+    return '\n'.join(L) + '\n\n== Godot Engine ==\n\n' + m[1].replace('\r\n', '\n')
 
 
 # ---------- 過關紀錄 ----------

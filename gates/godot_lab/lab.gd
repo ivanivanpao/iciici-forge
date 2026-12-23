@@ -33,8 +33,13 @@ func _ready() -> void:
 		orbit_dist = maxf(_aabb().get_longest_axis_size() * 1.9, 0.5)
 		return
 	var shots: Array = []
-	for v in spec.get("views", []):
+	var views: Array = spec.get("views", [])
+	if spec.get("steps") is Dictionary and spec["steps"].has("uv"):
+		views = views + [{"name": "uv-checker", "dir": [1, 0.6, 1], "dist": _aabb().size.length() * 1.5, "checker": true,
+			"describe": "檢查 UV 用：整個模型換成棋盤格，不是真正的顏色。格子應該接近正方形、大小差不多；拉長、歪斜、忽大忽小代表展得不好"}]
+	for v in views:
 		_set_view(v)
+		_checker(v.get("checker", false))
 		for i in 3:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -43,7 +48,7 @@ func _ready() -> void:
 			push_error("截圖存檔失敗：" + file)
 		shots.append({"name": v["name"], "file": file, "describe": v.get("describe", "")})
 	var f := FileAccess.open(args["out"].path_join("lab.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify({"stats": st, "shots": shots}))
+	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json"))}))
 	f.close()
 	print("LAB_OK shots=%d" % shots.size())
 	get_tree().quit()
@@ -97,6 +102,42 @@ func _stats() -> Dictionary:
 		"triangles": tris, "meshes": _meshes().size(), "materials": mats.size(), "nan_meshes": nan_meshes, "grid_cell": grid_cell,
 		"collision_shapes": model.find_children("*", "CollisionShape3D", true, false).size(),
 	}
+
+## 看圖片貼到模型上的部分：spread 是顏色的變化範圍（0 是整片同一色），missing 是沒有烤到（全黑或透明）的比例
+func _textures(path: String) -> Dictionary:
+	var out := {}
+	if not FileAccess.file_exists(path):
+		return out
+	var todo: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for n: String in todo:
+		var img := Image.load_from_file(todo[n]["file"])
+		if img == null:
+			push_error("圖片讀不出來：" + todo[n]["file"])
+			continue
+		var lo := Color(1, 1, 1)
+		var hi := Color(0, 0, 0)
+		var empty := 0
+		for p: Array in todo[n]["points"]:
+			var c := img.get_pixel(int(p[0] * img.get_width()), int(p[1] * img.get_height()))
+			lo = Color(minf(lo.r, c.r), minf(lo.g, c.g), minf(lo.b, c.b))
+			hi = Color(maxf(hi.r, c.r), maxf(hi.g, c.g), maxf(hi.b, c.b))
+			empty += int(c.a == 0.0 or c.r + c.g + c.b == 0.0)
+		out[n] = {"spread": maxf(hi.r - lo.r, maxf(hi.g - lo.g, hi.b - lo.b)), "missing": float(empty) / maxi(todo[n]["points"].size(), 1)}
+	return out
+
+## 把整個模型換成棋盤格材質，看 UV 有沒有歪；false 就換回原本的
+func _checker(on: bool) -> void:
+	var mat: StandardMaterial3D = null
+	if on:
+		var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+		for y in 256:
+			for x in 256:
+				img.set_pixel(x, y, Color("f2f2f2") if (x / 16 + y / 16) % 2 == 0 else Color("3a6ea5"))
+		mat = StandardMaterial3D.new()
+		mat.albedo_texture = ImageTexture.create_from_image(img)
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	for m: MeshInstance3D in _meshes():
+		m.material_override = mat
 
 func _v(v: Vector3) -> Array:
 	return [snappedf(v.x, 0.0001), snappedf(v.y, 0.0001), snappedf(v.z, 0.0001)]

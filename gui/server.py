@@ -123,6 +123,7 @@ def resolve_file(rel, write=False):
         rel in ('prompt.md', 'TASK.md', 'human-feedback.md', 'flow.config.json')
         or (len(parts) == 2 and parts[0] in ('checks', 'agents.local') and parts[1].endswith('.md'))
         or (len(parts) == 3 and parts[0] == 'models' and NAME_RE.match(parts[1]) and parts[2] in MODEL_EDITABLE)
+        or (len(parts) == 4 and parts[0] == 'models' and NAME_RE.match(parts[1]) and parts[2:] == ['inputs', 'SOURCES.md'])
         or (shots_spec_path() is not None and p == shots_spec_path())
     )
     ok_read = (ok_write or (len(parts) == 3 and parts[0] == 'models' and NAME_RE.match(parts[1]) and parts[2] in MODEL_READONLY)
@@ -250,6 +251,17 @@ def sounds_state(O):
     return out
 
 
+def inputs_state(O, d):
+    """模型用到你或素材提供的檔案時：inputs/ 裡有什麼、還缺什麼；用不到是 None"""
+    import model_steps as S
+    if not {'manual', 'asset'} & set((O.model_steps(d) or {}).values()):
+        return None
+    try:
+        return {'files': [p.name for p in S.input_files(d) if p.name != S.SOURCES_MD], 'problems': S.input_problems(json.loads((d / 'spec.json').read_text('utf-8')), d)}
+    except (ValueError, OSError) as e:       # 檔案改壞了也要看得到其他頁面
+        return {'files': [], 'problems': [str(e)]}
+
+
 def overview():
     out = {'env': {}}
     try:
@@ -286,7 +298,7 @@ def overview():
         models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
-                       'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
+                       'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
     proj = O.PROJECT
     sp = shots_spec_path()
     out.update({
@@ -559,6 +571,12 @@ SPEC_MD = """# 模型規格：{title}（{name}）
 png／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參考圖的哪些地方、哪些不用照做，例如：照 ref.png 的車頭形狀和紅色，輪子細節不用那麼多。）
 """
 
+SOURCES_MD = """# {title}用到的素材
+
+你自己做的檔案不用列。用到別人的素材，每個檔案寫一列；沒寫齊不能開工，匯出遊戲時會一起寫進 CREDITS.txt。
+
+{head}"""
+
 SPEC_JSON = {
     "name": None,
     "source": "script",
@@ -605,6 +623,9 @@ def new_model(b):
     write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title))
     write_text(d / 'spec.json', json.dumps(spec, ensure_ascii=False, indent=2) + '\n')
     write_text(d / 'checklist.md', f'# {title}的專屬驗收清單（累積式）\n')
+    if {'manual', 'asset'} & set(spec['steps'].values()):
+        import model_steps as S
+        write_text(d / 'inputs' / S.SOURCES_MD, SOURCES_MD.format(title=title, head=S.SOURCES_HEAD))
     if b.get('add_to_uses'):
         uses = list(cfg().get('uses_models', []))
         if name not in uses:

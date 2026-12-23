@@ -7,7 +7,7 @@
 --source 是 .py（AI 寫的 build_model.py）或 .blend（人手動做的），走同一套檢查。
 輸出 <out>/model.glb、截圖、gate-result.json。全部通過回傳 0，沒過回傳 1。
 """
-import argparse, ast, contextlib, json, os, shutil, subprocess, sys
+import argparse, ast, contextlib, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import glb as GLB, model_steps as MS
@@ -141,13 +141,43 @@ def check_spec(st, spec):
     return bad, good
 
 
-def check_steps(spec, glb):
-    """對照勾選的步驟檢查 .glb 的內容。沒有 steps 的舊規格不檢查"""
+def look_inside(spec, glb, out):
+    """量 .glb 的內容，並把圖片和「有貼到模型的位置」交給檢視器去看圖片內容。沒有 steps 的舊規格不量，回傳 None"""
     steps = MS.steps_of(spec)
     if steps is None:
+        return None
+    m = {'facts': GLB.facts(glb), 'uv': GLB.uv_report(glb, MS.limits(spec)['uv_tiling']) if 'uv' in steps else None}
+    if m['facts']['images'] and m['uv']:
+        d = out / 'textures'
+        shutil.rmtree(d, ignore_errors=True); d.mkdir()
+        todo = {}
+        for n, i in enumerate(GLB.images(*GLB.load(glb))):
+            pts = m['uv']['cover'].get(n)
+            if pts:
+                f = d / (str(n) + ('.png' if i['data'][:4] == b'\x89PNG' else '.jpg'))
+                f.write_bytes(i['data'])
+                todo[n] = {'file': str(f), 'points': pts}
+        (out / 'textures.json').write_text(json.dumps(todo), 'utf-8')
+    return m
+
+
+def check_steps(spec, m, inputs, pics):
+    """對照勾選的步驟檢查。m：look_inside() 量到的；inputs：你或素材提供的檔案；pics：檢視器看圖片量到的"""
+    if m is None:
         return [], []
-    bad = MS.unselected(steps, GLB.facts(glb))
-    return bad, [] if bad else ['沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）']
+    steps, lim, f = MS.steps_of(spec), MS.limits(spec), m['facts']
+    bad, good = MS.unselected(steps, f), []
+    if not bad:
+        good.append('沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）')
+    bad += MS.missing(steps, f)
+    given = {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in inputs if p.suffix.lower() in MS.IMAGE_EXTS}
+    for i in f['images']:
+        i['given'] = given.pop(i['sha256'], None)
+    if given and 'bake' not in steps:                            # 有勾烘焙的話，圖片可能是拿去烤進另一張圖
+        bad.append(f"提供的圖片沒有用到：{'、'.join(given.values())}")
+    parts = [MS.check_uv(lim, m['uv'])] if m['uv'] else []
+    parts += [MS.check_images(steps, lim, f, pics)] if f['images'] and m['uv'] else []
+    return bad + [x for b, _ in parts for x in b], good + [x for _, g in parts for x in g]
 
 
 def main():
@@ -162,7 +192,7 @@ def main():
     if not a.source or not a.out:
         ap.error('要給 --source 和 --out（或用 --view 開檢視器）')
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
-    for old in ('gate-result.json', 'model.glb', 'lab.json'):    # 不能讀到上一次的結果
+    for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)
     spec = json.loads(Path(a.spec).read_text('utf-8'))
     res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
@@ -172,6 +202,7 @@ def main():
     if not res['violations']:
         res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec)
         if not res['errors']:
+            inside = look_inside(spec, out / 'model.glb', out)
             with Lab(out / 'model.glb') as lab:
                 imp = run_godot(lab, ['--import'], out / 'import.log')
                 res['errors'] += imp['errors']
@@ -181,7 +212,7 @@ def main():
                     if g['ok']:
                         d = json.loads((out / 'lab.json').read_text('utf-8'))
                         res['stats'], res['shots'] = d['stats'], d['shots']
-                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, out / 'model.glb')):
+                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, inside, MS.used_inputs(spec, Path(a.spec).parent), d.get('textures', {}))):
                             res['failed_checks'] += bad; res['passed_checks'] += good
     res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
     res['notes'] = NOTES

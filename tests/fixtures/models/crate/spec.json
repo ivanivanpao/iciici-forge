@@ -1,0 +1,39 @@
+{
+  "name": "crate",
+  "source": "script",
+  "steps": {
+    "uv": "script",
+    "bake": "script",
+    "texture": "script"
+  },
+  "ground_y": 0,
+  "contract": {
+    "bbox_min": [
+      -0.5,
+      0,
+      -0.5
+    ],
+    "bbox_max": [
+      0.5,
+      1,
+      0.5
+    ],
+    "collision": false,
+    "tolerance": 0.05
+  },
+  "checks": {
+    "max_triangles": 100,
+    "max_texture": 256
+  },
+  "views": [
+    {
+      "name": "1-iso",
+      "dir": [
+        1,
+        0.6,
+        1
+      ],
+      "describe": "木箱，三面都看得到木紋"
+    }
+  ]
+}
