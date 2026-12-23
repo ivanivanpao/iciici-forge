@@ -102,4 +102,18 @@ check('S2 位置上只剩空資料夾：一樣說找不到，不會補檔案進�
 ext_p.rmdir(); moved.rename(ext_p)
 check('S2 接回來之後照常能用', fo('status', '--project', 'outer')[0] == 0)
 
+# ---------- 剛建立的專案直接寫程式（乾跑）。git 的換行設定兩種都試：Windows 版 git 預設會自動換算換行 ----------
+for crlf in ('true', 'false'):
+    env = dict(ENV, GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='core.autocrlf', GIT_CONFIG_VALUE_0=crlf)
+    run = lambda *a: subprocess.run([PY, str(fresh / 'orchestrator.py'), *a], cwd=fresh, capture_output=True, text=True, encoding='utf-8', env=env, stdin=subprocess.DEVNULL)
+    git_ = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=gd, capture_output=True, text=True, encoding='utf-8', env=env).stdout.strip()
+    run('new-project', f'eol-{crlf}'); pd = fresh / 'projects' / f'eol-{crlf}'; gd = pd / 'game'
+    git_('add', '-A'); git_('commit', '-m', 'init')
+    main_gd = gd / 'main.gd'; raw = main_gd.read_bytes()
+    if crlf == 'true':                       # 內容沒變、只有換行不同（例如編輯器存檔時換掉），不算沒 commit 的修改
+        main_gd.write_bytes(raw.replace(b'\r\n', b'\n') if b'\r\n' in raw else raw.replace(b'\n', b'\r\n'))
+    r = run('code', '--rounds', '1', '--dry-run', '--project', f'eol-{crlf}')
+    st, _ = last_run('code-', pd)
+    check(f'剛建立、沒有模型的專案可以直接寫程式（git 自動換算換行：{crlf}）', st['state'] == 'approved' and git_('rev-parse', '--abbrev-ref', 'HEAD') == 'main', (st, r.stdout[-900:]))
+
 finish()

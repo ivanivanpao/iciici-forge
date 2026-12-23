@@ -38,6 +38,7 @@ with ThreadPoolExecutor(int(os.environ.get('JOBS', '3'))) as ex:
         good = rc == 0 and m and n > 0 and n == ok
         print(f"{'PASS' if good else 'FAIL'} {name}：{ok}/{n}（{sec:.0f} 秒）", flush=True)
         if not good:
+            total += n == ok                               # 中途當掉或沒印總結：算一項失敗，不能顯示「失敗 0 項」
             bad.append(name)
             print('\n'.join('    ' + l for l in out.splitlines() if not l.startswith('PASS '))[-6000:], flush=True)
 print(f"\n共 {len(files)} 組、{total} 項，通過 {passed} 項，失敗 {total - passed} 項" + (f"；沒過的組：{'、'.join(bad)}" if bad else ''))

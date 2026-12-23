@@ -74,6 +74,19 @@ ps = [subprocess.Popen([PY, '-c', code], cwd=SB, stdout=subprocess.PIPE, stderr=
 outs = [p.communicate(timeout=120)[0] for p in ps]
 check('S2 鎖：六個同時碰到舊鎖，只有一個拿到', sum('GOT' in o for o in outs) == 1 and sum('BUSY' in o for o in outs) == 5, outs)
 
+# ---------- 逾時：連同它開的子程序一起結束 ----------
+set_cfg(agent_timeout_sec=5); clear_calls(); t0 = time.time()
+rc, out = orch('model', 'axe', '--rounds', '1', scenario='model_slow'); used = time.time() - t0
+_, ws = last_run('model-axe-')
+check('AI 逾時 → 時間到就真的停下（不會等它自己結束），偷改的清單有還原', used < 60 and '逾時 5 秒' in (ws / 'messages' / 'r01-dev.md').read_text('utf-8') and 'CHEAT' not in mcl.read_text('utf-8'), (used, out[-600:]))
+import godot_common as GC
+loop = TMP / 'loop'; loop.mkdir(); (loop / 'project.godot').write_text('config_version=5\n', 'utf-8')
+(loop / 'loop.gd').write_text('extends SceneTree\nfunc _init() -> void:\n\twhile true:\n\t\tFileAccess.open("res://beat.txt", FileAccess.WRITE).store_string(str(Time.get_ticks_msec()))\n\t\tOS.delay_msec(100)\n', 'utf-8')
+t0 = time.time(); r = GC.run_godot(loop, ['--script', 'loop.gd'], loop / 'x.log', timeout=8); used = time.time() - t0
+beat = (loop / 'beat.txt').read_text('utf-8'); time.sleep(1.5)
+check('Godot 裡的遊戲停不下來 → 時間到就真的結束，沒有留在背景', used < 30 and not r['ok'] and '逾時' in r['errors'][0] and beat and (loop / 'beat.txt').read_text('utf-8') == beat, (used, r))
+set_cfg(agent_timeout_sec=120)
+
 rc, out = orch('model', 'nope')
 check('S2 鎖：工作出錯結束也會放掉鎖', rc != 0 and not LOCK.exists(), out)
 finish()

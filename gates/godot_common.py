@@ -49,6 +49,28 @@ def godot_bin():
     return exe
 
 
+def run_tree(cmd, timeout=None, input=None, **kw):
+    """跟 subprocess.run(capture_output=True) 一樣，但逾時會連同它開的子程序一起結束。
+    只結束最外層的話，Godot 本體、AI 開的程式會繼續跑，還會讓工具一直等它們放開輸出，等於逾時沒有作用"""
+    kw.setdefault('stdin', subprocess.PIPE if input is not None else subprocess.DEVNULL)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    try:
+        out, err = p.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, **NO_CONSOLE)
+        p.kill()
+        try:
+            e.stdout, e.stderr = p.communicate(timeout=15)       # 已經印出來的輸出要留著，才查得出卡在哪裡
+        except subprocess.TimeoutExpired:
+            pass
+        raise
+    except BaseException:                    # Ctrl+C
+        p.kill()
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def run_godot(project, args, log_file, must_see=None, window=False, timeout=180, ignore=()):
     """回傳 {'ok', 'errors', 'log'}。window=True 才會真的畫畫面（截圖用）；否則加 --headless。
     ignore：要忽略的錯誤（正規表示式），只能放已確認無害的引擎訊息。"""
@@ -59,7 +81,7 @@ def run_godot(project, args, log_file, must_see=None, window=False, timeout=180,
         cmd[cmd.index('--path'):cmd.index('--path')] = ['--audio-driver', 'Dummy']     # 截圖不需要音效裝置
     errors = []
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, **NO_CONSOLE)
+        r = run_tree(cmd, timeout, **NO_CONSOLE)
         text, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         text, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124

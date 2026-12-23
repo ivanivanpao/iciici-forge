@@ -10,7 +10,7 @@
 import argparse, ast, contextlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import NO_CONSOLE, godot_bin, heavy_slot, run_godot
+from godot_common import NO_CONSOLE, godot_bin, heavy_slot, run_godot, run_tree
 
 HERE = Path(__file__).resolve().parent
 BLENDER_TIMEOUT = 600
@@ -77,7 +77,7 @@ def export_glb(source, glb, log_file):
     """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）"""
     glb.unlink(missing_ok=True)
     try:
-        r = subprocess.run(blender_cmd() + [str(Path(source).resolve()), str(glb)], capture_output=True, timeout=BLENDER_TIMEOUT, stdin=subprocess.DEVNULL, **NO_CONSOLE)
+        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb)], BLENDER_TIMEOUT, **NO_CONSOLE)
         log, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124

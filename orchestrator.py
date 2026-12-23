@@ -32,6 +32,9 @@
 """
 import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
+    sys.path.insert(1, _g)
+from godot_common import run_tree
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -243,8 +246,7 @@ def log(*a):
 def sh(cmd, cwd, timeout=900, env=None):
     """執行一行指令，回傳 (回傳碼, 輸出文字)"""
     try:
-        r = subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True,
-                           encoding='utf-8', errors='replace', timeout=timeout, env=env)
+        r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
     except subprocess.TimeoutExpired:
         return 124, f'逾時（{timeout} 秒）'
@@ -884,6 +886,10 @@ def guard_settings():
     settings = {'hooks': {'PreToolUse': [{
         'matcher': 'Edit|Write|MultiEdit|NotebookEdit',                       # 會改檔的工具
         'hooks': [{'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}}
+    for old in Path(tempfile.gettempdir()).glob('flow-guard-*.json'):          # 之前被強制停止時沒刪掉的（留一天，免得刪到別的工作正在用的）
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink()
     fd, path = tempfile.mkstemp(prefix='flow-guard-', suffix='.json')
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(settings, f, ensure_ascii=False)
@@ -924,8 +930,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
             {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs')} | {'hint': guard.get('hint', '')}))
     try:
-        r = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
-                           errors='replace', timeout=timeout, env=env)
+        r = run_tree(cmd, timeout, prompt, cwd=cwd, text=True, encoding='utf-8', errors='replace', env=env)
     except subprocess.TimeoutExpired:
         return f'（{role} 逾時 {timeout} 秒，沒有輸出）\n'
     finally:
@@ -1755,6 +1760,8 @@ def shots_file():
 def game_denied_files():
     """遊戲資料夾裡 AI 不能改的檔案。.import、.uid 是 Godot 自動產生的，.git 是 git 自己在用的，都不列"""
     files = [f for d in GAME_DENY_DIRS if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
+    hooks = HOME / '.git' / 'hooks'                     # git 在 commit 時會自動執行這裡的程式，不能讓 AI 放東西進去
+    files += [f for f in [*(hooks.iterdir() if hooks.is_dir() else ()), HOME / '.git' / 'config'] if f.is_file()]
     return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
 
 
@@ -1780,7 +1787,8 @@ def sync_contracts(game):
     """把接合規格寫進遊戲（assets/models/contracts.json）：方塊照它產生，程式也從這裡讀尺寸"""
     dst = Path(game) / 'assets' / 'models' / 'contracts.json'
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(contracts(), ensure_ascii=False, indent=2) + '\n', 'utf-8')
+    with dst.open('w', encoding='utf-8', newline='\n') as f:
+        f.write(json.dumps(contracts(), ensure_ascii=False, indent=2) + '\n')
 
 
 def sync_models(game):
@@ -1965,6 +1973,12 @@ def git_ok(*args):
     return (r.stdout or '').strip()
 
 
+def dirty_files():
+    """遊戲資料夾裡還沒 commit 的檔案。不用 git status：Windows 的 git 會自動換算換行，內容其實沒變、只有換行不同的檔案，
+    git status 也會列出來，接著 commit 又說沒有東西可以存"""
+    return sorted(filter(None, (git_ok('diff', 'HEAD', '--name-only', '-z') + '\0' + git_ok('ls-files', '-o', '--exclude-standard', '-z')).split('\0')))
+
+
 def git_start(branch):
     """開工前的 git 準備：開出 AI 用的新分支 branch，回傳原本的分支。任何一步不對就丟出錯誤，AI 不會開工。"""
     if not (PROJECT / '.git').exists():
@@ -1988,14 +2002,13 @@ def git_start(branch):
         if note.get('project') != str(PROJECT) or not note.get('base'):
             raise RuntimeError(f'遊戲資料夾停在 {cur} 分支（上次中途被停止），但找不到原本是哪個分支的紀錄。'
                                f'請自己切回你的分支（例如 git -C "{PROJECT}" checkout main）再開始。')
-        if git_ok('status', '--porcelain'):
-            git_ok('add', '-A'); git_ok('commit', '-m', '中途停止時留下的修改')
+        git_save('中途停止時留下的修改')
         git_ok('checkout', note['base'])
         log(f"上次中途被停止，停在 {cur}：已把留下的修改存進 {cur}，並切回 {note['base']}")
         cur = note['base']
     if cur == 'HEAD':
         raise RuntimeError(f'遊戲資料夾目前不在任何分支上（detached HEAD）。請先切到你的分支（例如 git -C "{PROJECT}" checkout main）再開始。')
-    dirty = git_ok('status', '--porcelain')
+    dirty = '\n'.join(dirty_files())
     if dirty:
         raise RuntimeError('遊戲資料夾有還沒 commit 的修改。為了不動到你的分支，這次不開始。\n'
                            '請先 commit（或還原）下面這些檔案，再按一次開始：\n' + tail(dirty, 1500))
@@ -2039,8 +2052,9 @@ def worktree_finish(base, branch):
 
 def git_save(msg):
     """有還沒存的修改就 commit；沒有就什麼都不做"""
-    if git_ok('status', '--porcelain'):
-        git_ok('add', '-A'); git_ok('commit', '-m', msg)
+    git_ok('add', '-A')                                  # 先 add：只有換行不同的檔案，add 之後 git 才知道其實沒變
+    if git_ok('diff', '--cached', '--name-only'):
+        git_ok('commit', '-m', msg)
 
 
 def git_finish(base, branch):
@@ -2103,12 +2117,13 @@ def quarantine(added, dst):
     """AI 在不能改的遊戲資料夾裡偷加的檔案：搬到這次紀錄的 removed/，不讓它混進遊戲（不刪除，你還看得到內容）"""
     moved = []
     for f in added:
-        try:
-            r = (ROOT / f).resolve().relative_to(PROJECT)       # 工具資料夾外的檔案本來就是完整路徑，接在後面不影響
-        except ValueError:
+        src = (ROOT / f).resolve()                          # 工具資料夾外的檔案本來就是完整路徑，接在後面不影響
+        base = next((b for b in (PROJECT, HOME) if inside(src, b)), None)
+        if not base:
             continue
+        r = src.relative_to(base)
         (dst / r).parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(PROJECT / r, dst / r); moved.append(r.as_posix())
+        shutil.move(src, dst / r); moved.append(r.as_posix())
     return moved
 
 
@@ -2213,7 +2228,7 @@ def game_flow(kind, args):
                 finally:
                     rev2, add2 = protected.restore()
                 quarantine(add2, ws / 'removed' / f'r{rnd:02d}-gate')
-                wrote = sorted({f for f in git_ok('ls-files', '-m', '-o', '--exclude-standard', '-z').split('\0') if f and Path(f).suffix not in GENERATED})
+                wrote = [f for f in dirty_files() if Path(f).suffix not in GENERATED]
                 errs = ([f"檢查時遊戲改了受保護的檔案（已還原）：{'、'.join(rev2)}"] if rev2 else []) + ([f"檢查時遊戲改了自己的檔案：{'、'.join(wrote)}。遊戲執行時要存東西請用 user://"] if wrote else [])
                 if errs:                               # 每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
                     chk['ok'] = False; chk['items'].append({'name': '檔案保護', 'ok': False, 'errors': errs})
@@ -2391,7 +2406,7 @@ def cmd_export(args):
         try:
             if user_ref() != 'HEAD':
                 problems = [f"遊戲資料夾停在 {git_ok('rev-parse', '--abbrev-ref', 'HEAD')}（上次中途被停止）。請先切回你的分支"]
-            elif git_ok('status', '--porcelain'):
+            elif dirty_files():
                 problems = ['遊戲資料夾有還沒 commit 的修改。通過檢查的是 commit 過的版本，請先 commit 或還原']
             else:
                 problems = [p for p in [approval_problem('run')] if p]

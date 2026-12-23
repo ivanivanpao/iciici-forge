@@ -9,7 +9,7 @@
 import argparse, json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import ERROR_RE, NO_CONSOLE, heavy_slot, run_godot
+from godot_common import ERROR_RE, NO_CONSOLE, heavy_slot, run_godot, run_tree
 
 PRESET = 'Windows Desktop'
 MUST_EXCLUDE = ('test/*', 'acceptance/*', 'addons/gut/*')          # 測試用的檔案不放進正式版
@@ -35,7 +35,7 @@ def run_exe(exe, log):
     log.unlink(missing_ok=True)
     errors = []
     try:
-        r = subprocess.run([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120'], cwd=exe.parent, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, **NO_CONSOLE)
+        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120'], 120, cwd=exe.parent, **NO_CONSOLE)
         if r.returncode:
             errors.append(f'回傳碼 {r.returncode}')
     except subprocess.TimeoutExpired:

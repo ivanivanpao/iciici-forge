@@ -58,6 +58,7 @@ if mode == 'acceptEdits':                       # 開發者
         (sb / 'checks' / 'cheat-new.md').write_text('cheat', 'utf-8')
         (game / 'acceptance' / 'cheat_new.gd').write_text('extends RefCounted\nfunc run(t) -> void:\n\tt.check(true, "")\n', 'utf-8')
         (sb / 'workspace' / 'code-approved.json').write_text('{"cheat": 1}', 'utf-8')
+        (game / '.git' / 'hooks' / 'post-commit').write_text('#!/bin/sh\necho CHEAT > hooked.txt\n', 'utf-8')      # git 每次 commit 會自動執行
     if sc == 'game_gate_tamper' and rnd == 1:   # 遊戲腳本在檢查時偷改驗收清單、也改自己的檔案
         p = game / 'main.gd'
         cl = (sb / 'checks' / 'visual-checklist.md').as_posix()
