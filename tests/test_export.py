@@ -1,5 +1,5 @@
 """匯出（指令 export、gates/export_gate.py）的測試，需要 GODOT、BLENDER、GUT_DIR。電腦裝了 Godot 匯出範本時會真的匯出 .exe 並開一次，沒裝就只測到「說得出缺範本」"""
-import zipfile
+import ctypes, zipfile
 from common import *
 
 O = load_orch()
@@ -27,7 +27,10 @@ g('revert', '--no-edit', 'HEAD')
 
 has_tpl = any(Path(os.environ['APPDATA'], 'Godot', 'export_templates').glob('*/windows_release_x86_64.exe'))
 (GAME / 'secret.txt').write_text('x', 'utf-8'); (GAME / '.git' / 'info' / 'exclude').write_text('secret.txt\n', 'utf-8')
+code_page = lambda: (ctypes.windll.kernel32.GetConsoleCP(), ctypes.windll.kernel32.GetConsoleOutputCP())
+cp_was = code_page()
 rc, out = orch('export')
+check('匯出並開起遊戲之後，終端機的編碼沒有被改掉（改掉的話，路徑有中文的 .cmd 會打不開）', code_page() == cp_was, (cp_was, code_page()))
 if has_tpl:
     exes = list((GAME / 'build').glob('*/t.exe'))
     check('S5 匯出 .exe 並開起來：BOOT_OK、沒有錯誤', rc == 0 and len(exes) == 1 and '開一次匯出的遊戲 通過' in out, out[-1500:])

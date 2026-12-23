@@ -34,7 +34,7 @@ import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re,
 from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
-from godot_common import Leash, run_tree
+from godot_common import NO_CONSOLE, Leash, run_tree
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -244,9 +244,10 @@ def log(*a):
 
 
 def sh(cmd, cwd, timeout=900, env=None, keep=False):
-    """執行一行指令，回傳 (回傳碼, 輸出文字)。keep：開給你看的視窗，工具結束時不要跟著關掉"""
+    """執行一行指令，回傳 (回傳碼, 輸出文字)。keep：開給你看的視窗，工具結束時不要跟著關掉。
+    給它自己的隱藏主控台：匯出的遊戲 .exe 會接到「開它的程式」的主控台並改掉編碼，共用的話會改到你的終端機（見 NO_CONSOLE）"""
     try:
-        r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env, keep=keep)
+        r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env, keep=keep, **NO_CONSOLE)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
     except subprocess.TimeoutExpired:
         return 124, f'逾時（{timeout} 秒）'
