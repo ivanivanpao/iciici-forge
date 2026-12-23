@@ -148,4 +148,18 @@ check('JSON 裡說沒登入（就算回傳碼是 0）→ 整個停下，不會�
 rc, out = orch('model', 'bigbox', '--dry-run', '--rounds', '1'); check('用量：乾跑沒有用量', last_run('model-bigbox-')[0]['usage'] == [] and '## 用量' not in (last_run('model-bigbox-')[1] / 'REPORT.md').read_text('utf-8'), out[-600:])
 check('模型比座標軸大也看得到方向：截圖裡有紅、綠、藍三條軸', min(seen) > 100, (seen, out[-600:]))
 
+# ---------- 檢視器給人看的畫面：展示、檢查兩種，按 Tab 切換 ----------
+import model_gate as MG
+glb = next((PJ / 'workspace').glob('model-bigbox-*/shots/r01/model.glb')); see = TMP / 'viewer'; see.mkdir()
+with MG.Lab(glb) as lab:
+    shutil.copy(REAL / 'tests' / 'fixtures' / 'lab_probe.gd', lab / 'probe.gd')
+    MG.run_godot(lab, ['--import'], see / 'import.log')
+    r = MG.run_godot(lab, ['--resolution', '900x700', '-s', 'res://probe.gd', '--', f"--spec={PJ / 'models' / 'bigbox' / 'spec.json'}", f'--shots={see}'], see / 'probe.log', 'PROBE_OK', window=True)
+P = {x['name']: x for x in json.loads((see / 'probe.json').read_text('utf-8'))} if r['ok'] else {}
+showing = lambda x: x['ground'] and x['sky'] and not (x['axes'] or x['human'] or x['grid']) and x['labels_hidden'] == 3
+check('檢視器：打開先看到展示畫面（天空、地面，沒有箭頭、格線、人形）；按 Tab 換成檢查畫面，再按換回來', r['ok'] and showing(P['open']) and showing(P['back']) and '檢查畫面' in P['check']['caption']
+      and P['check']['axes'] and P['check']['human'] and P['check']['grid'] and P['check']['labels_hidden'] == 0 and not (P['check']['ground'] or P['check']['sky']), (r['errors'], P))
+check('檢視器：展示畫面可以轉陽光，太陽不會低過地平線；檢查畫面的光不會動；轉模型不影響陽光', r['ok'] and P['sun']['sun'][0] > P['open']['sun'][0] and P['sun']['orbit'] == P['open']['orbit'] and 0 < P['low']['sun'][1] < P['open']['sun'][1]
+      and P['check']['sun'] == P['low']['sun'] == P['back']['sun'] and P['back']['orbit'] != P['open']['orbit'] and (see / 'sun.png').read_bytes() != (see / 'open.png').read_bytes(), P)
+
 finish()

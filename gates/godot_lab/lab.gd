@@ -1,15 +1,23 @@
 extends Node3D
 ## 模型檢視器：只有燈光、方格地板、座標軸、1.8 公尺人形和一個模型。
 ## 自訂參數：--spec=<spec.json> --out=<輸出資料夾>。沒給 --out 就停在畫面上讓人看（左鍵拖曳旋轉、滾輪縮放、數字鍵播動作）。
+## 給人看時有兩種畫面，按 Tab 切換：展示畫面（天空、陽光、影子，預設）、檢查畫面（跟審查用的截圖一樣）。截圖永遠用檢查畫面。
 ## 只審查動作時（incoming/ 裡另外有通過的外形 shape.glb）：不拍外形的角度，改成逐點比對外形有沒有變。
+
+const GROUND := Color(0.36, 0.45, 0.33)        # 展示畫面的地面
 
 var model: Node3D
 var camera := Camera3D.new()
 var axes := Node3D.new()
 var human := Node3D.new()
-var orbit := Vector2(0.8, 0.4)
+var orbit := Vector2(0.8, 0.28)
 var orbit_dist := 5.0
 var interactive := false
+var check_stage := Node3D.new()    # 檢查畫面的燈光和方格地板
+var show_stage: Node3D             # 展示畫面的太陽和地面；只有給人看時才建
+var show_env: Environment
+var sun: DirectionalLight3D
+var sun_angle := Vector2(1.95, 0.75)        # 陽光從哪裡來：水平角、高度角
 var player: AnimationPlayer        # 模型沒有動作就是 null
 var caption := Label.new()
 var edges: Array[Vector2i] = []
@@ -43,9 +51,9 @@ func _ready() -> void:
 	var st := _stats()
 	if not args.has("out"):
 		interactive = true
-		orbit_dist = maxf(_aabb().get_longest_axis_size() * 1.9, 0.5)
-		if player:
-			caption.text = "按數字鍵播放動作，0 停止\n" + "\n".join(Array(player.get_animation_list()).map(func(n: String) -> String: return "%d  %s" % [player.get_animation_list().find(n) + 1, n]))
+		orbit_dist = maxf(_aabb().get_longest_axis_size() * 2.8, 0.5)
+		_build_show(float(spec.get("ground_y", 0.0)))
+		_show(true)
 		return
 	var shots: Array = []
 	var shape_only: Dictionary = _same_shape()
@@ -88,8 +96,13 @@ func _process(_d: float) -> void:
 		var c := _aabb().get_center()
 		var dir := Vector3(cos(orbit.x) * cos(orbit.y), sin(orbit.y), sin(orbit.x) * cos(orbit.y))
 		camera.look_at_from_position(c + dir * orbit_dist, c)
+		sun.directional_shadow_max_distance = orbit_dist + _aabb().size.length() * 2.0
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB:
+		_show(not show_stage.visible)
+	if e is InputEventKey and e.pressed and e.keycode in [KEY_LEFT, KEY_RIGHT]:
+		_turn_sun(Vector2(-0.1 if e.keycode == KEY_LEFT else 0.1, 0))
 	if e is InputEventKey and e.pressed and player:
 		var n: int = e.keycode - KEY_0
 		if n == 0:
@@ -99,6 +112,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		orbit += Vector2(e.relative.x, e.relative.y) * 0.01
 		orbit.y = clampf(orbit.y, -1.5, 1.5)
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		_turn_sun(Vector2(e.relative.x, -e.relative.y) * 0.01)
 	elif e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP: orbit_dist *= 0.9
 		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: orbit_dist *= 1.1
@@ -452,18 +467,19 @@ func _build_stage(ground_y: float) -> void:
 	env.environment.ambient_light_color = Color.WHITE
 	env.environment.ambient_light_energy = 0.5
 	add_child(env)
+	add_child(check_stage)
 	for r: Vector3 in [Vector3(-50, 35, 0), Vector3(-25, -140, 0)]:
 		var l := DirectionalLight3D.new()
 		l.rotation_degrees = r
 		l.light_energy = 1.0 if r.x == -50.0 else 0.35
-		add_child(l)
+		check_stage.add_child(l)
 	var b := _aabb()
 	var span := maxf(5.0, maxf(b.position.abs()[b.position.abs().max_axis_index()], b.end.abs()[b.end.abs().max_axis_index()]) * 1.2)
 	var cell := pow(10.0, floorf(log(span / 5.0) / log(10.0)))
 	grid_cell = cell
 	for i in range(-int(ceilf(span / cell)), int(ceilf(span / cell)) + 1):
-		_box(self, Vector3(span * 2, 0.005 * cell, 0.02 * cell), Vector3(0, ground_y, i * cell), Color("8b96a1"))
-		_box(self, Vector3(0.02 * cell, 0.005 * cell, span * 2), Vector3(i * cell, ground_y, 0), Color("8b96a1"))
+		_box(check_stage, Vector3(span * 2, 0.005 * cell, 0.02 * cell), Vector3(0, ground_y, i * cell), Color("8b96a1"))
+		_box(check_stage, Vector3(0.02 * cell, 0.005 * cell, span * 2), Vector3(i * cell, ground_y, 0), Color("8b96a1"))
 	add_child(axes)
 	# 三條軸都從原點伸到模型外面，尾端寫 +X、+Y、+Z：太短的話會整個藏在模型裡。粗細和字的大小跟著模型調整
 	var big := b.get_longest_axis_size()
@@ -488,3 +504,66 @@ func _build_stage(ground_y: float) -> void:
 	var hx := b.position.x - 0.8
 	_box(human, Vector3(0.45, 1.5, 0.25), Vector3(hx, ground_y + 0.75, 0), Color("6d7782"))
 	_box(human, Vector3(0.24, 0.3, 0.24), Vector3(hx, ground_y + 1.65, 0), Color("6d7782"))
+
+## 展示畫面：跟新遊戲的預設畫面同一種天空、陽光和地面。只給人看，不影響檢查和截圖
+func _build_show(ground_y: float) -> void:
+	show_stage = Node3D.new()
+	add_child(show_stage)
+	var b := _aabb()
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * maxf(1000.0, b.size.length() * 100.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = GROUND
+	mat.metallic_specular = 0.0
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+	plane.material = mat
+	ground.mesh = plane
+	ground.position.y = minf(ground_y, b.position.y) - b.get_longest_axis_size() * 0.001      # 低一點點，模型的底面才不會跟地面閃爍；中心在原點的模型不會有一半埋在地下
+	show_stage.add_child(ground)
+	sun = DirectionalLight3D.new()
+	sun.light_energy = 0.85
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.05
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	show_stage.add_child(sun)
+	show_env = Environment.new()
+	show_env.background_mode = Environment.BG_SKY
+	show_env.sky = Sky.new()
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color(0.35, 0.55, 0.8)
+	sky.sky_horizon_color = Color(0.72, 0.8, 0.86)
+	show_env.sky.sky_material = sky
+	show_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	show_env.ambient_light_color = Color(0.85, 0.88, 0.95)
+	show_env.ambient_light_energy = 0.45
+	show_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	_turn_sun(Vector2.ZERO)
+
+## 轉動陽光。太陽不會低到地平線以下，也不會到正上方（影子會不見）
+func _turn_sun(by: Vector2) -> void:
+	if not show_stage.visible:
+		return
+	sun_angle = Vector2(sun_angle.x + by.x, clampf(sun_angle.y + by.y, 0.2, 1.4))
+	sun.look_at_from_position(Vector3(cos(sun_angle.x) * cos(sun_angle.y), sin(sun_angle.y), sin(sun_angle.x) * cos(sun_angle.y)), Vector3.ZERO)
+	# 天空在地平線以下的顏色跟著地面的亮度走，遠處才看不出地面的邊。兩個係數是量截圖算出來的（環境光、陽光各貢獻多少）
+	var far := (GROUND.srgb_to_linear() * (show_env.ambient_light_color.srgb_to_linear() * 0.78 + Color.WHITE * 1.95 * sin(sun_angle.y))).linear_to_srgb()
+	var sky: ProceduralSkyMaterial = show_env.sky.sky_material
+	sky.ground_horizon_color = Color(far, 1.0)
+	sky.ground_bottom_color = Color(far, 1.0)
+
+## 切換展示畫面和檢查畫面
+func _show(on: bool) -> void:
+	show_stage.visible = on
+	check_stage.visible = not on
+	axes.visible = not on
+	human.visible = not on
+	camera.environment = show_env if on else null      # 相機自己的環境會蓋過檢查畫面的灰背景
+	get_viewport().msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_DISABLED
+	var lines := ["展示畫面（Tab：切到檢查畫面）", "左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光"] if on else ["檢查畫面（Tab：切到展示畫面）", "左鍵拖曳：旋轉　滾輪：縮放"]
+	if player:
+		lines.append("數字鍵：播放動作　0：停止")
+		for i in player.get_animation_list().size():
+			lines.append("%d  %s" % [i + 1, player.get_animation_list()[i]])
+	caption.text = "\n".join(lines)
+	caption.add_theme_font_size_override("font_size", 18)

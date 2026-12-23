@@ -723,7 +723,7 @@ function renderModelHead() {
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
         <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
       <div class="card"><div class="step-h"><span class="step-n">2</span><h3>自己看</h3></div>
-        <div class="stack"><button class="b" onclick="openLab()">開檢視器視窗（可拖曳旋轉）</button>
+        <div class="stack"><button class="b" onclick="openLab()">開檢視器視窗（可拖曳旋轉）</button><p class="help" style="margin:0">先看到展示畫面（天空、陽光、影子），按 Tab 換成檢查畫面（格線、箭頭、人形）。</p>
           ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">看最近一次的截圖與審查意見</button>` : ''}</div></div>
       <div class="card"><div class="step-h"><span class="step-n">3</span><h3>滿意就發布</h3></div>
         <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後來源檔、規格、驗收清單、參考圖都沒被改過</p>

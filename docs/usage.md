@@ -133,9 +133,18 @@ python orchestrator.py model axe pickaxe shovel --rounds 3    # 照順序一個�
 ## 3. 人類檢查點：自己轉著看，再發布
 
 ```
-python orchestrator.py lab axe          # 開 Godot 檢視器視窗：拖曳旋轉、滾輪縮放，有格線與人形參考，按數字鍵播動作（0 停止）；關掉視窗就結束
+python orchestrator.py lab axe          # 開 Godot 檢視器視窗，操作方式見下面；關掉視窗就結束
 python orchestrator.py release axe      # 你滿意了才發布
 ```
+
+檢視器有兩種畫面，按 **Tab** 切換：
+
+| 畫面 | 看得到什麼 | 用途 |
+|---|---|---|
+| 展示畫面（打開時先看到） | 天空、陽光、影子、乾淨的地面，光線跟新遊戲的預設畫面一樣 | 看做出來的效果 |
+| 檢查畫面 | 灰背景、方格地板、座標箭頭、1.8 公尺人形 | 找問題、看大小和方向；審查用的截圖是這一種 |
+
+操作：左鍵拖曳旋轉、滾輪縮放、數字鍵播動作（0 停止）。展示畫面還可以用右鍵拖曳轉動陽光（左右是方向，上下是高低），或按 ← →。
 
 `release` 會檢查：最近一次迴圈是通過的、不是 dry-run、且通過之後來源檔（build_model.py 或 source.blend，有動作的還有 motion.py 或 motion.blend）、spec.json、spec.md、驗收清單（模型專屬的與 `checks/model-checklist.md`）、`inputs/` 裡用到的檔案、參考圖都沒有再被改動（新增或刪除參考圖也算）。任何一項不符就拒絕，並列出是哪些檔案。通過之後改了規格，就要重跑一次迴圈。
 

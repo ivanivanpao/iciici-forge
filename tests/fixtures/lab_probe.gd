@@ -1,0 +1,52 @@
+extends SceneTree
+## 測試用：開檢視器給人看的那一種畫面，用假的按鍵和滑鼠操作，每一步存一張截圖，並記下看得到什麼。
+## 自訂參數：--shots=<輸出資料夾>（故意不叫 --out，不然檢視器會以為是審查用的截圖）
+
+var lab: Node3D
+var log := []
+var folder := ""
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			folder = a.trim_prefix("--shots=")
+	lab = load("res://lab.tscn").instantiate()
+	root.add_child(lab)
+	await _shot("open")
+	_key(KEY_RIGHT)
+	_drag(MOUSE_BUTTON_MASK_RIGHT, Vector2(60, 0))
+	await _shot("sun")
+	_drag(MOUSE_BUTTON_MASK_RIGHT, Vector2(0, 5000))
+	await _shot("low")
+	_key(KEY_TAB)
+	_key(KEY_RIGHT)
+	_drag(MOUSE_BUTTON_MASK_RIGHT, Vector2(60, 0))
+	await _shot("check")
+	_key(KEY_TAB)
+	_drag(MOUSE_BUTTON_MASK_LEFT, Vector2(40, 20))
+	await _shot("back")
+	FileAccess.open(folder.path_join("probe.json"), FileAccess.WRITE).store_string(JSON.stringify(log))
+	print("PROBE_OK")
+	quit()
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+
+func _drag(button: MouseButtonMask, by: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.button_mask = button
+	e.relative = by
+	Input.parse_input_event(e)
+
+func _shot(n: String) -> void:
+	for i in 5:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(folder.path_join(n + ".png"))
+	var unshown := lab.find_children("*", "Label3D", true, false).filter(func(l: Label3D) -> bool: return not l.is_visible_in_tree())
+	log.append({"name": n, "axes": lab.axes.is_visible_in_tree(), "labels_hidden": unshown.size(), "human": lab.human.is_visible_in_tree(), "grid": lab.check_stage.is_visible_in_tree(),
+		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "caption": lab.caption.text})
