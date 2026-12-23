@@ -5,6 +5,8 @@
   "stall_rounds": 2,
   "agent_timeout_sec": 1800,
   "gate_timeout_sec": 1800,
+  "max_parallel_jobs": 1,
+  "max_parallel_gates": 1,
   "max_diff_chars": 60000,
   "claude_bin": "claude",
   "godot_bin": null,

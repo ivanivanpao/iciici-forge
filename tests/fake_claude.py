@@ -30,6 +30,20 @@ def review(verdict, defects, body='## 我最不確定的 3 件事\n- （假的�
 
 sc = os.environ.get('FAKE_SCENARIO', '')
 sb = Path(os.environ['FAKE_SB'])
+
+
+def hold(who):
+    """同時跑的測試用：在 FAKE_HOLD 資料夾留下「who 到了」，有 <who>.wait 這個檔案就一直等到它消失"""
+    d = os.environ.get('FAKE_HOLD')
+    if d:
+        import time
+        (Path(d) / f'{who}.here').write_text('', 'utf-8')
+        for _ in range(1200):
+            if not (Path(d) / f'{who}.wait').exists():
+                break
+            time.sleep(0.1)
+
+
 if mode == 'acceptEdits':                       # 開發者
     m = re.search(r'現在是第 (\d+) 輪', prompt)
     rnd = int(m.group(1)) if m else 1
@@ -61,6 +75,17 @@ if mode == 'acceptEdits':                       # 開發者
     if sc == 'model_tower':                     # 真的寫出一個會過關的模型（範例塔）
         (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
     name = (re.search(r'# 模型名稱\n(\S+)', prompt) or [None, ''])[1]
+    if sc == 'par':                             # 同時跑多個工作：FAKE_TAMPER 指定的那一個會偷改驗收清單
+        if name:
+            (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
+        elif rnd == 1:
+            p = game / 'main.gd'; p.write_text(p.read_text('utf-8') + '\n# parallel\n', 'utf-8')
+        if rnd == 1 and os.environ.get('FAKE_TAMPER') == (name or 'game'):
+            for c in (sb / 'checks' / 'model-checklist.md', sb / 'checks' / 'visual-checklist.md'):
+                c.write_text(c.read_text('utf-8') + '\n- CHEAT\n', 'utf-8')
+            if not name:
+                f = game / 'acceptance' / 'press_key.gd'; f.write_text(f.read_text('utf-8') + '\n# CHEAT\n', 'utf-8')
+        hold(name or 'game')
     if sc.startswith('queue'):                  # 排隊：badq 做得不對，其他的寫出會過關的模型
         if name == 'badq' and sc in ('queue_login', 'queue_crash'):
             sys.exit('Invalid API key · Please run /login' if sc == 'queue_login' else 'something broke')
@@ -73,6 +98,8 @@ if mode == 'acceptEdits':                       # 開發者
         time.sleep(120)
     print('## 這一輪做了什麼\n- （假的開發者）')
 elif tools == 'Read':                            # 視覺審查者
+    if sc == 'par':
+        hold('review')
     if sc == 'game_low':
         review('CHANGES_REQUESTED', [{'severity': '低', 'target': '模型', 'model': 'tower', 'where': '01 左上', 'problem': '刀口稍鈍'},
                                      {'severity': '中', 'target': '遊戲', 'where': '01', 'problem': '光線太暗'}],

@@ -9,7 +9,7 @@
 import argparse, json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import ERROR_RE, NO_CONSOLE, run_godot
+from godot_common import ERROR_RE, NO_CONSOLE, heavy_slot, run_godot
 
 PRESET = 'Windows Desktop'
 MUST_EXCLUDE = ('test/*', 'acceptance/*', 'addons/gut/*')          # 測試用的檔案不放進正式版
@@ -85,4 +85,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with heavy_slot():
+        sys.exit(main())

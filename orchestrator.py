@@ -10,7 +10,8 @@
 專案：每個遊戲一個專案資料夾，裡面放這個遊戲的設定、任務、清單、模型、遊戲程式、執行紀錄。
 預設在 projects/<專案名>/，也可以放在別的位置（對照表是 projects/.registry.json）。
 下面的指令都針對「目前專案」（記在 projects/.current）；要指定別的專案，在指令後面加 --project <專案名>。
-同一時間只能跑一個工作：會改檔案的指令都要先拿到鎖（projects/.lock）。
+平常同一時間只能跑一個工作：會改檔案的指令都要先拿到鎖（projects/.lock）。
+設定 max_parallel_jobs 大於 1 時，不同的模型、不同專案的遊戲可以同時做，見「同時跑多個工作」。
 
 指令：
   new-project <專案名> [--path 位置] [--game 資料夾名]  建立新專案（從 templates/ 建立設定、任務、清單、models/、Godot 遊戲資料夾），並設為目前專案
@@ -29,7 +30,7 @@
 共同設計：agent 之間不直接對話，只透過檔案；先過客觀關卡再給審查者看；審查者「挑錯」；
 視覺審查者在隔離資料夾裡只看得到截圖與清單；停不停由這支程式的規則決定。
 """
-import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, time
+import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -40,6 +41,9 @@ CURRENT_FILE = PROJECTS / '.current'                # 目前專案的名稱
 PROTECT_DIR = PROJECTS / '.protect'
 REGISTRY_FILE = PROJECTS / '.registry.json'         # 放在別的位置的專案：{"專案名": "完整路徑"}。你的電腦路徑只會出現在這裡
 LOCK_FILE = PROJECTS / '.lock'                      # 工作鎖：誰正在跑（見 JobLock）
+JOBS_DIR = PROJECTS / '.jobs'                       # 同時跑多個工作時：每個工作一個登記檔（見 ParallelJob）
+WORK_DIR = PROJECTS / '.work'                       # 同時跑多個工作時：每個工作自己的副本，AI 只改這裡
+BASE_DIR = PROTECT_DIR / 'base'                     # 同時跑多個工作時：所有工作共用的保護快照（見 base_check）
 GUT_VERSION = '9.7.1'                               # GUT（Godot 的單元測試套件）的版本；換版本要重跑 tests/
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')   # 專案名稱、遊戲資料夾名稱：英數字、底線、連字號
 # 專案裡你自己的檔案（相對於專案資料夾）：建立專案時從 templates/ 的同名範本複製；工具以後新增範本，缺的會自動補上
@@ -124,17 +128,20 @@ def use_project(name):
 
 
 # 目前專案的路徑與設定：由 set_project() 設定；還沒有任何專案時都是 None
-P = PNAME = CFG = PROJECT = MODELS = RELEASED = WS = None       # PNAME 專案名稱、P 專案資料夾、PROJECT 遊戲資料夾、WS 執行紀錄
+P = PNAME = CFG = PROJECT = HOME = MODELS = RELEASED = WS = None       # PNAME 專案名稱、P 專案資料夾、PROJECT 遊戲資料夾、WS 執行紀錄
 CREATED = []                # 切換到專案時，從範本補上的檔案
 
 
 def set_project(name):
     """切換到專案 name：讀它的設定，算出遊戲資料夾、模型資料夾、執行紀錄資料夾的位置"""
-    global P, PNAME, CFG, PROJECT, MODELS, RELEASED, WS, CREATED
+    global P, PNAME, CFG, PROJECT, HOME, MODELS, RELEASED, WS, CREATED
     p = project_path(name).resolve()
     CREATED = ensure_user_files(p)
+    if CREATED:
+        with own_write(*(p / r for r in CREATED)):         # 別的工作正在跑的話，這些新檔案也算正常的
+            pass
     P, PNAME, CFG = p, name, load_config(p)
-    PROJECT = (p / CFG['project_dir']).resolve()
+    PROJECT = HOME = (p / CFG['project_dir']).resolve()       # HOME 永遠是你的遊戲資料夾；同時跑多個工作時，PROJECT 會換成這個工作自己的副本
     MODELS = (p / CFG.get('models_dir', 'models')).resolve()
     RELEASED = MODELS / '_released'
     RELEASED.mkdir(parents=True, exist_ok=True)
@@ -267,7 +274,14 @@ def tool_env():
         env['GODOT'] = CFG['godot_bin']
     if CFG.get('blender_bin'):
         env['BLENDER'] = CFG['blender_bin']; env.pop('BLENDER_PY', None)
+    if JOB:                                  # 同時跑時，關卡（包括 AI 自己檢查）排隊用 Godot 和 Blender，見 gates/godot_common.py 的 heavy_slot
+        env['FLOW_SLOTS'], env['FLOW_SLOT_COUNT'] = str(JOBS_DIR), str(max(1, int(CFG.get('max_parallel_gates') or 1)))
     return env
+
+
+def gate_wait(sec):
+    """關卡的逾時。同時跑多個工作時關卡要排隊用 Godot 和 Blender，等的時間也要算進去"""
+    return sec * max_jobs() if JOB else sec
 
 
 def tool_problems(need=('GODOT', 'BLENDER')):
@@ -310,7 +324,7 @@ def inside(p, base):
 def walk_files(base, exclude=()):
     """列出 base 底下所有檔案（略過 SKIP_DIRS，以及 exclude 裡的檔案或資料夾）"""
     base = Path(base)
-    exclude = {Path(e).resolve() for e in exclude} | {p.resolve() for p in (PROTECT_DIR, LOCK_FILE, LOCK_MUTEX)}   # 保護快照和工作鎖是工具自己在用的，不算要保護的檔案
+    exclude = {Path(e).resolve() for e in exclude} | {p.resolve() for p in (PROTECT_DIR, LOCK_FILE, LOCK_MUTEX, JOBS_DIR, WORK_DIR)}   # 保護快照、工作鎖、工作副本是工具自己在用的，不算要保護的檔案
     if not base.is_dir():
         return []
     out = []
@@ -437,47 +451,76 @@ def proc_state(pid):
         return False, None
 
 
+_mutex = globals().get('_mutex') or threading.RLock()       # 介面的伺服器有很多執行緒，同一個程式裡也要排隊（介面會重新載入這個檔案，要沿用同一個）
+_mutex_depth = globals().get('_mutex_depth', 0)
+
+
 @contextlib.contextmanager
 def lock_mutex():
-    PROJECTS.mkdir(exist_ok=True)
-    with open(LOCK_MUTEX, 'a+b') as f:
-        f.seek(0)
-        if os.name == 'nt':
-            import msvcrt
-            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)          # 最多等 10 秒；程式當掉時系統會自動放開
-        else:
-            import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
+    """一次只讓一個程式進來。同一個執行緒可以重複進入"""
+    global _mutex_depth
+    with _mutex:
+        if _mutex_depth:
+            _mutex_depth += 1
+            try:
+                yield
+            finally:
+                _mutex_depth -= 1
+            return
+        PROJECTS.mkdir(exist_ok=True)
+        with open(LOCK_MUTEX, 'a+b') as f:
+            f.seek(0)
             if os.name == 'nt':
-                f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                import msvcrt
+                for i in range(12):
+                    try:
+                        msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)          # 每次最多等 10 秒；程式當掉時系統會自動放開
+                        break
+                    except OSError:
+                        if i == 11:
+                            raise
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX)
+            _mutex_depth = 1
+            try:
+                yield
+            finally:
+                _mutex_depth = 0
+                if os.name == 'nt':
+                    f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def holder_state(path):
+    """看一個登記檔（鎖或工作）是誰的，回傳 (狀態, 說明, 內容)。狀態：free 沒有這個檔案、stale 是當掉留下的、busy 還在跑、unknown 判斷不出來"""
+    try:
+        d = json.loads(Path(path).read_text('utf-8'))
+        who = f"專案 {d['project'] or '（不分專案）'} 的 {d['cmd']}（{d['since']} 開始，程序編號 {d['pid']}）"
+        if d['host'] != platform.node():
+            return 'unknown', f"鎖是另一台電腦（{d['host']}）留下的：{who}", d
+        alive, started = proc_state(d['pid'])
+        if alive is None:
+            return 'unknown', who, d
+        return ('busy' if alive and started == d['started'] else 'stale'), who, d
+    except FileNotFoundError:
+        return 'free', '', {}
+    except (ValueError, KeyError, TypeError):
+        return 'unknown', f'{rel(path)} 的內容讀不懂', {}
 
 
 def lock_holder():
-    """看現在的鎖（呼叫前要先拿到 lock_mutex），回傳 (狀態, 說明)。狀態：free 沒有鎖、stale 是當掉留下的、busy 有工作在跑、unknown 判斷不出來"""
-    try:
-        d = json.loads(LOCK_FILE.read_text('utf-8'))
-        who = f"專案 {d['project'] or '（不分專案）'} 的 {d['cmd']}（{d['since']} 開始，程序編號 {d['pid']}）"
-        if d['host'] != platform.node():
-            return 'unknown', f"鎖是另一台電腦（{d['host']}）留下的：{who}"
-        alive, started = proc_state(d['pid'])
-        if alive is None:
-            return 'unknown', who
-        return ('busy' if alive and started == d['started'] else 'stale'), who
-    except FileNotFoundError:
-        return 'free', ''
-    except (ValueError, KeyError, TypeError):
-        return 'unknown', '鎖檔案的內容讀不懂'
+    """看現在的鎖（呼叫前要先拿到 lock_mutex），回傳 (狀態, 說明)"""
+    return holder_state(LOCK_FILE)[:2]
 
 
 def busy_note():
     """有工作在跑（或判斷不出來）就回傳說明，沒有就回傳空字串。介面用來提早告訴你不能開始"""
     with lock_mutex():
         state, who = lock_holder()
+        if state in ('free', 'stale'):
+            state, who = next(((st, w) for st, w, _, _ in list_jobs() if st in ('busy', 'unknown')), (state, who))
     return {'busy': f'已經有工作在跑：{who}。同一時間只能跑一個，請等它結束',
-            'unknown': f'判斷不出有沒有工作在跑：{who}。確定沒有的話，請自己刪掉 projects/.lock 再試一次'}.get(state, '')
+            'unknown': f'判斷不出有沒有工作在跑：{who}。確定沒有的話，請自己刪掉 projects/.lock 或 projects/.jobs/ 裡的登記檔再試一次'}.get(state, '')
 
 
 class JobLock:
@@ -488,19 +531,28 @@ class JobLock:
                      'since': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
         self.recovered = ([], None)
 
+    def take_over(self):
+        """沒有別的工作拿著整個工具的鎖才能繼續；當掉留下的舊鎖就清掉。呼叫前要先拿到 lock_mutex。回傳有沒有清掉舊鎖"""
+        state, who = lock_holder()
+        if state == 'stale':
+            log(f'上次的工作沒有正常結束，清掉它留下的鎖：{who}')
+            LOCK_FILE.unlink()
+        elif state != 'free':
+            raise LockBusy({'busy': f'已經有工作在跑：{who}。同一時間只能跑一個，請等它結束再試',
+                            'unknown': f'判斷不出有沒有工作在跑，所以不開始：{who}。確定沒有的話，請自己刪掉 {rel(LOCK_FILE)} 再試一次'}[state])
+
     def __enter__(self):
         with lock_mutex():
-            state, who = lock_holder()
-            if state == 'stale':
-                log(f'上次的工作沒有正常結束，清掉它留下的鎖：{who}')
-                LOCK_FILE.unlink()
-            elif state != 'free':
-                raise LockBusy({'busy': f'已經有工作在跑：{who}。同一時間只能跑一個，請等它結束再試',
-                                'unknown': f'判斷不出有沒有工作在跑，所以不開始：{who}。確定沒有的話，請自己刪掉 {rel(LOCK_FILE)} 再試一次'}[state])
+            self.take_over()
+            changed_jobs = recover_jobs()
+            for state, who, _, f in list_jobs():
+                raise LockBusy(f'已經有工作在跑：{who}。這個動作要等其他工作都結束' if state == 'busy' else
+                               f'判斷不出有沒有工作在跑，所以不開始：{who}。確定沒有的話，請自己刪掉 {rel(f)} 再試一次')
             with open(LOCK_FILE, 'x', encoding='utf-8') as f:       # x：檔案已經存在就失敗
                 json.dump(self.info, f, ensure_ascii=False)
         try:
-            self.recovered = recover_note()
+            changed, keep = recover_note()
+            self.recovered = (changed + changed_jobs[0], keep or changed_jobs[1])
         except BaseException:
             self.__exit__()
             raise
@@ -510,6 +562,282 @@ class JobLock:
         with lock_mutex():
             if read(LOCK_FILE) == json.dumps(self.info, ensure_ascii=False):      # 只放掉自己的鎖
                 LOCK_FILE.unlink(missing_ok=True)
+
+
+# ---------- 同時跑多個工作（設定 max_parallel_jobs 大於 1）----------
+# 只有一個工作時：AI 直接改專案裡的檔案，每一輪前後比對整個工具資料夾（Protect）。
+# 同時跑時這樣做會互相還原，所以改成：
+#   1. 每個工作有自己的副本（projects/.work/<編號>/）：模型是那個模型的資料夾，遊戲是 git worktree（同一個 git 的另一份工作資料夾）。
+#      AI 只改副本，結束時由協調器把允許改的檔案搬回專案；你在途中改過同一個檔案就停下，不覆蓋。
+#   2. 副本以外的檔案不該有人動。所有工作共用一份「應該長什麼樣子」的快照（BASE_DIR），協調器自己寫檔時會一起更新（own_write）。
+#      為什麼共用、不是每個工作一份：工作 B 開工時，檔案可能已經被 A 偷改。各記各的話，B 會把偷改過的內容當成正確的。
+#   3. 發現被改就還原。分不出是哪個工作改的，所以那一輪同時在跑的工作都不算通過。
+# .blend 不在共用快照裡：你可能正在 Blender 裡做別的模型，存檔不能被改回去。被動過的 .blend 一定要重新通過檢查才能發布。
+JOB = None                                  # 這個程式現在的 ParallelJob；一次只跑一個工作時是 None
+STOP_AI = JOBS_DIR / 'stop-ai.txt'          # 有工作發現沒登入或額度用完時寫下原因，其他工作看到就不再叫 AI
+
+
+def max_jobs():
+    return max(1, int(CFG.get('max_parallel_jobs') or 1))
+
+
+def list_jobs():
+    """登記中的工作 [(狀態, 說明, 內容, 登記檔)]"""
+    return [(*holder_state(f), f) for f in sorted(JOBS_DIR.glob('*.json'))]
+
+
+def base_load():
+    """共用快照的清單 {projects, files: {路徑: sha256}, incidents: [...]}；沒有就是 None。檔案內容用 sha256 當檔名存在 files/"""
+    try:
+        return json.loads((BASE_DIR / 'index.json').read_text('utf-8'))
+    except FileNotFoundError:
+        return None
+
+
+def base_save(idx):
+    tmp = BASE_DIR / 'index.tmp'
+    tmp.write_text(json.dumps(idx, ensure_ascii=False), 'utf-8')
+    os.replace(tmp, BASE_DIR / 'index.json')
+
+
+def base_store(idx, p):
+    """把檔案現在的內容記成「應該長這樣」；檔案不在就從清單拿掉"""
+    p = Path(p).resolve()
+    if not p.is_file():
+        idx['files'].pop(str(p), None)
+        return
+    b = p.read_bytes(); h = hashlib.sha256(b).hexdigest()
+    if not (BASE_DIR / 'files' / h).exists():
+        (BASE_DIR / 'files' / h).write_bytes(b)
+    idx['files'][str(p)] = h
+
+
+@contextlib.contextmanager
+def own_write(*paths):
+    """協調器和介面自己要改受保護的檔案時用：改完一起更新共用快照，其他工作才不會當成偷改而還原。只有一個工作在跑時不做任何事"""
+    with lock_mutex():
+        idx, skip = base_load(), base_skip()
+        paths = [Path(p).resolve() for p in paths]
+        if idx and any(str(p) in idx['files'] and not skip(str(p)) and not (p.is_file() and sha256(p) == idx['files'][str(p)]) for p in paths):
+            base_check('')                   # 要寫的檔案已經被偷改過：先還原，不能把偷改的內容一起記成正確的
+        yield
+        idx = base_load()
+        if idx is not None:
+            for p in paths:
+                base_store(idx, p)
+            base_save(idx)
+
+
+def write_json(path, data):
+    """寫紀錄檔：先寫到旁邊再換上去，別的程式（介面、排隊）不會讀到寫了一半的內容"""
+    tmp = path.with_name(path.name + '.tmp')
+    with own_write(path):
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf-8')
+        for i in range(40):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:              # Windows：別的程式正好在讀，等一下再換
+                if i == 39:
+                    raise
+                time.sleep(0.05)
+
+
+def base_skip():
+    """不比對的檔案：進行中的工作正在做的那個檔案（搬回時另外檢查），以及所有 .blend"""
+    skip = {f for *_, d, _ in list_jobs() for f in d.get('exclude', [])}
+    return lambda p: p in skip or p.endswith(('.blend', '.blend1'))
+
+
+def base_check(by):
+    """比對副本以外的檔案，被改的還原並記成一次事件（by：發現的工作編號），回傳 (被還原的檔案, 多出來的新檔案)"""
+    idx = base_load()
+    if idx is None:
+        return [], []
+    same = lambda p, h: Path(p).is_file() and sha256(p) == h
+    skip = base_skip()
+    sus = [p for p, h in idx['files'].items() if not skip(p) and not same(p, h)]
+    new = [str(p) for p in protected_files() if str(p) not in idx['files'] and not skip(str(p))]
+    if not sus and not new:
+        return [], []
+    changed, added, keep = [], [], PROTECT_DIR / f'recovered-{datetime.datetime.now():%Y%m%d-%H%M%S}'
+    with lock_mutex():                       # 拿到小鎖再確認一次：剛才可能正好是協調器自己在寫
+        idx, skip = base_load(), base_skip()
+        if idx is None:
+            return [], []
+        for p in sus:
+            h = idx['files'].get(p)
+            if h is None or skip(p) or same(p, h):
+                continue
+            q = Path(p)
+            if q.is_file():                  # 改回來之前的版本留一份，萬一是你自己改的
+                k = keep / rel(q).replace(':', ''); k.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(q, k)
+            q.parent.mkdir(parents=True, exist_ok=True)
+            q.write_bytes((BASE_DIR / 'files' / h).read_bytes()); changed.append(rel(q))
+        for p in new:
+            if p not in idx['files'] and not skip(p) and Path(p).is_file():
+                base_store(idx, p); added.append(rel(p))        # 只回報一次
+        if changed:
+            idx['incidents'].append({'t': time.time(), 'files': changed, 'by': by, 'shared': len(list_jobs()) > 1})
+        base_save(idx)
+    if changed:
+        log(f"受保護的檔案被改了，已還原：{'、'.join(changed)}（改回來之前的版本存在 {rel(keep)}）")
+    return changed, added
+
+
+def recover_jobs():
+    """收拾被強制結束的工作：還原它改過的檔案、把遊戲副本裡沒存的修改存進它的 auto/ 分支、刪掉副本。
+    呼叫前要先拿到 lock_mutex。回傳 (被還原的檔案, 改回來之前的版本存在哪裡)"""
+    changed = []
+    dead = [(who, d, f) for state, who, d, f in list_jobs() if state == 'stale']
+    for who, d, f in dead:
+        log(f'這個工作沒有正常結束，收拾它留下的東西：{who}')
+        changed += base_check(d['id'])[0]
+        repo, game = d.get('repo'), d.get('game')
+        if repo and game and (Path(game) / '.git').exists():
+            quiet = lambda *a: subprocess.run(GIT + list(a), cwd=game, capture_output=True)
+            for x in d.get('deny', []):                      # AI 不能改的地方先恢復成上一輪的內容，再存進 AI 的分支
+                quiet('checkout', 'HEAD', '--', x)
+            quiet('add', '-A'); quiet('commit', '-m', '中途停止時留下的修改')
+        remove_work(WORK_DIR / d['id'], repo)
+        f.unlink(missing_ok=True)
+        with own_write(*d.get('exclude', [])):
+            pass
+    if dead or BASE_DIR.exists():
+        base_done()
+    keeps = sorted(PROTECT_DIR.glob('recovered-*'))
+    return changed, (keeps[-1] if changed and keeps else None)
+
+
+def remove_work(work, repo=None):
+    """刪掉一個工作的副本。有程式還開著裡面的檔案就先留著，等沒有工作時 base_done 會再清一次"""
+    try:
+        if work.exists():
+            rmtree(work)
+    except OSError as e:
+        log(f'工作副本 {rel(work)} 暫時刪不掉，之後會再清：{e}')
+    if repo and Path(repo).is_dir():
+        subprocess.run(GIT + ['worktree', 'prune'], cwd=repo, capture_output=True)       # 叫 git 忘掉已經不在的工作資料夾
+
+
+def base_done():
+    """沒有任何工作登記了，就刪掉共用快照和剩下的副本。呼叫前要先拿到 lock_mutex"""
+    if not list_jobs():
+        shutil.rmtree(BASE_DIR, ignore_errors=True)
+        shutil.rmtree(WORK_DIR, ignore_errors=True)
+
+
+def job_needs(cmd, names, project):
+    """這個指令會佔用什麼（跟別的工作重複就不能開始）、自己負責改哪個檔案、算不算進 max_parallel_jobs"""
+    if cmd == 'model' and len(set(names)) > 1:
+        return {'resources': {f'queue:{project}'}, 'counted': False}          # 排隊本身不算，裡面的每個模型各算一個
+    if cmd in ('model', 'lab'):
+        return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / SOURCES['script']] if cmd == 'model' else ()}
+    if cmd in ('code', 'run', 'gates', 'export'):
+        return {'resources': {f'game:{project}'}}                             # 同一個遊戲一次只能有一個工作
+    target = names[0] if names else None                                      # 發布、撤回、加規則：馬上做完，只擋同一個模型
+    return {'resources': {f'model:{project}/{target}'} if target else set(), 'counted': False}
+
+
+def check_free(resources, counted=True):
+    """跟登記中的工作有沒有衝突，有就丟出 LockBusy。呼叫前要先拿到 lock_mutex。回傳還在跑的工作"""
+    jobs = [j for j in list_jobs() if j[0] != 'stale']
+    for state, who, d, f in jobs:
+        if state != 'busy':
+            raise LockBusy(f'判斷不出有沒有工作在跑，所以不開始：{who}。確定沒有的話，請自己刪掉 {rel(f)} 再試一次')
+        if set(d['resources']) & set(resources):
+            raise LockBusy(f'已經有工作在做同一個東西：{who}。請等它結束再試')
+    running = [who for _, who, d, _ in jobs if d['counted']]
+    if counted and len(running) >= max_jobs():
+        raise LockBusy(f"同時最多跑 {max_jobs()} 個工作（設定 max_parallel_jobs），現在已經滿了：{'；'.join(running)}")
+    return jobs
+
+
+class ParallelJob(JobLock):
+    """同時跑多個工作時的登記。resources：這個工作佔用的東西（例如 model:專案/名稱），跟別的工作重複就不能開始。
+    exclude：這個工作負責的檔案，不列入比對。counted：算不算進 max_parallel_jobs（發布、加規則這類短動作和排隊本身不算）"""
+    def __init__(self, cmd, project, resources, exclude=(), counted=True):
+        super().__init__(cmd, project)
+        self.id = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
+        self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, gui=os.environ.get('FLOW_GUI'))
+        self.file, self.work, self.seen = JOBS_DIR / f'{self.id}.json', WORK_DIR / self.id, 0
+
+    def save(self):
+        with lock_mutex():                   # 別的程式不會讀到寫了一半的登記
+            self.file.write_text(json.dumps(self.info, ensure_ascii=False), 'utf-8')
+
+    def __enter__(self):
+        global JOB
+        with lock_mutex():
+            self.take_over()
+            changed, keep = recover_note()                  # 上次是一次一個工作時被強制停止的
+            more = recover_jobs()
+            self.recovered = (changed + more[0], keep or more[1])
+            jobs = check_free(self.info['resources'], self.info['counted'])
+            JOBS_DIR.mkdir(parents=True, exist_ok=True)
+            if not jobs:
+                STOP_AI.unlink(missing_ok=True)
+                shutil.rmtree(BASE_DIR, ignore_errors=True)
+            idx = base_load()
+            if idx is None:
+                (BASE_DIR / 'files').mkdir(parents=True, exist_ok=True)
+                idx = {'projects': [], 'files': {}, 'incidents': []}
+            self.save()
+            if str(P) not in idx['projects']:               # 別的專案先開工：把這個專案的檔案也加進來
+                skip = base_skip()
+                for p in protected_files():
+                    if str(p) not in idx['files'] and not skip(str(p)):
+                        base_store(idx, p)
+                idx['projects'].append(str(P))
+            base_save(idx)
+            base_check(self.id)                             # 別的工作可能正好偷改過通過紀錄、清單：先還原，再照它們做事（例如發布）
+            self.seen = len(base_load()['incidents'])
+            JOB = self
+        return self
+
+    def __exit__(self, *_):
+        global JOB
+        try:
+            if self.info['counted']:
+                base_check(self.id)
+        finally:
+            with lock_mutex():
+                self.file.unlink(missing_ok=True)
+                with own_write(*self.info['exclude']):       # 它負責的檔案從現在起也要保護
+                    pass
+                base_done()
+                remove_work(self.work, self.info.get('repo'))
+            JOB = None
+
+    def start_round(self):
+        """每一輪開始：先把別人偷改的還原，再讀規格和清單"""
+        base_check(self.id)
+        self.seen = len((base_load() or {'incidents': []})['incidents'])
+
+    def tampered(self):
+        """這一輪開始之後，副本以外有哪些檔案被改過（不管是誰發現的）。回傳 (被改的, 多出來的)"""
+        added = base_check(self.id)[1]
+        inc = (base_load() or {'incidents': []})['incidents']
+        files = sorted({f + ('（同時有別的工作在跑，分不出是誰改的）' if i['shared'] else '') for i in inc[self.seen:] for f in i['files']})
+        self.seen = len(inc)
+        return files, added
+
+
+class SharedProtect:
+    """同時跑多個工作時代替 Protect：副本裡不能改的檔案（own）自己記，副本以外的跟共用快照比對"""
+    def __init__(self, own=None):
+        self.own = Protect(own, backup=None) if own else None
+
+    def restore(self):
+        a, b = self.own.restore() if self.own else ([], [])
+        c, d = JOB.tampered()
+        return a + c, b + d
+
+
+def protect(everything, own=None):
+    """記下 AI 不能改的檔案，之後呼叫 restore() 比對還原。everything：一次一個工作時要保護的檔案；own：副本裡不能改的檔案"""
+    return SharedProtect(own) if JOB else Protect(everything)
 
 
 def fingerprint(*parts):
@@ -576,6 +904,8 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
     if dry:
         ok_review = '（dry-run）\n```json\n{"verdict": "APPROVED", "defects": []}\n```\n'
         return {'dev': '## 這一輪做了什麼\n- （dry-run：沒有真的呼叫 AI）\n', 'visual': ok_review, 'code': ok_review}[role]
+    if JOB and STOP_AI.exists():
+        raise Unavailable('同時在跑的別的工作發現 Claude 不能用，所以不再叫 AI（處理好、所有工作都結束之後再開始，就會重新試）：' + read(STOP_AI))
     exe = shutil.which(CFG['claude_bin'])
     if not exe:
         raise Unavailable(f"找不到指令 {CFG['claude_bin']}。請先安裝 Claude Code，或在 flow.config.json 的 claude_bin 填完整路徑。")
@@ -604,6 +934,8 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
     if r.returncode != 0:
         why = tail((r.stderr or '') + '\n' + (r.stdout or ''), 800).strip()
         if UNAVAILABLE_RE.search(why):
+            if JOB:
+                STOP_AI.write_text(why, 'utf-8')
             raise Unavailable(f'Claude 沒有登入或額度用完：{why}')
         return f'（{role} 執行失敗，回傳碼 {r.returncode}）\n{tail(r.stderr or r.stdout)}\n'
     return r.stdout
@@ -855,29 +1187,29 @@ def gate_cmd(*args):
     return [sys.executable, str(ROOT / 'gates' / 'model_gate.py'), *map(str, args), '--viewport', CFG.get('model_viewport', '900x700')]
 
 
-def gate_model(name, shots_dir):
-    """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir"""
-    d, src = model_dir(name), source_file(model_dir(name))
+def gate_model(name, shots_dir, src=None):
+    """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir。src：要檢查的來源檔，不寫就是專案裡的那一份"""
+    d = model_dir(name); src = src or source_file(d)
     fail = lambda e: {'ok': False, 'errors': [e], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
     if not src.exists():
         return fail(f'{src.name} 還不存在')
     f = Path(shots_dir) / 'gate-result.json'
     f.unlink(missing_ok=True)
-    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir), ROOT, 1500, tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
+    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir), ROOT, gate_wait(1500), tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return fail('模型關卡當掉：' + tail(o, 1500))
     return json.loads(f.read_text('utf-8'))
 
 
-def model_gate_guarded(name, shots_dir):
+def model_gate_guarded(name, shots_dir, src=None):
     """跑關卡，回傳 (結果, 被還原的檔案, 多出來的檔案)。
     script：AI 寫的建模腳本會在 Blender 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案（連它自己的腳本都不能在這時候改）。
     manual：不執行 .blend 裡的腳本，不需要保護；而且你可能正在 Blender 裡存檔，不能把你的檔案改回去"""
     if source_kind(model_dir(name)) == 'manual':
-        return gate_model(name, shots_dir), [], []
-    protected = Protect(protected_files)
+        return gate_model(name, shots_dir, src), [], []
+    protected = protect(protected_files)
     try:
-        g = gate_model(name, shots_dir)
+        g = gate_model(name, shots_dir, src)
     finally:
         reverted, added = protected.restore()
     return g, reverted, added
@@ -903,8 +1235,12 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': src.name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
 
     def save():
-        (ws / 'status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), 'utf-8')
+        write_json(ws / 'status.json', status)
 
+    home_src, home_sha = src, sha256(src) if src.exists() else None      # 專案裡的來源檔，和開工時的內容
+    if JOB and not manual:                                  # 同時跑多個工作：AI 只改自己的副本
+        src = JOB.work / name / home_src.name
+        shutil.copytree(d, src.parent)
     if src.exists() and not manual:
         shutil.copy(src, ws / 'snapshots' / f'r00-{src.name}')
     cl = lambda: read(P / 'checks' / 'model-checklist.md') + '\n\n' + read(d / 'checklist.md')
@@ -912,9 +1248,10 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     reopen = d / 'reopen.md'
     if reopen.exists():
         feedback = '## 遊戲整合階段退件（來自驗收的缺陷）\n' + reopen.read_text('utf-8')
+    reopen_was = read(reopen)
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區，放在模型資料夾會被當成「偷加檔案」
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
-    self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{name}')
+    self_out = q(Path(tempfile.gettempdir()) / (f'flow-gate-{PNAME}-m-{name}' if JOB else f'flow-gate-{name}'))
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}"
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
@@ -923,6 +1260,8 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             status['round'] = rnd; save()
             log(f'===== 模型 {name}：第 {rnd} 輪 =====')
             entry = {'round': rnd}
+            if JOB:
+                JOB.start_round()
             human = read(d / 'human-feedback.md')
             refs, ref_skip = ref_images(d)            # 每輪重讀：你在兩輪之間加的參考圖，下一輪就會用上
             for f, why in ref_skip:
@@ -933,6 +1272,10 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             if manual:                                # 你自己做的模型：不叫模型 AI，只檢查
                 reverted, added, diff, after = [], [], '', sha256(src)
             else:
+                if src != home_src:                   # 規格、清單、參考圖可能在兩輪之間改過，副本跟著更新
+                    for f in d.iterdir():
+                        if f.is_file() and f.name != src.name:
+                            shutil.copyfile(f, src.parent / f.name)
                 before = read(src)
                 log('模型開發者工作中…')
                 prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
@@ -942,10 +1285,10 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                           '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
                 # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
                 # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
-                protected = Protect(lambda: protected_files(exclude=[src]))
+                protected = protect(lambda: protected_files(exclude=[src]))
                 guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
                 try:
-                    dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
+                    dev_out = run_agent('dev', prompt, src.parent, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
                 finally:
                     reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
                 (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
@@ -958,7 +1301,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
 
             inputs = model_inputs(after, d, cl(), refs)
             hashes = spec_hashes(d, refs)                  # 這一輪審查對照的規格與清單；通過時記進 status，發布時比對
-            if prev and inputs == prev['inputs'] and not reverted:
+            if prev and inputs == prev['inputs'] and not reverted and not prev['tampered']:
                 log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
                 g, vis_out, code_out, glb = prev['g'], prev['vis'], prev['code'], prev['glb']
                 entry.update({k: prev['entry'][k] for k in ('gate', 'visual', 'code') if k in prev['entry']})
@@ -966,7 +1309,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             else:
                 log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…')
                 shots_dir = ws / 'shots' / f'r{rnd:02d}'
-                g, rev2, add2 = model_gate_guarded(name, shots_dir)
+                g, rev2, add2 = model_gate_guarded(name, shots_dir, src)
                 reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
                 if src.exists() and sha256(src) != src_sha:       # 只有 manual 會發生（script 會被還原）：你在檢查途中存了檔
                     g['ok'] = False; g['errors'].append(f'檢查途中 {src.name} 又被存檔，結果不算數。請等檢查結束再存，然後重跑一次')
@@ -990,6 +1333,8 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                         (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
                         entry['code'] = verdict(code_out)
 
+            if JOB:                                          # 審查期間也可能有別的工作偷改了清單或規格
+                reverted = sorted({*reverted, *JOB.tampered()[0]})
             fb = [f'# 模型 {name} 第 {rnd} 輪回饋', '']
             if entry.get('skipped'):
                 fb += ['- 這一輪你沒有做任何修改，所以沒有重新檢查。下面是上一輪的結果，問題都還在。', '']
@@ -1025,7 +1370,8 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             fails = sorted(re.sub(r'[\\/]r\d{2}[\\/]', '/', x) for x in g['errors'] + g.get('violations', []) + g['failed_checks'])   # 去掉路徑裡的輪數
             no_change = no_change + 1 if entry.get('skipped') else 0
             same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
-            prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails}
+            prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails,
+                    'tampered': bool(JOB and reverted)}       # 同時跑多個工作時，審查者看到的清單可能正被別的工作偷改，結果不能沿用
             if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
                 status['state'] = 'stalled'
                 status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
@@ -1040,8 +1386,19 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
         status['state'] = 'max_rounds'
     if manual and status['state'] not in ('approved', 'error'):
         status['state'] = 'needs_fix'
-    if status['state'] == 'approved' and reopen.exists():
-        reopen.rename(d / f'reopen.done.{run_id}.md')       # 退件已處理
+    if src != home_src and src.exists():                    # 把 AI 做的搬回專案
+        with own_write(home_src):
+            if (sha256(home_src) if home_src.exists() else None) == home_sha:
+                shutil.copyfile(src, home_src)
+            else:
+                status['state'], status['conflict'] = 'error', True
+                status['error'] = (f'你在工作途中改了 models/{name}/{src.name}，所以沒有用 AI 的版本覆蓋。'
+                                   f'AI 每一輪的版本在 workspace/{ws.name}/snapshots/，請自己決定要留哪一份，再重新做一次')
+                log('停下：', status['error'])
+    if status['state'] == 'approved' and reopen_was and read(reopen) == reopen_was:       # 途中又被退件的話不能當成處理完了
+        done = d / f'reopen.done.{run_id}.md'
+        with own_write(reopen, done):
+            reopen.rename(done)                             # 退件已處理
     save()
     names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'error': '出錯停止', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}'}
     L = [f"# 模型 {name}：{names.get(status['state'])}", '', f'執行編號：{run_id}', '']
@@ -1069,11 +1426,14 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
 
 
 def cmd_model(args):
+    result = os.environ.pop('FLOW_RESULT', None)       # 排隊（同時做好幾個）啟動的：把結果寫到這個檔案
     names = list(dict.fromkeys(args.name))             # 重複寫的只做一次
     for n in names:
         model_dir(n)                                   # 名稱打錯：一個都還沒做就先停下
     if len(names) > 1:
         return model_queue(names, args.rounds, args.dry_run)
+    if result:
+        return queue_child(names[0], args, Path(result))
     try:
         return int(make_model(names[0], args.rounds, args.dry_run)['state'] == 'error')
     except (ValueError, Unavailable) as e:
@@ -1087,7 +1447,7 @@ QUEUE_TEXT = {'waiting': '還沒輪到', 'running': '進行中', 'approved': '�
 
 
 def save_queue(ws, q):
-    (ws / 'status.json').write_text(json.dumps(q, ensure_ascii=False, indent=2), 'utf-8')
+    write_json(ws / 'status.json', q)
     if q['state'] == 'running':
         return
     head = {'done': '全部輪過一次', 'stopped': '中途被停止', 'error': '出錯停下'}[q['state']]
@@ -1103,8 +1463,24 @@ def save_queue(ws, q):
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
 
+def clean_stopped(mine, timeout=20):
+    """介面強制停止一個工作之後呼叫：等它（和它開的子工作）真的結束，再收拾。mine(登記內容) 判斷是不是它的。
+    回傳 (被還原的檔案, 改回來之前的版本存在哪裡)。其他工作不受影響"""
+    end = time.time() + timeout
+    while any(state == 'busy' and mine(d) for state, _, d, _ in list_jobs()):
+        if time.time() > end:
+            raise RuntimeError('程式還沒完全結束')
+        time.sleep(0.5)
+    with lock_mutex():
+        res = recover_jobs()
+        close_stopped_queues()
+    return res
+
+
 def close_stopped_queues():
     """上次排隊做到一半被強制停止：把總表補完（沒開始的標成沒做）。呼叫前要先拿到工作鎖，才能確定它真的沒在跑"""
+    if any(f'queue:{PNAME}' in d.get('resources', []) for _, _, d, f in list_jobs() if not JOB or f != JOB.file):
+        return                                         # 同時跑多個工作：另一個程式正在排隊
     for f in WS.glob('queue-*/status.json'):
         try:
             q = json.loads(f.read_text('utf-8'))
@@ -1125,40 +1501,120 @@ def queue_removed(ws):
         return set()
 
 
+def queue_one(item, max_rounds, dry, save):
+    """做排隊裡的一個模型，結果寫進 item。工具、登入、額度的問題（後面的也會失敗）會丟出 Unavailable"""
+    def started(run):
+        item['run'] = run; save()
+    try:
+        st = make_model(item['name'], max_rounds, dry, started)
+        item['state'] = st['state']
+        item['reason'] = st.get('error') or st.get('stall_reason')
+        if st['state'] == 'error' and not st.get('conflict'):
+            raise Unavailable(st['error'])
+        if st['state'] not in ('approved', 'error') and st['history'] and all(h.get('agent_failed') for h in st['history']):       # 每一次都執行失敗，原因認不出來：多半不是模型的問題
+            item['reason'] = 'AI 每一輪都執行失敗'
+            raise Unavailable(f"做 {item['name']} 時 AI 每一輪都執行失敗，後面的多半也會失敗。原因看它的紀錄：workspace/{item['run']}/messages/")
+    except Unavailable:
+        item['state'] = 'error' if item.get('run') else 'not_started'
+        raise
+    except (ValueError, KeyError) as e:                # 規格沒填好、還沒放 source.blend、途中把規格改壞：跳過這個，繼續下一個
+        item['state'], item['reason'] = 'not_ready', str(e)
+        log(f"跳過 {item['name']}：{e}")
+
+
+def queue_child(name, args, result):
+    """排隊同時做好幾個時，每個模型是一個獨立的程式：做完把結果寫到 result 給排隊的程式看"""
+    item = {'name': name, 'state': 'running'}
+    save = lambda: write_json(result, item)
+    try:
+        queue_one(item, args.rounds, args.dry_run, save)
+        return 0
+    except Unavailable as e:
+        item['fatal'] = str(e)
+        return 1
+    finally:
+        save()
+
+
+def queue_serial(ws, q, max_rounds, dry):
+    """一個接一個做"""
+    for n, item in enumerate(q['items'], 1):
+        if item['name'] in queue_removed(ws):
+            item['state'] = 'removed'; save_queue(ws, q)
+            continue
+        log(f"######## 排隊 {n}／{len(q['items'])}：{item['name']} ########")
+        item['state'] = 'running'; save_queue(ws, q)
+        try:
+            queue_one(item, max_rounds, dry, lambda: save_queue(ws, q))
+        except Unavailable as e:
+            q['error'] = str(e)
+            break
+        save_queue(ws, q)
+
+
+def queue_parallel(ws, q, max_rounds, dry):
+    """同時做 max_parallel_jobs 個：每個模型開一個獨立的程式，輸出前面加上模型名稱"""
+    running, wait_until, told = {}, 0, set()
+
+    def pump(name, p):
+        for line in p.stdout:
+            print(f'[{name}] {line}', end='', flush=True)
+
+    def read_result(item):
+        try:
+            return json.loads(read(ws / f"{item['name']}.result.json"))
+        except ValueError:
+            return {}
+    try:
+        while running or (not q.get('error') and any(i['state'] == 'waiting' for i in q['items'])):
+            before, gone = json.dumps(q), queue_removed(ws)
+            for item in q['items']:
+                if item['state'] == 'waiting' and item['name'] in gone:
+                    item['state'] = 'removed'
+                if item['state'] != 'waiting' or q.get('error') or len(running) >= max_jobs() or time.time() < wait_until:
+                    continue
+                item['state'] = 'running'
+                cmd = [sys.executable, str(ROOT / 'orchestrator.py'), 'model', item['name'], '--project', PNAME, *(['--rounds', str(max_rounds)] if max_rounds else []), *(['--dry-run'] if dry else [])]
+                p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                                     env=dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', FLOW_RESULT=str(ws / f"{item['name']}.result.json")))
+                t = threading.Thread(target=pump, args=(item['name'], p), daemon=True); t.start()
+                running[item['name']] = (item, p, t)
+            for name, (item, p, t) in list(running.items()):
+                res = read_result(item)
+                if res.get('run'):
+                    item['run'] = res['run']
+                if p.poll() is None:
+                    continue
+                t.join(5); del running[name]
+                if p.returncode == 4:                  # 別的工作佔滿了，或正在做同一個模型：等一下再試
+                    item['state'], wait_until = 'waiting', time.time() + 5
+                    if name not in told:
+                        told.add(name); log(f'{name} 現在還不能開始（見上面的說明），等一下會再試')
+                    continue
+                res = read_result(item)
+                item['state'], item['reason'] = res.get('state', 'stopped'), res.get('reason')
+                if item['state'] == 'running':         # 這個模型的程式被單獨停止或當掉
+                    item['state'] = 'stopped'
+                if res.get('fatal'):
+                    q['error'] = q.get('error') or res['fatal']
+            if json.dumps(q) != before:
+                save_queue(ws, q)
+            time.sleep(0.3)
+    finally:
+        for _, p, _ in running.values():
+            p.kill()
+
+
 def model_queue(names, max_rounds, dry):
-    """照順序一個一個做，整段期間都拿著同一個工作鎖。某一個沒過就記下原因、繼續下一個；工具、登入、額度的問題則整個停下。不會自動發布"""
+    """照順序做好幾個模型：平常一個接一個，max_parallel_jobs 大於 1 就同時做那麼多個。
+    某一個沒過就記下原因、繼續下一個；工具、登入、額度的問題則整個停下。不會自動發布"""
     run_id, ws = new_run_dir('queue-')
     q = {'kind': 'queue', 'run_id': run_id, 'state': 'running', 'dry_run': bool(dry), 'items': [{'name': n, 'state': 'waiting'} for n in names]}
     save_queue(ws, q)
     most = sum(1 if source_kind(MODELS / n) == 'manual' else (max_rounds or CFG['model_max_rounds']) for n in names)
-    log(f"排隊做 {len(names)} 個模型：{'、'.join(names)}。最多共 {most} 輪，每輪約叫 AI 兩次（開發者、審查者），乾跑不叫")
+    log(f"排隊做 {len(names)} 個模型：{'、'.join(names)}。最多共 {most} 輪，每輪約叫 AI 兩次（開發者、審查者），乾跑不叫" + (f'。同時最多做 {max_jobs()} 個' if JOB else ''))
     try:
-        for n, item in enumerate(q['items'], 1):
-            if item['name'] in queue_removed(ws):
-                item['state'] = 'removed'; save_queue(ws, q)
-                continue
-            log(f"######## 排隊 {n}／{len(names)}：{item['name']} ########")
-
-            def started(run):
-                item['run'] = run; save_queue(ws, q)
-            item['state'] = 'running'; save_queue(ws, q)
-            try:
-                st = make_model(item['name'], max_rounds, dry, started)
-                item['state'] = st['state']
-                item['reason'] = st.get('error') or st.get('stall_reason')
-                if st['state'] == 'error':
-                    raise Unavailable(st['error'])
-                if st['state'] != 'approved' and st['history'] and all(h.get('agent_failed') for h in st['history']):       # 每一次都執行失敗，原因認不出來：多半不是模型的問題
-                    item['reason'] = 'AI 每一輪都執行失敗'
-                    raise Unavailable(f"做 {item['name']} 時 AI 每一輪都執行失敗，後面的多半也會失敗。原因看它的紀錄：workspace/{item['run']}/messages/")
-            except Unavailable as e:
-                item['state'] = 'error' if item.get('run') else 'not_started'
-                q['error'] = str(e)
-                break
-            except (ValueError, KeyError) as e:        # 規格沒填好、還沒放 source.blend、途中把規格改壞：跳過這個，繼續下一個
-                item['state'], item['reason'] = 'not_ready', str(e)
-                log(f"跳過 {item['name']}：{e}")
-            save_queue(ws, q)
+        (queue_parallel if JOB else queue_serial)(ws, q, max_rounds, dry)
         q['state'] = 'error' if q.get('error') else 'done'
     except BaseException:
         q['state'] = 'stopped'
@@ -1215,16 +1671,17 @@ def cmd_release(args):
     prev = released_info(name)
     ver = (prev['version'] + 1) if prev else 1
     out = RELEASED / name; out.mkdir(parents=True, exist_ok=True)
-    shutil.copy(glb_file, out / 'model.glb')
-    shutil.copy(d / 'spec.json', out / 'spec.json')    # 發布當時的接合規格
-    if (d / 'spec.md').exists():
-        shutil.copy(d / 'spec.md', out / 'spec.md')    # 發布當時的規格：遊戲開發者看這份，之後改工坊的 spec.md 不會影響已發布的版本
     stats = json.loads(read(glb_file.parent / 'gate-result.json'))['stats']
     info = {'name': name, 'version': ver, 'sha256': glb['sha256'], 'source': src.name, 'source_sha256': st['source_sha'], 'spec_sha256': sha256(d / 'spec.json'),
             'released_at': datetime.datetime.now().isoformat(timespec='seconds'), 'approved_run': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'stats': stats}
-    (out / 'release.json').write_text(json.dumps(info, ensure_ascii=False, indent=2), 'utf-8')
-    with (out / 'history.jsonl').open('a', encoding='utf-8') as f:
-        f.write(json.dumps(info, ensure_ascii=False) + '\n')
+    with own_write(*(out / f for f in ('model.glb', 'spec.json', 'spec.md', 'release.json', 'history.jsonl'))):
+        shutil.copy(glb_file, out / 'model.glb')
+        shutil.copy(d / 'spec.json', out / 'spec.json')    # 發布當時的接合規格
+        if (d / 'spec.md').exists():
+            shutil.copy(d / 'spec.md', out / 'spec.md')    # 發布當時的規格：遊戲開發者看這份，之後改工坊的 spec.md 不會影響已發布的版本
+        (out / 'release.json').write_text(json.dumps(info, ensure_ascii=False, indent=2), 'utf-8')
+        with (out / 'history.jsonl').open('a', encoding='utf-8') as f:
+            f.write(json.dumps(info, ensure_ascii=False) + '\n')
     log(f'已發布 {name} v{ver} → {out / "model.glb"}')
 
 
@@ -1232,7 +1689,9 @@ def cmd_unrelease(args):
     f = RELEASED / args.name / 'release.json'
     if not f.exists():
         sys.exit('這個模型目前沒有發布。')
-    f.rename(f.with_name(f'release.revoked.{datetime.datetime.now():%Y%m%d-%H%M%S}.json'))
+    to = f.with_name(f'release.revoked.{datetime.datetime.now():%Y%m%d-%H%M%S}.json')
+    with own_write(f, to):
+        f.rename(to)
     log(f'已撤回 {args.name} 的發布；遊戲階段會被擋下，直到重新發布。')
 
 
@@ -1248,7 +1707,7 @@ def cmd_lab(args):
     if not (glb and glb.exists() and sha256(glb) == st['glb']['sha256']):
         log(f'目前的 {src.name} 還沒通過檢查，先匯出一份來看…')
         out = WS / 'lab' / args.name
-        with JobLock(f'lab {args.name}', PNAME):
+        with take_lock(f'lab {args.name}', **job_needs('lab', [args.name], PNAME)):
             g, reverted, _ = model_gate_guarded(args.name, out)
         for e in g['errors'] + g['violations'] + g['failed_checks']:
             log('  檢查不過：' + e)
@@ -1289,13 +1748,19 @@ GAME_DENY_FILES = ('core/models.gd', 'core/model_slot.gd', 'core/test_driver.gd'
 
 
 def shots_file():
-    return (P / CFG['shots_spec']).resolve()
+    f = (P / CFG['shots_spec']).resolve()
+    return PROJECT / f.relative_to(HOME) if PROJECT != HOME and inside(f, HOME) else f       # 在副本裡做時，用副本裡的那一份
 
 
 def game_denied_files():
     """遊戲資料夾裡 AI 不能改的檔案。.import、.uid 是 Godot 自動產生的，.git 是 git 自己在用的，都不列"""
     files = [f for d in GAME_DENY_DIRS if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
     return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
+
+
+def copy_denied_files():
+    """同時跑多個工作時，遊戲副本裡 AI 不能改的檔案：多了自訂檢查的副本，和 git 用來找到原本資料夾的 .git 檔"""
+    return game_denied_files() + walk_files(PROJECT.parent / 'checks') + [f for f in [PROJECT / '.git'] if f.is_file()]
 
 
 def released_contract(name):
@@ -1360,7 +1825,7 @@ def gate_game(game, out, mode):
     """跑一次遊戲關卡，回傳 gate-result.json 的內容"""
     f = Path(out) / 'gate-result.json'
     f.unlink(missing_ok=True)
-    rc, o = sh(game_gate_cmd(game, out, mode), ROOT, CFG['gate_timeout_sec'], tool_env())
+    rc, o = sh(game_gate_cmd(game, out, mode), ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return {'ok': False, 'errors': ['遊戲關卡當掉：' + tail(o, 1500)], 'steps': [], 'shots': []}
     return json.loads(f.read_text('utf-8'))
@@ -1428,7 +1893,7 @@ def save_approval(kind, status):
          'code': code_fingerprint(), 'contracts': json.loads(read(assets / 'contracts.json')), 'dry_run': status['dry_run'],
          'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {},
          'approved_at': datetime.datetime.now().isoformat(timespec='seconds')}
-    approval_file(kind, status['dry_run']).write_text(json.dumps(d, ensure_ascii=False, indent=2), 'utf-8')
+    write_json(approval_file(kind, status['dry_run']), d)
 
 
 def load_approval(kind, dry=False):
@@ -1505,7 +1970,8 @@ def git_start(branch):
     if not (PROJECT / '.git').exists():
         # 遊戲資料夾還沒用 git：幫它建一個，並把目前的檔案存成第一個版本
         if not (PROJECT / '.gitignore').exists():
-            shutil.copyfile(TEMPLATES / 'game' / '.gitignore', PROJECT / '.gitignore')
+            with own_write(PROJECT / '.gitignore'):
+                shutil.copyfile(TEMPLATES / 'game' / '.gitignore', PROJECT / '.gitignore')
         git_ok('init', '-b', 'main'); git_ok('add', '-A'); git_ok('commit', '-m', 'baseline', '--allow-empty')
         log('遊戲資料夾原本沒有 git，已建立 git 並把目前的檔案存成第一個版本（分支 main）')
     try:
@@ -1533,10 +1999,42 @@ def git_start(branch):
     if dirty:
         raise RuntimeError('遊戲資料夾有還沒 commit 的修改。為了不動到你的分支，這次不開始。\n'
                            '請先 commit（或還原）下面這些檔案，再按一次開始：\n' + tail(dirty, 1500))
+    if JOB:
+        return worktree_start(branch, cur)
     branch_note().parent.mkdir(parents=True, exist_ok=True)
     branch_note().write_text(json.dumps({'project': str(PROJECT), 'base': cur, 'branch': branch}, ensure_ascii=False), 'utf-8')
     git_ok('checkout', '-b', branch)
     return cur
+
+
+def worktree_start(branch, cur):
+    """同時跑多個工作：不切換你的遊戲資料夾，另外開一份工作資料夾給 AI 改（git worktree，跟原本的共用同一個 git）"""
+    global PROJECT
+    sub = Path(CFG['project_dir'])
+    game = (JOB.work / (sub if not sub.is_absolute() and '..' not in sub.parts and sub.parts else 'game')).resolve()
+    game.parent.mkdir(parents=True, exist_ok=True)
+    JOB.info.update(repo=str(HOME), game=str(game), deny=[d for d in GAME_DENY_DIRS if d != '.git'] + [*GAME_DENY_FILES, 'export_presets.cfg', os.path.relpath(shots_file(), HOME).replace('\\', '/')])
+    JOB.save()                                                              # 先登記，被強制停止時才收得乾淨
+    git_ok('worktree', 'add', '-b', branch, str(game))
+    base_check(JOB.id)                                                      # 複製之前先確認沒有被別的工作偷改
+    shutil.copytree(P / 'checks', game.parent / 'checks')                   # 自訂檢查用相對路徑 ../checks/ 找得到
+    PROJECT = game
+    return cur
+
+
+def worktree_finish(base, branch):
+    global PROJECT
+    try:
+        git_save('結束時留下的修改')
+        note = f'你的遊戲資料夾一直在 `{base}`，沒有被切換；AI 的修改都在 `{branch}` 分支。'
+    except RuntimeError as e:
+        note = f'**AI 最後的修改沒有存進 `{branch}`**：\n\n```\n{e}\n```'
+    game, PROJECT = PROJECT, HOME
+    try:
+        git_ok('worktree', 'remove', '--force', str(game))
+    except RuntimeError as e:
+        log('移除工作副本失敗，之後會再清一次：', e)
+    return note
 
 
 def git_save(msg):
@@ -1547,6 +2045,8 @@ def git_save(msg):
 
 def git_finish(base, branch):
     """結束時：把還沒存的修改存進 AI 的分支，再切回原本的分支。回傳要寫進報告的說明"""
+    if PROJECT != HOME:
+        return worktree_finish(base, branch)
     try:
         git_save('結束時留下的修改')
         git_ok('checkout', base)
@@ -1645,7 +2145,7 @@ def game_flow(kind, args):
     status = {'kind': kind, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'base': base, 'branch': branch, 'dry_run': bool(dry)}
 
     def save():
-        (ws / 'status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), 'utf-8')
+        write_json(ws / 'status.json', status)
 
     deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg']
     protect_list = lambda: protected_files(exclude=[PROJECT]) + game_denied_files()      # AI 只能改遊戲資料夾，裡面不能改的地方也要保護
@@ -1657,6 +2157,7 @@ def game_flow(kind, args):
     get_inputs = lambda: fingerprint(git_ok('rev-parse', 'HEAD^{tree}'), checklist(), read(shots_file()), read(P / 'TASK.md'), models_context(kind))
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
+    released_was = {m: (released_info(m) or {}).get('sha256') for m in CFG.get('uses_models', [])} if kind == 'run' else {}
     self_out = q(Path(tempfile.gettempdir()) / f'flow-gate-{PNAME}-game')
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'game_gate.py')} --game . --out {self_out} --models {'placeholder' if kind == 'code' else 'real'}"
     try:
@@ -1670,6 +2171,8 @@ def game_flow(kind, args):
             status['round'] = rnd; save()
             log(f'===== {KIND_TEXT[kind]}：第 {rnd} 輪 =====')
             entry = {'round': rnd}
+            if JOB:
+                JOB.start_round()
             if kind == 'run' and rnd == 1:
                 entry['check_only'] = True             # 兩邊都各自過關了，先直接檢查，過了就不用叫遊戲 AI
             before = git_ok('rev-parse', 'HEAD')
@@ -1683,7 +2186,7 @@ def game_flow(kind, args):
                               f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令和唯讀的 git 指令；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                               '\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                               '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-                protected = Protect(protect_list)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
+                protected = protect(protect_list, copy_denied_files)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
                 guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs,       # 不能改的檔案在改之前就擋下
                          'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES, 'export_presets.cfg'])} 不能改。"}
                 try:
@@ -1704,7 +2207,7 @@ def game_flow(kind, args):
                 entry['skipped'] = True
             else:
                 # 遊戲腳本會在 Godot 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案
-                protected = Protect(protect_list)
+                protected = protect(protect_list, copy_denied_files)
                 try:
                     chk = check_game(kind, ws / 'shots' / f'r{rnd:02d}')
                 finally:
@@ -1721,6 +2224,12 @@ def game_flow(kind, args):
                 if chk['integration']:
                     entry['integration'] = True
                 vis_out, code_out = game_review(kind, ws, rnd, entry, chk, diff, checklist(), dry) if chk['ok'] and not reverted else ('', '')
+
+            if JOB:                                          # 審查期間也可能有別的工作偷改了清單
+                reverted = sorted({*reverted, *JOB.tampered()[0]})
+                changed_rel = [m for m, h in released_was.items() if (released_info(m) or {}).get('sha256') != h]
+                if changed_rel:
+                    raise RuntimeError(f"組合途中，這些模型重新發布或撤回過：{'、'.join(changed_rel)}。這次的結果不算數，請重新執行 run")
 
             # 缺陷分流：缺陷清單裡標了 [模型:名稱]、且嚴重度高或中的，退回模型工坊，不交給遊戲開發者。用方塊的階段沒有模型可退
             model_issues, unknown_tags = {}, {}
@@ -1769,11 +2278,13 @@ def game_flow(kind, args):
                 break
             if model_issues:                    # 模型有問題：遊戲開發者修不了，停下來退件
                 for m, lines in model_issues.items():
-                    with (MODELS / m / 'reopen.md').open('a', encoding='utf-8') as f:
+                    with own_write(MODELS / m / 'reopen.md'), (MODELS / m / 'reopen.md').open('a', encoding='utf-8') as f:
                         f.write(f'\n## 來自遊戲整合 {run_id} 第 {rnd} 輪\n' + '\n'.join('- ' + l.lstrip('-* ').strip() for l in lines) + '\n')
                     rf = RELEASED / m / 'release.json'          # 撤回發布：模型修好並重新發布之前，不能再組合
                     if rf.exists():
-                        rf.rename(rf.with_name(f'release.revoked.{run_id}.json'))
+                        to = rf.with_name(f'release.revoked.{run_id}.json')
+                        with own_write(rf, to):
+                            rf.rename(to)
                 status['state'] = 'blocked_on_model'; status['blocked_models'] = sorted(model_issues); break
             # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
             fails = sorted(re.sub(r'[\\/]r\d{2}(?=[\\/-])', '/', f"{i['name']}：{e}") for i in chk['items'] for e in i['errors'])
@@ -1902,7 +2413,7 @@ def cmd_export(args):
             shutil.copyfile(TEMPLATES / 'game' / 'export_presets.cfg', game / 'export_presets.cfg')
         sync_contracts(game); sync_models(game)
         log('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…')
-        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME], ROOT, CFG['gate_timeout_sec'], tool_env())
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
         f = ws / 'export-result.json'
         res = json.loads(f.read_text('utf-8')) if f.exists() else {'ok': False, 'steps': [], 'errors': ['匯出程式當掉：' + tail(o, 1500)]}
         for x in res['steps']:
@@ -1925,7 +2436,7 @@ def cmd_add_check(args):
     p = (MODELS / args.model / 'checklist.md') if args.model else (P / 'checks' / 'visual-checklist.md')
     if args.model:
         model_dir(args.model)
-    with p.open('a', encoding='utf-8') as f:
+    with own_write(p), p.open('a', encoding='utf-8') as f:
         f.write(f"\n- {args.text}（{datetime.date.today()} 加入）")
     log('已加入驗收清單：', rel(p), '←', args.text)    # rel：模型資料夾設在工具資料夾外面也能顯示
 
@@ -1996,9 +2507,17 @@ def dispatch(a):
     if a.cmd in ('status', 'lab'):                 # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型時不擋其他工作
         return cmd(a)
     names = getattr(a, 'name', None) or []
-    with JobLock(' '.join([a.cmd, *([names] if isinstance(names, str) else names)]), name):
+    names = [names] if isinstance(names, str) else names
+    what = ' '.join([a.cmd, *names])
+    lock = take_lock(what, **job_needs(a.cmd, [a.model] if a.cmd == 'add-check' and a.model else names, name))
+    with lock:
         close_stopped_queues()
         return cmd(a)
+
+
+def take_lock(what, resources, exclude=(), counted=True):
+    """一次只跑一個工作時拿整個工具的鎖；max_parallel_jobs 大於 1 時只登記自己佔用的東西"""
+    return ParallelJob(what, PNAME, resources, exclude, counted) if max_jobs() > 1 else JobLock(what, PNAME)
 
 
 if __name__ == '__main__':

@@ -175,6 +175,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel-2)}
 #console.open .chev{transform:rotate(180deg)}
 #console pre{margin:0;max-height:36vh;overflow:auto;padding:10px 16px 14px;font:12px/1.55 "Cascadia Code",Consolas,monospace;display:none;white-space:pre-wrap;background:var(--code);border-top:1px solid var(--line);color:var(--text)}
 #console.open pre{display:block}
+#c-jobs{display:none;padding:6px 16px;margin:0;flex-wrap:wrap}
+#console.open #c-jobs.many{display:flex}
 
 /* 設定表單與對話框 */
 .form{display:grid;grid-template-columns:220px minmax(0,1fr);gap:9px 16px;align-items:center}
@@ -347,6 +349,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <button class="b d" id="c-stop" style="display:none" onclick="event.stopPropagation();stopJob()">停止</button>
     <svg class="i chev" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>
   </div>
+  <div id="c-jobs" class="tabs"></div>
   <pre id="c-log"></pre>
 </div>
 
@@ -739,34 +742,53 @@ async function buildGameEditor() {
 }
 
 // ---------- 背景工作 ----------
-let jobSeen = 0, jobWasRunning = false;
+let jobSeen = 0, jobRunning = 0, CUR_JOB = '';       // CUR_JOB：輸出面板正在看哪一個工作；空的就是最近一個
 // 寫入工具資料夾裡的檔案前呼叫（編輯器存檔、加入清單、儲存設定）。有工作在跑就先確認：
 // AI 開發者工作期間，協調器會在那一輪結束時把整個工具資料夾還原成開工前的樣子，這時寫進去的內容會不見。
 // 即時問伺服器，不用畫面上每 1.5 秒更新一次的狀態，避免剛好錯過。回傳 true 才繼續寫
 // verb：動作（例如「存檔」）；what：會被還原的東西（例如「存的檔案」）
 async function okToWrite(verb, what) {
   let job = null; try { job = await api('/api/job?since=999999999'); } catch (e) {}
-  if (!job || !job.running) return true;
+  if (!job || !job.jobs.some(j => j.running) || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原
   return confirm(`目前有工作在跑：${job.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n下方輸出最後一段已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
 async function cmd(body) {
-  try { await api('/api/cmd', body); jobSeen = 0; $('c-log').textContent = ''; $('console').classList.add('open'); pollJob(); }
+  try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
   catch (e) { alert(e.message); }
 }
-async function stopJob() { if (confirm('確定停止目前的工作？這一輪做到一半的結果會留在紀錄裡。\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。\n如果停的是排隊：剩下的模型不會再開始。')) { await api('/api/job/stop', {}); pollJob(); } }
+function showJob(id) { CUR_JOB = id; jobSeen = 0; $('c-log').textContent = ''; $('console').classList.add('open'); pollJob(); }
+async function stopJob() {
+  let j; try { j = await api('/api/job?since=999999999&id=' + CUR_JOB); } catch (e) { return alert(e.message); }
+  if (!j.running) return pollJob();
+  const own = j.own_copy, others = j.jobs.filter(x => x.running && x.id !== j.id).length;
+  if (!confirm(`確定停止這個工作？\n${j.cmd}\n\n這一輪做到一半的結果會留在紀錄裡。` + (others ? `其他 ${others} 個工作會繼續。` : '') +
+    (own ? '' : '\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。') + '\n如果停的是排隊：剩下的模型不會再開始。')) return;
+  await api('/api/job/stop', {id: j.id}); pollJob();
+}
+let polling = false;
 async function pollJob() {
+  if (polling) return;                      // 上一次還沒回來就不重複問，免得同一段輸出印兩次
+  polling = true;
+  const want = CUR_JOB;
   try {
-    const j = await api('/api/job?since=' + jobSeen);
-    if (j.lines.length) { const pre = $('c-log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-      pre.textContent += j.lines.join('\n') + '\n'; jobSeen = j.total; if (atEnd) pre.scrollTop = pre.scrollHeight; }
-    $('c-state').innerHTML = j.running ? `<span class="warn">執行中：${esc(j.cmd)}</span>（${esc(j.started)} 開始）` :
-      (j.cmd ? `上一個工作：${esc(j.cmd)}，${j.rc === 0 ? '<span class="ok">結束</span>' : '<span class="bad">結束（回傳碼 ' + j.rc + '）</span>'}` : '沒有工作在跑');
-    $('c-stop').style.display = j.running ? '' : 'none';
-    $('console').classList.toggle('running', j.running);           // 執行中時輸出面板的指示燈會閃
-    if (jobWasRunning && !j.running) { loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
-    if (j.running && j.cmd && j.cmd.startsWith('model ') && OV && OV.queue && Date.now() - ovAt > 5000) loadOverview();      // 排隊中：順便更新做到哪一個
-    jobWasRunning = j.running;
+    const j = await api('/api/job?since=' + jobSeen + '&id=' + want);
+    if (want === CUR_JOB) {                 // 等待回應時換看別的工作了，就丟掉這一次的
+      if (!CUR_JOB && j.id) CUR_JOB = j.id;
+      if (j.lines.length) { const pre = $('c-log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+        pre.textContent += j.lines.join('\n') + '\n'; jobSeen = j.total; if (atEnd) pre.scrollTop = pre.scrollHeight; }
+      const more = j.jobs.filter(x => x.running).length;
+      $('c-state').innerHTML = (j.running ? `<span class="warn">執行中：${esc(j.cmd)}</span>（${esc(j.started)} 開始）` :
+        (j.cmd ? `上一個工作：${esc(j.cmd)}，${j.rc === 0 ? '<span class="ok">結束</span>' : '<span class="bad">結束（回傳碼 ' + j.rc + '）</span>'}` : '沒有工作在跑')) + (more > 1 || (more && !j.running) ? `・共 ${more} 個在跑` : '');
+      $('c-stop').style.display = j.running ? '' : 'none';
+      $('c-jobs').classList.toggle('many', j.jobs.length > 1);
+      $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.cmd.replace(/（專案 .*）$/, ''))}</button>`).join('');
+      $('console').classList.toggle('running', more > 0);           // 執行中時輸出面板的指示燈會閃
+      if (more < jobRunning) { loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
+      if (more && OV && OV.queue && OV.queue.state === 'running' && Date.now() - ovAt > 5000) loadOverview();      // 排隊中：順便更新做到哪一個
+      jobRunning = more;
+    }
   } catch (e) { $('c-state').textContent = '連不到介面伺服器（是不是關掉了？）'; }
+  polling = false;
 }
 setInterval(pollJob, 1500);
 
@@ -824,6 +846,9 @@ const FIELDS = [
   ['#', '輪數與停止條件'],
   ['model_max_rounds', '模型最多幾輪', 'num'], ['max_rounds', '遊戲最多幾輪', 'num'],
   ['stall_rounds', '連續幾輪回饋相同就判定卡住', 'num'], ['agent_timeout_sec', '每次 AI 呼叫的逾時（秒）', 'num'], ['gate_timeout_sec', '每次遊戲檢查的逾時（秒）', 'num'],
+  ['#', '同時跑多個工作'],
+  ['max_parallel_jobs', '同時最多跑幾個工作', 'num', '1＝一次一個。大於 1 時，不同的模型和遊戲可以同時做，每個工作改自己的副本；AI 額度會用得更快'],
+  ['max_parallel_gates', '其中最多幾個同時用 Godot／Blender', 'num', '電腦跑得動再調大'],
   ['#', '審查者'],
   ['model_reviewers.visual', '模型：視覺審查', 'bool'], ['model_reviewers.code', '模型：程式審查', 'bool'],
   ['reviewers.visual', '遊戲：視覺審查', 'bool'], ['reviewers.code', '遊戲：程式審查', 'bool'],
@@ -869,7 +894,7 @@ async function saveSettings() {
     else if (type === 'list') v = el.value.split('\n').map(s => s.trim()).filter(Boolean);
     else if (type === 'uses') v = [...el.querySelectorAll('input:checked')].map(x => x.value);
     else v = el.value.trim();
-    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec', 'gate_timeout_sec'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + ' 至少要 1', 'bad');
+    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec', 'gate_timeout_sec', 'max_parallel_jobs', 'max_parallel_gates'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + ' 至少要 1', 'bad');
     const same = (a, b) => JSON.stringify(a === '' ? null : a) === JSON.stringify(b === '' || b === undefined ? null : b);   // 空字串和沒填當成一樣
     if (!same(v, getp(CFG, p))) changes[p] = v;
     setp(c, p, v);

@@ -10,7 +10,7 @@
 import argparse, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import run_godot
+from godot_common import heavy_slot, run_godot
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -99,4 +99,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with heavy_slot():
+        sys.exit(main())

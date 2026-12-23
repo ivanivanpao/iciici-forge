@@ -32,6 +32,8 @@ game-dev-flow/                  ← 工具本身
     ├── .current                ← 目前專案的名稱（介面的下拉選單、指令 use 會改它）
     ├── .registry.json          ← 放在別的位置的專案在哪裡（用 --path 建立時才有）
     ├── .lock                   ← 工作鎖，有工作在跑時才有
+    ├── .protect/               ← 保護快照，和還原前另存的版本（recovered-<時間>/）
+    ├── .jobs/、.work/          ← 同時跑多個工作時才有：每個工作的登記、AI 改的副本，做完自動清掉
     └── <專案名>/
         ├── flow.config.json    ← 這個遊戲的設定
         ├── prompt.md / TASK.md / human-feedback.md   ← 設計文件／本輪任務／你的意見

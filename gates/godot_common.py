@@ -3,7 +3,7 @@
 為什麼不能只看回傳碼：Godot 4 在腳本壞掉、場景載不起來時，常常還是回傳 0。
 所以要同時符合：回傳碼 0、log 有預期的標記、log 沒有錯誤、沒有逾時。
 """
-import os, re, shutil, subprocess, sys
+import contextlib, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
@@ -11,6 +11,35 @@ ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
 # Windows：給它自己的隱藏主控台。Godot 會把主控台編碼改成 UTF-8，共用的話會改到你的終端機，
 # 之後同一個終端機裡，路徑有中文的 .cmd 檔就讀不到。遊戲視窗不受影響，照常顯示
 NO_CONSOLE = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+
+
+@contextlib.contextmanager
+def heavy_slot():
+    """同時跑多個工作時，限制幾個關卡能同時用 Godot 和 Blender，免得顯示卡和記憶體吃滿。
+    協調器用環境變數 FLOW_SLOTS（放小鎖的資料夾）和 FLOW_SLOT_COUNT（幾個）告訴關卡；沒有就不限制。程式當掉時系統會自動放開"""
+    folder = os.environ.get('FLOW_SLOTS')
+    if not folder or os.name != 'nt':
+        yield
+        return
+    import msvcrt
+    files = [open(Path(folder) / f'slot-{i}.lock', 'a+b') for i in range(int(os.environ.get('FLOW_SLOT_COUNT', '1')))]
+    got = None
+    try:
+        while got is None:
+            for f in files:
+                try:
+                    f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); got = f
+                    break
+                except OSError:
+                    pass
+            else:
+                time.sleep(0.5)
+        yield
+    finally:
+        if got:
+            got.seek(0); msvcrt.locking(got.fileno(), msvcrt.LK_UNLCK, 1)
+        for f in files:
+            f.close()
 
 
 def godot_bin():

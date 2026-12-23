@@ -7,10 +7,10 @@
 --source 是 .py（AI 寫的 build_model.py）或 .blend（人手動做的），走同一套檢查。
 輸出 <out>/model.glb、截圖、gate-result.json。全部通過回傳 0，沒過回傳 1。
 """
-import argparse, ast, json, os, shutil, subprocess, sys, tempfile
+import argparse, ast, contextlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from godot_common import NO_CONSOLE, godot_bin, run_godot
+from godot_common import NO_CONSOLE, godot_bin, heavy_slot, run_godot
 
 HERE = Path(__file__).resolve().parent
 BLENDER_TIMEOUT = 600
@@ -179,4 +179,5 @@ def main():
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')     # 訊息有中文；Windows 預設編碼不是 UTF-8
-    sys.exit(main())
+    with contextlib.nullcontext() if '--view' in sys.argv else heavy_slot():       # 檢視器是你開來看的，不用排隊
+        sys.exit(main())

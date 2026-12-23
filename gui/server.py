@@ -135,7 +135,8 @@ def resolve_file(rel, write=False):
 def write_text(p, text):
     """保留網頁送來的換行（\\n），不轉成 Windows 的 \\r\\n，避免整份檔案在 git 裡變成大量差異"""
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, 'w', encoding='utf-8', newline='') as f:
+    import orchestrator as O
+    with O.own_write(p), open(p, 'w', encoding='utf-8', newline='') as f:       # own_write：同時跑多個工作時，讓它們知道這是你改的，不要還原
         f.write(text)
 
 
@@ -296,56 +297,99 @@ def queue_remove(name):
     return {'removed': name}
 
 
-# ---------- 背景工作（一次只跑一個：model / code / run / gates / lab）----------
-JOB = {'proc': None, 'cmd': None, 'log': [], 'started': None, 'ended': None, 'rc': None}
+# ---------- 背景工作 ----------
+# 平常一次只跑一個；設定 max_parallel_jobs 大於 1 時可以同時跑幾個，各自有輸出、可以各自停止
+JOBS = []                                    # 從介面啟動過的工作，舊的在前面；結束的只留最近幾個
+KEEP_JOBS = 12
 LOCK = threading.Lock()
 
 
+def is_running(j):
+    return j['proc'].poll() is None
+
+
+def running_jobs():
+    return [j for j in JOBS if is_running(j)]
+
+
 def job_running():
-    return JOB['proc'] is not None and JOB['proc'].poll() is None
+    return bool(running_jobs())
 
 
-def child_env():
-    return dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
+def child_env(**more):
+    return dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', **more)
 
 
-def start_job(args, label):
+def start_job(args, label, names=()):
     with LOCK:
-        if job_running():
-            raise RuntimeError('已經有工作在跑：' + JOB['cmd'])
-        busy = orch().busy_note()             # 從終端機啟動的工作也擋得到；真正的把關在協調器的工作鎖
-        if busy:
-            raise RuntimeError(busy)
+        O = orch()
+        needs = O.job_needs(args[0], list(names), O.PNAME)
+        if O.max_jobs() == 1:
+            if job_running():
+                raise RuntimeError('已經有工作在跑：' + running_jobs()[0]['cmd'])
+            busy = O.busy_note()             # 從終端機啟動的工作也擋得到；真正的把關在協調器的工作鎖
+            if busy:
+                raise RuntimeError(busy)
+        else:
+            state, who = O.lock_holder()
+            if state in ('busy', 'unknown'):
+                raise RuntimeError(f'已經有工作在跑：{who}')
+            O.check_free(needs['resources'], needs.get('counted', True) and args[0] != 'lab')
         full = with_project(args)
+        jid = secrets.token_hex(4)
         p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env())
-        JOB.update(proc=p, cmd=f'{label}（專案 {full[-1]}）', log=[], started=datetime.datetime.now().isoformat(timespec='seconds'), ended=None, rc=None)
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=jid))
+        job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
+        JOBS.append(job)
+        for old in [j for j in JOBS if not is_running(j)][:-KEEP_JOBS]:
+            JOBS.remove(old)
 
     def pump():
         for line in p.stdout:
-            JOB['log'].append(line.rstrip('\n'))
+            job['log'].append(line.rstrip('\n'))
         p.wait()
-        JOB['rc'] = p.returncode
-        JOB['ended'] = datetime.datetime.now().isoformat(timespec='seconds')
+        job['rc'] = p.returncode
+        job['ended'] = datetime.datetime.now().isoformat(timespec='seconds')
     threading.Thread(target=pump, daemon=True).start()
+    return jid
 
 
-def stop_job():
-    p = JOB['proc']
-    if not job_running():
+def find_job(jid):
+    """指定的工作；沒指定就是最近啟動、還在跑的那個，都沒在跑就是最近一個"""
+    if jid:
+        return next((j for j in JOBS if j['id'] == jid), None)
+    return (running_jobs() or JOBS or [None])[-1]
+
+
+def job_info(jid, since):
+    import orchestrator as O          # 不用 orch()：目前專案的資料夾不見了，也要看得到輸出
+    j = find_job(jid)
+    d = {'id': j['id'], 'running': is_running(j), 'cmd': j['cmd'], 'rc': j['rc'], 'started': j['started'], 'ended': j['ended'], 'total': len(j['log']), 'lines': j['log'][since:]} if j else \
+        {'id': None, 'running': False, 'cmd': None, 'rc': None, 'started': None, 'ended': None, 'total': 0, 'lines': []}
+    # own_copy：現在是「每個工作改自己的副本」，你在介面存檔不會被還原
+    return {**d, 'own_copy': O.BASE_DIR.exists(), 'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'rc': x['rc'], 'started': x['started']} for x in JOBS]}
+
+
+def stop_job(jid=None):
+    j = find_job(jid)
+    if not j or not is_running(j):
         return False
+    p, O = j['proc'], orch()
+    mine = lambda d: d.get('gui') == j['id']                    # 排隊同時做幾個時，它開的每個模型也算
+    shared = any(mine(d) for _, _, d, _ in O.list_jobs())       # 登記在「同時跑多個工作」的清單裡
     if os.name == 'nt':
         # /T：連同它啟動的子程序（claude、Godot、Blender）一起結束；/F：強制結束
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
     else:
         p.terminate()
-    JOB['log'].append('（已由介面手動停止）')
+    j['log'].append('（已由介面手動停止）')
     # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
     # 還原時要先拿到工作鎖（會順便清掉被停止的工作留下的鎖），免得跟剛啟動的工作撞在一起
     try:
         p.wait(timeout=30)
-        O = orch()
-        for i in range(20):
+        if shared:
+            changed, keep = O.clean_stopped(mine)
+        for i in range(0 if shared else 20):
             try:
                 with O.JobLock('停止後還原', O.PNAME) as lock:
                     changed, keep = lock.recovered
@@ -356,10 +400,10 @@ def stop_job():
                     raise
                 time.sleep(0.5)
         if changed:
-            JOB['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
-            JOB['log'].append(f'（改回來之前的版本存在 {keep}）')
+            j['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
+            j['log'].append(f'（改回來之前的版本存在 {keep}）')
     except Exception as e:
-        JOB['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
+        j['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
     return True
 
 
@@ -393,30 +437,30 @@ def do_cmd(b):
         if not names or len(names) != len(set(map(str, names))) or not all(isinstance(n, str) and NAME_RE.match(n) and n in model_names() for n in names):
             raise ValueError('排隊的模型名稱不正確')
         args = ['model', *names] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
-        start_job(args, ' '.join(args)); return {'started': True}
+        return {'started': True, 'id': start_job(args, ' '.join(args), names)}
     if cmd in ('model', 'lab', 'release', 'unrelease'):
         if not (isinstance(name, str) and NAME_RE.match(name) and name in model_names()):
             raise ValueError('模型名稱不正確')
     if cmd == 'model':
         args = ['model', name] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
-        start_job(args, ' '.join(args)); return {'started': True}
+        return {'started': True, 'id': start_job(args, ' '.join(args), [name])}
     if cmd in ('code', 'run'):
         args = [cmd] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
-        start_job(args, ' '.join(args)); return {'started': True}
+        return {'started': True, 'id': start_job(args, ' '.join(args))}
     if cmd == 'gates':
         mode = b.get('models') or 'placeholder'
         if mode not in ('placeholder', 'real'):
             raise ValueError('models 只能是 placeholder 或 real')
-        start_job(['gates', '--models', mode], f'gates --models {mode}'); return {'started': True}
+        return {'started': True, 'id': start_job(['gates', '--models', mode], f'gates --models {mode}')}
     if cmd == 'export':
-        start_job(['export'], 'export'); return {'started': True}
+        return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
-        if job_running():
+        if job_running() and orch().max_jobs() == 1:
             raise RuntimeError('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回')
         return run_quick([cmd, name])
     if cmd == 'lab':
         # 開 Godot 檢視器視窗（不是網頁）。當成背景工作跑：需要時會先匯出模型，過程與錯誤都看得到；關掉視窗才算結束
-        start_job(['lab', name], f'lab {name}'); return {'started': True}
+        return {'started': True, 'id': start_job(['lab', name], f'lab {name}', [name])}
     if cmd == 'add-check':
         text = (b.get('text') or '').strip()
         if not text or len(text) > 500 or '\n' in text:
@@ -595,8 +639,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, cfg())
             if u.path == '/api/job':
                 since = int(q.get('since', 0))
-                return self._send(200, {'running': job_running(), 'cmd': JOB['cmd'], 'rc': JOB['rc'], 'started': JOB['started'],
-                                        'ended': JOB['ended'], 'total': len(JOB['log']), 'lines': JOB['log'][since:]})
+                return self._send(200, job_info(q.get('id'), since))
             if u.path == '/api/runs':
                 return self._send(200, list_runs())
             if u.path == '/api/run':
@@ -667,7 +710,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/cmd':
                 return self._send(200, do_cmd(b))
             if u.path == '/api/job/stop':
-                return self._send(200, {'stopped': stop_job()})
+                return self._send(200, {'stopped': stop_job(b.get('id'))})
             if u.path == '/api/queue/remove':
                 return self._send(200, queue_remove(b.get('name')))
             if u.path == '/api/newmodel':
@@ -724,7 +767,8 @@ def main():
         pass
     finally:
         if job_running():
-            stop_job()
+            for j in running_jobs():
+                stop_job(j['id'])
             print('已停止還在跑的工作。')
         srv.server_close()
 
