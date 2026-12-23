@@ -43,7 +43,7 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import (GLB_IMPORT, IMAGES_INSIDE, MOTION, STEPS, WHO, animation_problems, animations, asset_rows, input_problems, limit_problems, step_problems, steps_of,
+from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, step_problems, steps_of,
                          used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -274,7 +274,11 @@ def read(p, default=''):
 
 
 def sha256(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:                 # 分段讀：高模的 .blend 可能有好幾百 MB，不要整個放進記憶體
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
 
 
 def tail(s, n=3000):
@@ -390,6 +394,9 @@ class Hold:
     __del__ = close                          # 沒有人在用這個物件了，也要放開
 
 
+BIG_BLEND = 32 * 1024 * 1024             # 超過這個大小的 .blend 不備份內容，改成鎖住
+
+
 class Protect:
     """保護「AI 開發者不該動的檔案」：開發者上工前記下內容，做完後比對。
     範圍是整個工具資料夾和目前專案（驗收清單、規格、設定、任務、關卡程式、AI 指令、已發布的模型…，見 protected_files），
@@ -397,10 +404,15 @@ class Protect:
     （否則開發者可以靠改驗收標準或改關卡程式來過關；它寫的腳本會被 Blender、Godot 執行，不受工作資料夾限制）
     注意：開發者工作的這段時間，你自己在介面上改的檔案也會被還原，請等這一輪結束再改。
     快照除了記在記憶體，也寫一份到硬碟（PROTECT_DIR/snapshot/）：程式被強制結束（介面的「停止」、關掉視窗、當機）
-    來不及還原時，介面停止後或下次開工前會用 recover_protect() 照它改回來。正常還原後就刪掉。"""
+    來不及還原時，介面停止後或下次開工前會用 recover_protect() 照它改回來。正常還原後就刪掉。
+    很大的 .blend（高模）每一輪整份備份會很慢：改成握在手上不讓別的程式改（這段時間你在 Blender 也存不了那個檔案），只記指紋"""
     def __init__(self, collect, backup=PROTECT_DIR):
         self.collect = collect                          # 回傳「要保護的檔案清單」的函式
-        self.saved = {p: p.read_bytes() for p in collect() if p.is_file()}
+        files = [p for p in collect() if p.is_file()]
+        big = [p for p in files if p.suffix == '.blend' and p.stat().st_size > BIG_BLEND]
+        self.locked = Hold(big)
+        self.big = {p: sha256(p) for p in big}
+        self.saved = {p: p.read_bytes() for p in files if p not in self.big}
         self.snap = Path(backup) / 'snapshot' if backup else None
         if self.snap:
             shutil.rmtree(self.snap, ignore_errors=True)
@@ -421,7 +433,9 @@ class Protect:
                     keep_copy(p, keep)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(b); changed.append(rel(p))
-        added = [rel(p) for p in self.collect() if p not in self.saved]
+        changed += [f'{rel(p)}（檔案太大，沒有備份，改不回來，請自己檢查）' for p, h in self.big.items() if not p.exists() or sha256(p) != h]
+        self.locked.close()
+        added = [rel(p) for p in self.collect() if p not in self.saved and p not in self.big]
         if self.snap:
             self.held.close()
             shutil.rmtree(self.snap, ignore_errors=True)
@@ -1419,8 +1433,8 @@ def ref_images(d):
     return use, skip
 
 
-def steps_text(d, stage='full'):
-    """給模型開發者看的步驟說明：只附上勾選的那幾步（agents/model-steps.md 的各節），和可以取用的素材"""
+def steps_text(d, stage='full', high=()):
+    """給模型開發者看的步驟說明：只附上勾選的那幾步（agents/model-steps.md 的各節），和可以取用的素材。high：你或素材提供的高模裡有哪些物件"""
     steps = model_steps(d)
     if steps is None:
         return ''
@@ -1430,7 +1444,10 @@ def steps_text(d, stage='full'):
     L = ['', '', '# 這個模型要做的步驟'] + ([f'- {STEPS[k]}：{WHO[w]}' for k, w in steps.items()] or ['- 只做粗模，不能有圖片、骨架、動作'])
     if stage == 'shape':
         L.append('- 骨架和動作是下一段的事，現在不要做；要動的零件請做成分開的物件，原點放在轉軸上')
-    files = [p.name for p in model_input_files(d) if p.name != 'SOURCES.md']
+    files = [p.name for p in model_input_files(d) if p.suffix.lower() in IMAGE_EXTS]
+    if high and stage != 'motion':
+        L += ['', '人類提供的高模已經載入 Blender，腳本用名稱取用，不要改它（Blender 座標，單位公尺）：'] + [
+            f"- `bpy.data.objects['{o['name']}']`：{o['triangles']} 個三角形，{o['min']} 到 {o['max']}" + (f"，材質 {'、'.join(o['materials'])}" if o['materials'] else '') for o in high]
     if files:
         L += ['', '人類提供的檔案在 inputs/，工具已經先載入 Blender，腳本用檔名取用（不要自己讀檔）；可以先用 Read 開圖片來看：'] + [f"- `bpy.data.images['{f}']`" for f in files]
     return '\n'.join(L + [x for k in steps if k in guide for x in ('', f'## {STEPS[k]}', guide[k].strip())])
@@ -1474,10 +1491,31 @@ def gate_model(name, shots_dir, src=None, stage='full', shape=None):
         return fail(f'{src.name} 還不存在')
     f = Path(shots_dir) / 'gate-result.json'
     f.unlink(missing_ok=True)
-    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir, '--stage', stage, *(['--shape', shape] if stage == 'motion' else [])), ROOT, gate_wait(1500), tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
+    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir, '--stage', stage, *(['--shape', shape] if stage == 'motion' else [])), ROOT, gate_wait(2100), tool_env())     # 比關卡自己的逾時（Blender 兩次各 600＋Godot 兩次各 180 秒）長
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return fail('模型關卡當掉：' + tail(o, 1500))
     return gate_result(f)
+
+
+def read_high(d):
+    """開工前先看你或素材提供的高模：回傳 (不能開工的原因, 裡面有哪些物件)。沒有用到就是空的"""
+    spec = json.loads(read(d / 'spec.json'))
+    if not given_high(spec):
+        return [], []
+    tmp = own_temp('flow-high-')
+    try:
+        rc, o = sh(gate_cmd('--high', d / 'inputs' / HIGH_FILE, '--spec', d / 'spec.json', '--out', tmp), ROOT, gate_wait(700), tool_env())
+        if rc:
+            return [f'inputs/{HIGH_FILE} 讀不出來：{tail(o, 800)}'], []
+        found = json.loads(read(tmp / 'high.json'))['objects']
+        return high_fits(spec, found), found
+    finally:
+        drop_temp(tmp)
+
+
+def protect_model(everything, d):
+    """保護檔案；.blend 不在共用快照裡，所以同時跑多個工作時，這個模型用到的高模另外自己記"""
+    return protect(everything, lambda: [p for p in model_input_files(d) if p.suffix == '.blend'])
 
 
 def model_gate_guarded(name, shots_dir, src=None, stage='full', shape=None):
@@ -1487,7 +1525,7 @@ def model_gate_guarded(name, shots_dir, src=None, stage='full', shape=None):
     src = src or source_file(model_dir(name))
     if src.suffix == '.blend':
         return gate_model(name, shots_dir, src, stage, shape), [], []
-    protected = protect(protected_files)
+    protected = protect_model(protected_files, model_dir(name))
     try:
         g = gate_model(name, shots_dir, src, stage, shape)
     finally:
@@ -1575,6 +1613,10 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
         problems.append(f'還沒有 models/{name}/{source_file(d).name}：請在 Blender 做好模型，存成這個檔名')
     if not problems:
         problems = [f'models/{name}/{e}' for e in input_problems(json.loads(read(d / 'spec.json')), d)]
+    high = []
+    if not problems:
+        found, high = read_high(d)
+        problems = [f'models/{name}/{e}' for e in found]
     if problems:
         raise ValueError('\n'.join(problems))
     by = motion_by(d)
@@ -1616,7 +1658,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
         if src.exists() and not hand:
             shutil.copy(src, ws / 'snapshots' / f'r{status["round"]:02d}-{src.name}')
         self_check = (f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}" +
-                      (f' --stage {stage}' if stage != 'full' else '') + (f" --shape {q(ws / 'shape')}" if stage == 'motion' else ''))
+                      (f' --stage {stage}' if stage != 'full' else '') + (f" --shape {q(ws / 'shape')}" if stage == 'motion' else '') + (f' --home {q(d)}' if high and src != home_src else ''))     # 副本裡沒有高模（檔案很大），讀原本的
         if stage != 'full':
             status['stage'] = stage
         if reopen_was:
@@ -1683,14 +1725,14 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 before = read(src)
                 log('模型開發者工作中…' if stage != 'motion' else '動作開發者工作中…')
                 prompt = (agent_md('motion-dev.md' if stage == 'motion' else 'model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage) +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) +
                           (shape_text(ws / 'shape') if stage == 'motion' else '') + ref_text +
                           f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                           '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {turn} 輪（最多 {rounds} 輪）。')
                 # 開發者上工前才記下要保護的檔案（除了這一段的腳本，工具和專案的其他檔案都不准動）；
                 # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
-                protected = protect(lambda: protected_files(exclude=[src]))
+                protected = protect_model(lambda: protected_files(exclude=[src]), d)
                 guard = {'allow_files': [src], 'commands': [self_check], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
                 try:
                     dev_out = run_agent('dev', prompt, src.parent, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)

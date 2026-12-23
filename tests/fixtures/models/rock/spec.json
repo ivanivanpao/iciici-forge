@@ -1,0 +1,40 @@
+{
+  "name": "rock",
+  "source": "script",
+  "steps": {
+    "high": "manual",
+    "retopo": "script",
+    "uv": "script",
+    "bake": "script"
+  },
+  "ground_y": 0,
+  "contract": {
+    "bbox_min": [
+      -0.56,
+      0,
+      -0.585
+    ],
+    "bbox_max": [
+      0.455,
+      1.094,
+      0.53
+    ],
+    "collision": false,
+    "tolerance": 0.05
+  },
+  "checks": {
+    "max_triangles": 800,
+    "max_texture": 512
+  },
+  "views": [
+    {
+      "name": "1-iso",
+      "dir": [
+        1,
+        0.6,
+        1
+      ],
+      "describe": "一顆表面凹凸不平的石頭"
+    }
+  ]
+}

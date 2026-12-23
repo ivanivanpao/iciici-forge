@@ -1,20 +1,24 @@
 """在 Blender 裡執行：把模型檢查後匯出成 .glb。AI 不能改這支。
 
-  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb> <spec.json> [<段落> [<外形的 shape.blend>]]
+  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb> <spec.json> [<段落> <inputs 資料夾> [<外形的 shape.blend>]]
 
 來源是 .py（AI 寫的）或 .blend（人手動做的）。兩種走同一套檢查。
 段落：full（一次做完，沒寫就是這個）、shape（只做外形，另外存一份 shape.blend 給下一段用）、
 motion（來源是 .py 時，先打開外形的 shape.blend，再執行 motion.py 的 animate()）。
+高模（名稱 High- 開頭的物件）只用來烘焙和比對，不會匯出；AI 腳本做的高模另外存一份 high.blend 給 check_high.py 量。
 結果最後一行印 MODEL_OK 或 MODEL_FAIL。
 """
 import json, runpy, sys, traceback
 from pathlib import Path
 import bpy
 from mathutils import Matrix
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from high import drop_high, high_objects, load_high
 
 args = sys.argv[sys.argv.index('--') + 1:]
 src, out, spec_file = [Path(a).resolve() for a in args[:3]]
 stage = args[3] if len(args) > 3 else 'full'
+inputs = Path(args[4]).resolve() if len(args) > 4 else spec_file.parent / 'inputs'
 spec = json.loads(spec_file.read_text('utf-8'))
 steps = spec.get('steps')                    # None：沒有 steps 的舊規格，照舊檢查
 clips = spec['contract'].get('animations') or {} if 'anim' in (steps or {}) and stage != 'shape' else {}
@@ -25,9 +29,12 @@ EXPORTABLE_NODES = {'OUTPUT_MATERIAL', 'BSDF_PRINCIPLED', 'EMISSION', 'BSDF_TRAN
 
 
 def load_inputs():
-    """你或素材提供的圖片先載入好：建模腳本不能讀檔，用檔名取用，例如 bpy.data.images['face.png']"""
-    if (steps or {}).get('texture') in ('manual', 'asset') and (spec_file.parent / 'inputs').is_dir():
-        for f in sorted((spec_file.parent / 'inputs').iterdir()):
+    """你或素材提供的圖片先載入好：建模腳本不能讀檔，用檔名取用，例如 bpy.data.images['face.png']。
+    高模載入後每個物件的名稱前面都有 High-"""
+    if (steps or {}).get('high') in ('manual', 'asset'):
+        load_high(inputs / 'high.blend')
+    if (steps or {}).get('texture') in ('manual', 'asset') and inputs.is_dir():
+        for f in sorted(inputs.iterdir()):
             if f.suffix.lower() in ('.png', '.jpg', '.jpeg'):
                 i = bpy.data.images.load(str(f)); i.name = f.name; i.pack()
 
@@ -69,6 +76,23 @@ def problems():
             elif not (o.parent and o.parent.type == 'ARMATURE' and o.parent_type == 'BONE'):
                 bad.append(f'{o.name}：沒有綁到骨架（要有 Armature 修改器和權重，或把物件的父層設成某根骨頭）')
     return sorted(set(bad), key=bad.index)
+
+
+def settle_high():
+    """高模用完了：AI 腳本做的另存一份，然後從場景拿掉。回傳不能拿掉的原因"""
+    high = high_objects()
+    if 'high' not in steps:
+        return [f"沒有勾「高模」，卻有 {len(high)} 個名稱是 High- 開頭的物件（{'、'.join(o.name for o in high)}）"] if high else []
+    if steps['high'] == 'script' and stage != 'motion':
+        if not high:
+            return ['勾了「高模」，場景裡卻沒有名稱是 High- 開頭的網格']
+        out.parent.mkdir(parents=True, exist_ok=True)
+        bpy.data.libraries.write(str(out.with_name('high.blend')), set(high))
+    bad = [f'{o.name}：修改器 {m.name} 用到高模 {t.name}，匯出前高模會拿掉，請先套用這個修改器' for o in bpy.context.scene.objects if o not in high for m in o.modifiers
+           for t in (getattr(m, 'target', None), getattr(m, 'object', None), getattr(m, 'auxiliary_target', None)) if t in high]
+    if not bad:
+        drop_high()
+    return bad
 
 
 def lost_nodes(m):
@@ -137,7 +161,7 @@ def main():
         bpy.ops.wm.open_mainfile(filepath=str(src), use_scripts=False)     # 不執行 .blend 內嵌的腳本
         rest = places()
     elif stage == 'motion':
-        bpy.ops.wm.open_mainfile(filepath=str(Path(args[4]).resolve()), use_scripts=False)
+        bpy.ops.wm.open_mainfile(filepath=str(Path(args[5]).resolve()), use_scripts=False)
         rest = places()
         run_script('animate')
     else:
@@ -147,14 +171,18 @@ def main():
         rest = places()
     if clips:
         settle_clips(rest if src.suffix == '.py' else {})
+    bad = settle_high() if steps is not None else []
     bpy.context.view_layer.update()
-    bad = problems()
+    bad = bad or problems()
     if bad:
         print('MODEL_FAIL ' + '；'.join(bad), flush=True)
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
     if stage == 'shape':
         out.with_name('shape.json').write_text(json.dumps(describe(), ensure_ascii=False), 'utf-8')
+        for i in bpy.data.images:
+            if i.is_dirty:                   # 剛烤好的圖片只在記憶體裡，pack_all 不會收進去，存檔後會變全黑
+                i.pack()
         bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=str(out.with_name('shape.blend')), copy=True)
     bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True, export_anim_slide_to_zero=True)

@@ -799,13 +799,12 @@ function openNewModel() { N_STEPS = {}; renderSteps(); $('dlg-new').showModal();
 function pickSteps(preset) { N_STEPS = {}; OV.steps.presets[preset][1].forEach(k => N_STEPS[k] = ''); renderSteps(); }
 function toggleStep(k, on) { if (on) N_STEPS[k] = ''; else delete N_STEPS[k]; renderSteps(); }
 function renderSteps() {
-  const S = OV.steps, can = S.choices[newSource()], ready = k => S.ready.includes(k);
-  for (const k in N_STEPS) if (!ready(k)) delete N_STEPS[k]; else if (!can[k].includes(N_STEPS[k])) N_STEPS[k] = can[k][0];
+  const S = OV.steps, can = S.choices[newSource()];
+  for (const k in N_STEPS) if (!can[k].includes(N_STEPS[k])) N_STEPS[k] = can[k][0];
   $('n-presets').innerHTML = Object.entries(S.presets).map(([k, [label, need]]) =>
-    `<button class="b" data-k="${k}" onclick="pickSteps(this.dataset.k)" ${need.every(ready) ? '' : 'disabled title="裡面有還沒做好的步驟"'}>${label}</button>`).join('');
+    `<button class="b" data-k="${k}" onclick="pickSteps(this.dataset.k)">${label}</button>`).join('');
   $('n-steps').innerHTML = Object.entries(S.names).map(([k, label]) => `<div class="row" style="margin:2px 0;min-height:30px"><label style="min-width:92px"><input type="checkbox" data-k="${k}" ${k in N_STEPS ? 'checked' : ''}
-    ${ready(k) ? '' : 'disabled'} onchange="toggleStep(this.dataset.k, this.checked)"> ${label}</label>${!ready(k) ? '<span class="help">還沒做好</span>'
-    : k in N_STEPS && can[k].length > 1 ? `<select data-k="${k}" onchange="N_STEPS[this.dataset.k] = this.value">${can[k].map(w => `<option value="${w}" ${N_STEPS[k] === w ? 'selected' : ''}>${S.who[w]}</option>`).join('')}</select>` : ''}</div>`).join('');
+    onchange="toggleStep(this.dataset.k, this.checked)"> ${label}</label>${k in N_STEPS && can[k].length > 1 ? `<select data-k="${k}" onchange="N_STEPS[this.dataset.k] = this.value">${can[k].map(w => `<option value="${w}" ${N_STEPS[k] === w ? 'selected' : ''}>${S.who[w]}</option>`).join('')}</select>` : ''}</div>`).join('');
   $('n-steps-help').textContent = Object.keys(N_STEPS).length ? '工具會照勾選的項目檢查：勾了沒做、沒勾卻做了，都不會過。' : '都不勾：只做模型的形狀和顏色。';
 }
 async function newModel() {

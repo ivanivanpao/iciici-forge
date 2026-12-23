@@ -281,7 +281,7 @@ def overview():
     c = O.CFG
     uses = c.get('uses_models', [])
     import model_steps as S              # gates/model_steps.py（協調器已經把 gates/ 加進搜尋路徑）
-    out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'ready': S.READY, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
+    out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
                     'choices': {src: {k: S.choices(k, src) for k in S.STEPS} for src in O.SOURCES}}
     models = []
     for name in model_names():

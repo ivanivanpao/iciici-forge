@@ -8,11 +8,13 @@ from pathlib import Path
 
 STEPS = {'high': '高模', 'retopo': '拓撲', 'uv': '展 UV', 'bake': '烘焙', 'texture': '貼圖', 'rig': '綁骨架', 'anim': '做動畫'}
 WHO = {'script': 'AI 寫腳本', 'manual': '你做', 'asset': '現成素材'}
-READY = ('uv', 'bake', 'texture', 'rig', 'anim')                                   # 已經做好、可以勾的步驟
 MOTION = ('rig', 'anim')                     # 第二段「動作」的步驟；其他都屬於第一段「外形」
 PRESETS = {'prop': ('道具', ()), 'pattern': ('有花紋', ('uv', 'bake', 'texture')), 'moving': ('會動', ('rig', 'anim')), 'all': ('全部', tuple(STEPS))}
 # 檢查的上限，寫在 spec.json 的 checks，沒寫就用這裡的；只有你能改
-LIMITS = {'max_bones': 80, 'max_texture': 1024, 'max_uv_overlap': 0.05, 'max_uv_stretch': 0.1, 'max_bake_missing': 0.01, 'uv_tiling': False}
+LIMITS = {'max_bones': 80, 'max_texture': 1024, 'max_uv_overlap': 0.05, 'max_uv_stretch': 0.1, 'max_bake_missing': 0.01, 'uv_tiling': False,
+          'max_high_distance': 0.03, 'max_high_missing': 0.05}
+HIGH_FILE = 'high.blend'                     # 你或素材提供的高模，放在 inputs/
+HIGH_TIMES = 4                               # 高模的面數至少要是低模的幾倍，低於這個就不叫高模
 # 動作的容許值，寫在 checks.motion，單位公尺；沒寫就照模型最長的一邊乘上這裡的比例。個別動作寫在 checks.motion.clips.<動作>
 MOTION_LIMITS = {'below_ground': (0.035, '低於地板'), 'loop_gap': (0.01, '循環的頭尾差'), 'jump': (0.2, '相鄰兩格的移動'), 'outside': (0.75, '超出靜止時的範圍'),
                  'stretch': (0.07, '一條邊被拉長')}
@@ -32,7 +34,9 @@ def steps_of(spec):
 
 
 def choices(step, source):
-    """這個步驟可以由誰做。source 是 manual 時全部在你的 source.blend 裡，AI 不會參與"""
+    """這個步驟可以由誰做。第一個是預設。source 是 manual 時全部在你的 source.blend 裡，AI 不會參與"""
+    if step == 'high' and source != 'manual':
+        return 'manual', 'asset', 'script'                       # AI 只適合做規則的凹凸，所以預設是你做
     return ('manual', 'asset') if source == 'manual' else ('script',) if step in ONLY_SCRIPT else tuple(WHO)
 
 
@@ -45,7 +49,6 @@ def step_problems(spec):
         return [f'steps 要是物件，例如 {{"uv": "script"}}；只做粗模就寫 {{}}']
     bad = [f"steps 沒有「{k}」這個步驟，可以用的是 {'、'.join(STEPS)}" for k in s if k not in STEPS]
     bad += [f"steps.{k}（{STEPS[k]}）要寫誰做：{'、'.join(WHO)}，收到 {v!r}" for k, v in s.items() if k in STEPS and v not in WHO]
-    bad += [f'steps.{k}：「{STEPS[k]}」這個步驟還沒做好，先不要勾' for k in s if k in STEPS and k not in READY]
     src = 'manual' if spec.get('source') == 'manual' else 'script'
     for k, v in s.items():
         if k in STEPS and v in WHO and v not in choices(k, src):
@@ -56,6 +59,8 @@ def step_problems(spec):
     for k, need, why in NEEDS:
         if k in s and not any(n in s for n in need):
             bad.append(f"勾了「{STEPS[k]}」就要勾「{'」或「'.join(STEPS[n] for n in need)}」：{why}")
+    if 'retopo' in s and not (spec.get('checks') or {}).get('max_triangles'):
+        bad.append('勾了「拓撲」就要在 checks.max_triangles 寫低模最多幾個三角形')
     return bad
 
 
@@ -81,11 +86,18 @@ def input_files(d):
     return sorted(p for p in f.iterdir() if p.is_file()) if f.is_dir() else []
 
 
+def given_high(spec):
+    """高模是不是你或素材提供的 inputs/high.blend（不是的話，就在建模腳本或 source.blend 裡）"""
+    return spec.get('source') != 'manual' and (steps_of(spec) or {}).get('high') in ('manual', 'asset')
+
+
 def used_inputs(spec, d):
     """這個模型用得到的 inputs/ 檔案。通過之後這些檔案改了，要重新過關；用不到就不管"""
     s = steps_of(spec) or {}
     pick = set()
     if spec.get('source') != 'manual':
+        if given_high(spec):
+            pick |= {p for p in input_files(d) if p.name == HIGH_FILE}
         if s.get('texture') in ('manual', 'asset'):
             pick |= {p for p in input_files(d) if p.suffix.lower() in IMAGE_EXTS}
     if 'asset' in s.values():
@@ -113,6 +125,10 @@ def input_problems(spec, d):
         if not pics:
             bad.append(f"「貼圖」選了「{WHO[s['texture']]}」：請先把圖片（{'、'.join(IMAGE_EXTS)}）放進 inputs/")
         need += pics if s['texture'] == 'asset' else []
+    if given_high(spec):
+        if not (Path(d) / 'inputs' / HIGH_FILE).is_file():
+            bad.append(f"「高模」選了「{WHO[s['high']]}」：請先把高模存成 inputs/{HIGH_FILE}")
+        need += [HIGH_FILE] if s['high'] == 'asset' else []
     rows = asset_rows(d)
     if manual and 'asset' in s.values() and not rows:
         bad.append(f'用了現成素材，請在 inputs/{SOURCES_MD} 列出每個素材的來源、作者和授權')
@@ -192,6 +208,8 @@ def missing(steps, facts):
         bad.append('勾了「烘焙」，模型裡卻沒有任何圖片')
     if 'texture' in steps and not facts['colored']:
         bad.append('勾了「貼圖」，卻沒有任何材質用圖片當顏色')
+    if {'high', 'bake'} <= set(steps) and not facts['bumpy']:
+        bad.append('勾了「高模」和「烘焙」，卻沒有把高模的凹凸烤成圖片、接到材質的 Normal')
     if 'rig' in steps and not facts['bones']:
         bad.append('勾了「綁骨架」，模型裡卻沒有骨頭')
     return bad
@@ -222,6 +240,38 @@ def check_uv(lim, r):
         put(r['outside'] <= 0.001, f"超出圖片範圍的面佔 {r['outside']:.1%}（必須是 0；花紋刻意重複貼的話，由人在 checks.uv_tiling 設成 true）")
         put(r['overlap'] <= lim['max_uv_overlap'], f"重疊 {r['overlap']:.1%}（上限 {lim['max_uv_overlap']:.0%}）")
     put(r['stretch'] <= lim['max_uv_stretch'], f"拉長變形超過 3 倍的面佔 {r['stretch']:.1%}（上限 {lim['max_uv_stretch']:.0%}）")
+    return bad, good
+
+
+def high_fits(spec, objects):
+    """高模的大小、位置對不對得上接合規格。不合的話低模怎麼做都不會過，所以開工前就說。objects：check_high.py 列出的（Blender 座標）"""
+    if not objects:
+        return [f'inputs/{HIGH_FILE} 裡沒有網格']
+    lo, hi = [min(o['min'][i] for o in objects) for i in range(3)], [max(o['max'][i] for o in objects) for i in range(3)]
+    lo, hi = [lo[0], lo[2], -hi[1]], [hi[0], hi[2], -lo[1]]                  # 換成 Godot 座標
+    c = spec['contract']
+    slack = c.get('tolerance', 0.05) + limits(spec)['max_high_distance'] * max(b - a for a, b in zip(c['bbox_min'], c['bbox_max']))
+    if all(abs(a - b) <= slack for a, b in zip(lo + hi, c['bbox_min'] + c['bbox_max'])):
+        return []
+    show = lambda v: '[' + ', '.join(f'{x:.2f}' for x in v) + ']'
+    return [f"高模的大小或位置跟接合規格對不上：高模是 {show(lo)} 到 {show(hi)}，規格是 {show(c['bbox_min'])} 到 {show(c['bbox_max'])}（Godot 座標）。請在 Blender 調整高模，或改規格"]
+
+
+def check_high(spec, r):
+    """低模像不像高模、凹凸有沒有烤好。r：check_high.py 在乾淨的 Blender 裡量到的"""
+    if not r['objects']:
+        return ['勾了「高模」，卻沒有名稱是 High- 開頭的高模'], []
+    lim, bad, good = limits(spec), [], []
+    put = lambda ok, msg: (good if ok else bad).append('高模：' + msg)
+    ok = r['triangles'] >= HIGH_TIMES * r['low_triangles']
+    put(ok, f"高模 {r['triangles']} 個三角形，匯出的低模 {r['low_triangles']} 個（高模至少要是低模的 {HIGH_TIMES} 倍）" + ('' if ok else '，可能把高模也匯出了'))
+    for k, what in (('low', '低模的表面離高模'), ('high', '高模的表面離低模')):
+        v = r['distance'][k]['p95'] / r['size']
+        put(v <= lim['max_high_distance'], f"{what}：95% 的地方在 {v:.1%} 以內（佔最長邊的比例，上限 {lim['max_high_distance']:.1%}）" + ('' if v <= lim['max_high_distance'] else '，低模走樣了'))
+    b = r['bake']
+    if 'bake' in steps_of(spec) and b:                           # 沒有凹凸圖片由 missing() 說明
+        put(b['missing'] <= lim['max_high_missing'], f"該有凹凸的地方，{b['missing']:.1%} 烤出來是平的（上限 {lim['max_high_missing']:.0%}）" + ('' if b['missing'] <= lim['max_high_missing'] else '，烘焙漏了，cage_extrusion 可能太小'))
+        put(b['wrong'] <= lim['max_high_missing'], f"烤到背面的佔 {b['wrong']:.1%}（上限 {lim['max_high_missing']:.0%}）")
     return bad, good
 
 

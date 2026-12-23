@@ -3,7 +3,6 @@ from common import *
 
 O = load_orch()
 import model_steps as MS
-READY = MS.READY
 BOX = ([-0.15] * 3, [0.15] * 3)
 
 
@@ -12,7 +11,6 @@ def why(steps, source='script'):
     return '；'.join(MS.step_problems({'steps': steps, 'source': source}))
 
 
-MS.READY = tuple(MS.STEPS)
 check('規則：沒有 steps（舊規格）和空的 {} 都沒有問題', MS.step_problems({}) == [] and MS.step_problems({'steps': {}}) == [])
 check('規則：烘焙、貼圖要搭配展 UV；拓撲要搭配高模；高模要搭配拓撲或烘焙',
       all(w in why(s) for s, w in (({'bake': 'script'}, '「展 UV」'), ({'texture': 'asset'}, '「展 UV」'), ({'retopo': 'script'}, '「高模」'), ({'high': 'manual'}, '「拓撲」或「烘焙」')))
@@ -21,9 +19,6 @@ check('規則：步驟名稱、誰做寫錯會說明', '沒有「paint」' in wh
 check('規則：source 是 manual 不能寫 script；script 的展 UV 不能寫 manual；骨架和動畫要同一邊做',
       '全部由你' in why({'uv': 'script'}, 'manual') and '只能寫 script' in why({'uv': 'manual'}) and '同一邊' in why({'rig': 'manual', 'anim': 'script'})
       and not why({'uv': 'manual', 'texture': 'asset', 'rig': 'manual', 'anim': 'manual'}, 'manual'))
-MS.READY = ()
-check('規則：還沒做好的步驟不能勾', '還沒做好' in why({'uv': 'script'}))
-MS.READY = READY
 check('規則：檢查上限寫錯會說明', len(MS.limit_problems({'checks': {'max_texture': '1024', 'uv_tiling': 1, 'max_uv_overlap': -1}})) == 3 and not MS.limit_problems({'checks': {'max_triangles': 5}}))
 clear_calls()
 d = add_model('combo', spec_json('combo', *BOX, steps={'texture': 'script'}), box_py(0.3, 0.3, 0.3))

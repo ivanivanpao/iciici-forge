@@ -68,10 +68,11 @@ def is_collision(name):
 
 
 def facts(path):
-    """模型裡有什麼：{images: [{name, sha256, width, height}], colored: 有沒有圖片當顏色, bones: 骨頭數, clips: {動作名稱: 秒數}}"""
+    """模型裡有什麼：{images: [{name, sha256, width, height}], colored: 有沒有圖片當顏色, bumpy: 有沒有圖片當凹凸, bones: 骨頭數, clips: {動作名稱: 秒數}}"""
     j, blob = load(path)
     return {'images': [{k: v for k, v in i.items() if k != 'data'} for i in images(j, blob)],
             'colored': any('color' in textures(j, m) for m in j.get('materials', [])),
+            'bumpy': any('normal' in textures(j, m) for m in j.get('materials', [])),
             'bones': len({k for s in j.get('skins', []) for k in s['joints']}),
             'clips': {a.get('name') or f'動作 {n}': max((j['accessors'][s['input']]['max'][0] for s in a['samplers']), default=0.0) for n, a in enumerate(j.get('animations', []), 1)}}
 

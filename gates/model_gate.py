@@ -64,31 +64,55 @@ def source_violations(path):
 
 
 # ---------- Blender ----------
-def blender_cmd():
+def blender_cmd(script='export_model.py'):
     """BLENDER 指向 blender 執行檔。BLENDER_PY 指向裝了 bpy 模組的 python（沒有完整 Blender 的測試環境用）"""
     if os.environ.get('BLENDER_PY'):
-        return [os.environ['BLENDER_PY'], str(HERE / 'blender' / 'export_model.py'), '--']
+        return [os.environ['BLENDER_PY'], str(HERE / 'blender' / script), '--']
     exe = os.environ.get('BLENDER') or shutil.which('blender')
     if not exe:
         raise SystemExit('找不到 Blender：請設定環境變數 BLENDER')
-    return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / 'export_model.py'), '--']
+    return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / script), '--']
 
 
-def export_glb(source, glb, log_file, spec, stage='full', shape=None):
-    """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）"""
-    glb.unlink(missing_ok=True)
+def run_blender(script, args, log_file, mark, what):
+    """在 Blender 裡執行 gates/blender/ 的一支程式，回傳錯誤清單（空的代表成功）。mark：成功會印 <mark>_OK，失敗印 <mark>_FAIL"""
     try:
-        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb), str(Path(spec).resolve()), stage, *([str(Path(shape).resolve() / 'shape.blend')] if shape else [])], BLENDER_TIMEOUT, **NO_CONSOLE)
+        r = run_tree(blender_cmd(script) + [str(a) for a in args], BLENDER_TIMEOUT, **NO_CONSOLE)
         log, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
     log_file.write_text(log, 'utf-8')
     if rc == 124:
         return [f'Blender 逾時（{BLENDER_TIMEOUT} 秒），已強制結束']
-    if rc or 'MODEL_OK' not in log or not glb.exists():
-        lines = [l for l in log.splitlines() if l.startswith('MODEL_FAIL') or 'Error' in l]
-        return ['Blender 匯出失敗：' + l[:400] for l in lines] or ['Blender 匯出失敗，看 blender.log']
+    if rc or f'{mark}_OK' not in log:
+        lines = [l for l in log.splitlines() if l.startswith(f'{mark}_FAIL') or 'Error' in l]
+        return [f'{what}失敗：' + l[:400] for l in lines] or [f'{what}失敗，看 {log_file.name}']
     return []
+
+
+def export_glb(source, glb, log_file, spec, stage='full', shape=None, home=None):
+    """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）。home：inputs/ 所在的模型資料夾"""
+    glb.unlink(missing_ok=True)
+    spec = Path(spec).resolve()
+    args = [Path(source).resolve(), glb, spec, stage, Path(home or spec.parent).resolve() / 'inputs', *([Path(shape).resolve() / 'shape.blend'] if shape else [])]
+    return run_blender('export_model.py', args, log_file, 'MODEL', 'Blender 匯出') or ([] if glb.exists() else ['Blender 匯出失敗，看 blender.log'])
+
+
+HIGH_SHOT = {'name': 'high', 'file': 'high.png', 'describe': '高模和低模並排：左邊兩個是高模，右邊兩個是這次的低模（凹凸是圖片做的），下面一排是從背後看。都換成灰色，只比形狀和凹凸，左右要看起來一樣'}
+
+
+def measure_high(source, spec_file, spec, home, out):
+    """在乾淨的 Blender 裡比對高模和匯出的 model.glb。回傳 (錯誤清單, 量到的內容)"""
+    mine = out / 'high.blend'                                # AI 腳本做的高模，匯出時存的；比完就刪，檔案很大
+    if MS.given_high(spec):
+        src, which = home / 'inputs' / MS.HIGH_FILE, 'all'
+    else:
+        src, which = Path(source).resolve() if spec.get('source') == 'manual' else mine, 'named'
+    try:
+        errors = run_blender('check_high.py', [src, which, out / 'high.json', out / 'model.glb', Path(spec_file).resolve(), out / 'high.png'], out / 'high.log', 'HIGH', '高模比對')
+        return errors, None if errors else json.loads((out / 'high.json').read_text('utf-8'))
+    finally:
+        mine.unlink(missing_ok=True)
 
 
 # ---------- Godot 檢視器 ----------
@@ -204,27 +228,38 @@ def main():
     ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
     ap.add_argument('--viewport', default='900x700'); ap.add_argument('--view', metavar='GLB')
     ap.add_argument('--stage', choices=('full', 'shape', 'motion'), default='full', help='full 一次檢查全部；shape 只做外形，另存 shape.blend；motion 接著做動作')
+    ap.add_argument('--home', metavar='資料夾', help='inputs/ 所在的模型資料夾；沒寫就是 --spec 所在的資料夾')
+    ap.add_argument('--high', metavar='BLEND', help='只列出高模裡有什麼，寫進 <out>/high.json')
     ap.add_argument('--shape', metavar='資料夾', help='只做動作時：通過的外形放在哪裡（model.glb、shape.blend）')
     a = ap.parse_args()
     if a.view:
         errors = view(a.view, a.spec, a.viewport)
         print('\n'.join(errors))
         return 1 if errors else 0
+    if a.high and a.out:
+        out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
+        errors = run_blender('check_high.py', [Path(a.high).resolve(), 'all', out / 'high.json'], out / 'high.log', 'HIGH', '高模讀取')
+        print('\n'.join(errors))
+        return 1 if errors else 0
     if not a.source or not a.out:
-        ap.error('要給 --source 和 --out（或用 --view 開檢視器）')
+        ap.error('要給 --source 和 --out（或用 --view 開檢視器、--high 看高模）')
     if (a.stage == 'motion') != bool(a.shape):
         ap.error('--stage motion 要跟 --shape 一起用')
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
-    for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json'):    # 不能讀到上一次的結果
+    for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json', 'high.json', 'high.png', 'high.blend'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)
     spec = for_stage(json.loads(Path(a.spec).read_text('utf-8')), a.stage)
     shape = Path(a.shape).resolve() / 'model.glb' if a.shape else None
+    home = Path(a.home or Path(a.spec).parent).resolve()
     res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
 
     if Path(a.source).suffix == '.py':
         res['violations'] = source_violations(a.source)          # 有違規就不執行，避免腳本真的去讀寫檔案或連網
     if not res['violations']:
-        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec, a.stage, a.shape)
+        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec, a.stage, a.shape, home)
+        high = None
+        if not res['errors'] and 'high' in (MS.steps_of(spec) or {}) and a.stage != 'motion':
+            res['errors'], high = measure_high(a.source, a.spec, spec, home, out)
         if not res['errors']:
             inside = look_inside(spec, out / 'model.glb', out)
             with Lab(out / 'model.glb', shape) as lab:
@@ -236,8 +271,8 @@ def main():
                     res['errors'] += g['errors']
                     if g['ok']:
                         d = json.loads((out / 'lab.json').read_text('utf-8'))
-                        res['stats'], res['shots'] = d['stats'], d['shots']
-                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, inside, MS.used_inputs(spec, Path(a.spec).parent), d, shape and (shape, out / 'model.glb'))):
+                        res['stats'], res['shots'] = d['stats'], d['shots'] + ([HIGH_SHOT] if high and high['objects'] else [])
+                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, inside, MS.used_inputs(spec, home), d, shape and (shape, out / 'model.glb')), *([MS.check_high(spec, high)] if high else [])):
                             res['failed_checks'] += bad; res['passed_checks'] += good
     res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
     res['notes'] = NOTES

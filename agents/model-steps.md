@@ -1,6 +1,43 @@
 # 可選步驟的做法
 這份不是單獨的角色。工具只把規格有勾的那幾節附給模型開發者。
 
+## high 高模
+- 高模是細節很多的版本，只用來烘焙和比對，**工具匯出前會拿掉它**。名稱一定是 `High-` 開頭，可以有好幾個。
+- 人類提供的高模已經先載入 Blender（名稱列在下面），直接用名稱取用，不要改它、不要移動它。
+- 沒有提供的話，由你在 `build()` 裡做：只適合規則的凹凸（木紋、石頭表面、磚縫、鉚釘），做法是細分網格再用 `mathutils.noise` 移動頂點。背景執行時雕刻筆刷不能用。
+- 低模要跟高模在同一個位置、一樣大：95% 的表面距離要在最長邊的 3% 以內（`checks.max_high_distance`）。高模的面數至少要是低模的 4 倍。
+- 低模的修改器如果用到高模（例如 Shrinkwrap），要先套用。
+- 有勾烘焙的話，一定要把高模的凹凸烤成圖片接到 `Normal`：
+```python
+t.image = bpy.data.images.new('rock_normal', 1024, 1024, is_data=True)    # 凹凸圖片一定要 is_data
+nt.nodes.active = t
+bpy.ops.object.select_all(action='DESELECT')
+high.select_set(True)
+low.select_set(True)
+bpy.context.view_layer.objects.active = low      # 選高模，再選低模當作用中的物件
+bpy.ops.object.bake(type='NORMAL', use_selected_to_active=True, cage_extrusion=0.05, max_ray_distance=0.1, margin=8)
+n = nt.nodes.new('ShaderNodeNormalMap')
+nt.links.new(t.outputs['Color'], n.inputs['Color'])
+nt.links.new(n.outputs['Normal'], nt.nodes['Principled BSDF'].inputs['Normal'])
+```
+- `cage_extrusion` 要比高模、低模之間最大的距離大一點：太小會有一塊塊烤成平的（工具會擋），太大會烤到對面的零件。
+- 截圖裡會有一張 `high`：左邊高模、右邊低模，左右要看起來一樣。
+
+## retopo 拓撲
+- 把高模重做成低面數，三角形數不能超過 `checks.max_triangles`。不要直接改高模，先複製一份：
+```python
+low = high.copy()
+low.data = high.data.copy()
+low.name = 'Rock'
+bpy.context.scene.collection.objects.link(low)
+bpy.context.view_layer.objects.active = low
+low.modifiers.new('fewer', 'DECIMATE').ratio = 600 / len(high.data.polygons)
+bpy.ops.object.modifier_apply(modifier='fewer')
+bpy.ops.object.shade_smooth()
+```
+- 形狀簡單的（箱子、柱子），直接用方塊、圓柱重做通常比減面乾淨。破碎的高模可以先用 `REMESH` 修改器（`VOXEL`）融成一塊再減面。
+- 面數留給輪廓：從外面看得出來的轉折要保留，平的地方少放面，小凹凸交給烘焙。
+
 ## uv 展 UV
 - 每個有貼圖的面都要攤開在 0～1 的範圍裡，彼此不重疊，不要拉長變形。上限在 spec.json 的 `checks`（`max_uv_overlap`、`max_uv_stretch`），沒寫就是重疊 5%、變形 10%。
 - 先選好物件、切到編輯模式再展開，最後切回物件模式：
