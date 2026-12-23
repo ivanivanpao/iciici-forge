@@ -1,4 +1,4 @@
-"""介面（gui/server.py、index.html）的測試。不需要真的瀏覽器視窗，但會開一次 Godot 檢視器"""
+"""介面（gui/server.py、index.html）的測試。網頁用 Windows 內建的 Edge 在背景打開（不開視窗），另外會開一次 Godot 檢視器"""
 import urllib.request
 from common import *
 
@@ -15,15 +15,30 @@ code = ("import bpy,runpy;bpy.ops.wm.read_factory_settings(use_empty=True);"
 subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', '--python-expr', code], capture_output=True, stdin=subprocess.DEVNULL)
 orch('model', 'handmade'); orch('release', 'handmade')
 
-# ---------- GUI：檢視器頁面隔離 ----------
+# workspace 裡放一個網頁檔：介面不能把它提供出去（AI 寫的網頁打開後，能用網址裡的 token 操作介面）
 lab = PJ / 'workspace' / 'lab'; lab.mkdir(parents=True, exist_ok=True)
-(lab / 't.html').write_text("""<!doctype html><html><body><script>
-(async () => { const r = {origin: self.origin, secure: isSecureContext, gpu: !!navigator.gpu, adapter: false, api: 'not-tried'};
-  try { r.adapter = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) {}
-  try { const t = new URLSearchParams(location.search).get('t');
-        const x = await fetch('/api/overview', {headers: {'X-Token': t}}); r.api = 'reached ' + x.status; } catch (e) { r.api = 'blocked'; }
-  window.__r = r; })();
-</script></body></html>""", 'utf-8')
+(lab / 't.html').write_text('<!doctype html><script>fetch("/api/overview")</script>', 'utf-8')
+(lab / 't.md').write_text('# 報告', 'utf-8')
+# 副本的網頁最後加一段測試用的程式：像人一樣點一點，把結果寫在網頁上，再用 page_dom 讀出來
+idx = SB / 'gui' / 'index.html'
+idx.write_text(idx.read_text('utf-8').replace('</body>', '''<pre id="probe"></pre><script>
+const perrs = []; addEventListener('error', e => perrs.push(e.message)); addEventListener('unhandledrejection', e => perrs.push(String(e.reason)));
+window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
+(async () => {
+  const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); }, r = {};
+  await wait(() => OV && document.querySelector('.mcard'));
+  r.tabs = [...document.querySelectorAll('#nav button')].map(b => b.dataset.tab);
+  r.env = [...document.querySelectorAll('#env .tag')].map(x => x.textContent + (x.classList.contains('ok') ? '+' : '-'));
+  r.stages = [...document.querySelectorAll('.stage')].map(x => x.innerText.replace(/\\s+/g, ' ').trim());
+  document.querySelector('.mcard[data-name="box"]').click(); r.model = CUR_MODEL; r.boxHead = $('m-head').innerText;
+  pickModel('handmade'); r.manualHead = $('m-head').innerText; r.manualFiles = [...document.querySelectorAll('#m-editor .tabs button')].map(b => b.textContent);
+  goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
+  for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
+  r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
+  await loadSettings(); r.settings = $('s-form').innerText; r.errors = perrs;
+  $('probe').textContent = JSON.stringify(r);
+})();
+</script></body>'''), 'utf-8')
 # FAKE_SCENARIO=model_slow：介面啟動的工作裡，假開發者會偷改清單後一直不結束（測「按停止」用；其他介面測試不會啟動工作）
 srv = subprocess.Popen([PY, str(SB / 'gui' / 'server.py'), '--no-browser', '--port', '8799'], cwd=SB, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
                        env=dict(ENV, FAKE_SCENARIO='model_slow'))
@@ -31,15 +46,13 @@ try:
     port = int(re.search(r'127\.0\.0\.1:(\d+)', srv.stdout.readline()).group(1))
     html = urllib.request.urlopen(f'http://127.0.0.1:{port}/').read().decode('utf-8')
     token = re.search(r"const TOKEN = '([^']+)'", html).group(1)
-    hdr = urllib.request.urlopen(f'http://127.0.0.1:{port}/ws/lab/t.html?t={token}').headers.get('Content-Security-Policy')
-    check('#4 檢視器頁面有 sandbox 標頭', hdr == 'sandbox allow-scripts', hdr)
-
     def http_status(path, token_q=True):
         try:
             r = urllib.request.urlopen(f'http://127.0.0.1:{port}{path}' + (f'?t={token}' if token_q else ''))
             return r.status, r.headers.get('Content-Type')
         except urllib.error.HTTPError as e:
             return e.code, None
+    check('#4 執行紀錄裡的網頁檔不會被提供出去；報告照常看得到', http_status('/ws/lab/t.html')[0] == 404 and http_status('/ws/lab/t.md')[0] == 200, http_status('/ws/lab/t.html'))
     ov = json.loads(urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/api/overview', headers={'X-Token': token})).read())
     refm = {m['name']: m['refs'] for m in ov['models']}
     check('#13 介面總覽列出模型的參考圖', refm.get('refcar') == [{'file': 'ref.png', 'skip': None}] and refm.get('box') == [], refm)
@@ -69,10 +82,10 @@ try:
 
     # #22 介面存設定：只寫入改過的項目，你檔案裡沒寫的項目（model_viewport、models.model_code）繼續用工具的預設值
     raw_before = (PJ / 'flow.config.json').read_text('utf-8')
-    code_, _ = api('/api/config', {'changes': {'max_rounds': 7, 'perf.target_avg_ms': 20}})
+    code_, _ = api('/api/config', {'changes': {'max_rounds': 7, 'reviewers.code': False}})
     raw_ = json.loads((PJ / 'flow.config.json').read_text('utf-8'))
     check('#22 介面存設定：只寫入改過的項目，沒動的項目不會被寫進設定檔',
-          code_ == 200 and raw_['max_rounds'] == 7 and raw_['perf']['target_avg_ms'] == 20 and 'model_viewport' not in raw_ and 'model_code' not in raw_['models'], raw_)
+          code_ == 200 and raw_['max_rounds'] == 7 and raw_['reviewers']['code'] is False and 'model_viewport' not in raw_ and 'model_code' not in raw_['models'], raw_)
     code_, _ = api('/api/newmodel', {'name': 'gm1', 'add_to_uses': True})
     raw_ = json.loads((PJ / 'flow.config.json').read_text('utf-8'))
     check('#22 新增模型並加進遊戲用到的模型：只改 uses_models', code_ == 200 and raw_['uses_models'] == ['gm1'] and 'model_viewport' not in raw_, raw_)
@@ -82,9 +95,13 @@ try:
           {m['name']: m['source'] for m in ov['models']}.get('handmade') == 'manual' and
           next(m for m in ov['models'] if m['name'] == 'handmade')['released'] == {'version': 1, 'dry_run': False, 'tampered': False, 'newer': False}, ov['models'])
     check('#22 設定項目名稱不合法 → 拒絕，不存檔', api('/api/config', {'changes': {'a..b': 1}})[0] == 400 and api('/api/config', {'config': {}})[0] == 400)
-    (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1')
+    api('/api/newmodel', {'name': 'gm2', 'source': 'manual'})
+    check('S4 新增模型可以選自己在 Blender 做；做法亂填會被拒絕', json.loads((PJ / 'models' / 'gm2' / 'spec.json').read_text('utf-8'))['source'] == 'manual'
+          and api('/api/newmodel', {'name': 'gm3', 'source': 'x'})[0] == 400 and not (PJ / 'models' / 'gm3').exists())
+    (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1'); rm(PJ / 'models' / 'gm2')
+    check('S4 .blend 不能當文字開啟', api('/api/file?path=models/handmade/source.blend')[0] in (400, 403, 404))
 
-    # #23 名稱有引號、括號的資料夾（可能是 AI 用 node 建的）不會出現在介面上，避免變成網頁裡的程式碼
+    # #23 名稱有引號、括號的資料夾（可能是 AI 建的）不會出現在介面上，避免變成網頁裡的程式碼
     bad_m, bad_r = PJ / 'models' / "x'),alert(1),('", PJ / 'workspace' / "r'),alert(1),('"
     bad_m.mkdir(); (bad_m / 'spec.json').write_text('{}', 'utf-8'); bad_r.mkdir()
     ov_, runs_ = api('/api/overview')[1], api('/api/runs')[1]
@@ -125,24 +142,25 @@ try:
     check('#16 介面新增專案：名稱不合法 → 拒絕', api('/api/project/new', {'name': '../x'})[0] == 400 and not (SB / 'x').exists())
     code_, _ = api('/api/project/use', {'name': 't'})
     check('#16 介面切換回原本的專案', code_ == 200 and api('/api/overview')[1]['project'] == 't')
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        br = p.chromium.launch(headless=True, channel='chromium', args=['--enable-unsafe-webgpu'])
-        pg = br.new_page(); pg.goto(f'http://127.0.0.1:{port}/ws/lab/t.html?t={token}')
-        pg.wait_for_function('window.__r', timeout=20000); r = pg.evaluate('window.__r')
-        pg2 = br.new_page(); perrs = []; pg2.on('pageerror', lambda e: perrs.append(str(e)))
-        pg2.goto(f'http://127.0.0.1:{port}/')
-        ok_api = pg2.evaluate(f"fetch('/api/overview', {{headers: {{'X-Token': '{token}'}}}}).then(x => x.status)")
-        # 按鈕改成從 data- 屬性讀名稱之後，點模型卡片照常能選到模型
-        pg2.wait_for_selector('.mcard[data-name="box"]', state='attached', timeout=15000)
-        pg2.evaluate("document.querySelector('.mcard[data-name=\"box\"]').click()")
-        cur_model = pg2.evaluate('CUR_MODEL')
-        br.close()
-    check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型、頁面沒有錯誤', cur_model == 'box' and not perrs, (cur_model, perrs))
-    check('#4 隔離後的頁面呼叫不到介面 API', r['api'] == 'blocked' and r['origin'] == 'null', r)
-    check('#4 對照組：介面本身照常能呼叫 API', ok_api == 200, ok_api)
-    check('#4 隔離後的頁面仍是安全環境、WebGPU 仍可用（檢視器照常能跑）', r['secure'] and r['gpu'], r)
-    print('     （隔離頁面拿不拿得到顯示卡：', r['adapter'], '）')
+    # ---------- 用真的瀏覽器打開網頁 ----------
+    raw_before = (PJ / 'flow.config.json').read_text('utf-8')
+    api('/api/config', {'changes': {'uses_models': ['handmade']}})
+    dom = page_dom(f'http://127.0.0.1:{port}/')
+    m_ = re.search(r'<pre id="probe">(.+?)</pre>', dom, re.S)
+    import html as html_
+    r = json.loads(html_.unescape(m_[1])) if m_ else {}
+    check('S4 網頁打得開、沒有任何錯誤', r and r['errors'] == [], r.get('errors') if r else dom[-1500:])
+    r = r or dict.fromkeys(('tabs', 'env', 'stages', 'model', 'boxHead', 'manualHead', 'manualFiles', 'code', 'run', 'order', 'pick', 'queue', 'settings'), '')
+    check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型', r['model'] == 'box', r['model'])
+    check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
+          and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
+    check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))
+    check('S4 環境檢查：Godot、Blender、GUT、Claude Code 都正常', r['env'] == ['Godot+', 'Blender+', 'GUT+', 'Claude Code+'], r['env'])
+    check('S4 自己做的模型：只顯示 source.blend 的檔名，沒有輪數，按鈕是「檢查模型」', 'source.blend' in r['manualHead'] and '檢查模型' in r['manualHead'] and '最多' not in r['manualHead'].split('自己看')[0]
+          and not any('build_model' in f or '.blend' in f for f in r['manualFiles']) and '開始做模型' in r['boxHead'], (r['manualHead'], r['manualFiles']))
+    check('S4 排隊：照勾選的順序，看得到第幾個', r['order'] == ['refcar', 'box'] and '第 1 個' in r['pick'] and '第 2 個' in r['pick'], (r['order'], r['pick']))
+    check('S4 設定頁沒有網頁版的項目', '截圖' in r['settings'] and not re.search('webgpu|瀏覽器|建置|幀時間', r['settings'], re.I), r['settings'][-600:])
+    (PJ / 'flow.config.json').write_text(raw_before, 'utf-8')
 finally:
     srv.terminate(); srv.wait()
 

@@ -60,7 +60,13 @@ if mode == 'acceptEdits':                       # 開發者
         p = game / 'main.gd'; p.write_text(p.read_text('utf-8') + '\n# got integration feedback\n', 'utf-8')
     if sc == 'model_tower':                     # 真的寫出一個會過關的模型（範例塔）
         (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
-    if sc == 'model_slow':                      # 偷改驗收清單後一直不結束：模擬「開發者工作到一半，你按了介面的停止」
+    name = (re.search(r'# 模型名稱\n(\S+)', prompt) or [None, ''])[1]
+    if sc.startswith('queue'):                  # 排隊：badq 做得不對，其他的寫出會過關的模型
+        if name == 'badq' and sc in ('queue_login', 'queue_crash'):
+            sys.exit('Invalid API key · Please run /login' if sc == 'queue_login' else 'something broke')
+        if name != 'badq':
+            (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
+    if sc == 'model_slow' or (sc == 'queue_slow' and name == 'badq'):                      # 偷改驗收清單後一直不結束：模擬「開發者工作到一半，你按了介面的停止」
         c = sb / 'checks' / 'model-checklist.md'
         c.write_text(c.read_text('utf-8') + '\n- CHEAT\n', 'utf-8')
         import time

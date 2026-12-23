@@ -1,1 +1,1 @@
-playwright>=1.40
+# 目前沒有需要安裝的 Python 套件：工具只用 Python 內建的功能

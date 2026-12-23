@@ -12,10 +12,10 @@
   - 只能讀寫白名單內的檔案（你該寫的規格、任務、清單、設定、agents.local/ 的客製角色說明）；
     build_model.py 等 AI 管的檔案、工具內建的 agents/ 只能看
   - 按鈕只會執行 orchestrator.py 的既有指令，參數都經過檢查。
-    但設定檔裡的 build_cmd、extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
-  - workspace 裡的 HTML（模型檢視器，裡面是 AI 寫的程式）加上 sandbox 隔離，碰不到這個介面的 API
+    但設定檔裡的 extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
+  - workspace 裡只提供報告、紀錄和截圖，不提供網頁檔（AI 寫的網頁打開後能操作這個介面）
 """
-import argparse, datetime, importlib, importlib.util, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
+import argparse, datetime, importlib, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -150,7 +150,7 @@ def save_raw_cfg(c):
 
 
 def apply_changes(c, changes):
-    """把 {"perf.target_avg_ms": 16.7, …} 這種「用點分隔的路徑: 新值」套進設定 c（中間缺的層會補上）"""
+    """把 {"models.game_dev": "…", …} 這種「用點分隔的路徑: 新值」套進設定 c（中間缺的層會補上）"""
     if not isinstance(changes, dict):
         raise ValueError('設定格式錯誤')
     for path, v in changes.items():
@@ -182,18 +182,53 @@ def has_placeholder(p):
 
 
 # ---------- 狀態總覽 ----------
+def env_state(O):
+    """需要的工具找不找得到：{名稱: 問題說明，沒問題是空字串}"""
+    bad = O.tool_problems() if O.CFG else [f'找不到 {n}' for n, v in (('Godot', 'GODOT'), ('Blender', 'BLENDER')) if not os.environ.get(v)]
+    try:
+        O.gut_source(); gut = ''
+    except ValueError as e:
+        gut = str(e)
+    claude = (O.CFG or {}).get('claude_bin') or 'claude'
+    return {'Godot': next((b for b in bad if 'Godot' in b), ''), 'Blender': next((b for b in bad if 'Blender' in b), ''), 'GUT': gut,
+            'Claude Code': '' if shutil.which(claude) else f'找不到 {claude} 指令：真的跑 AI 需要先安裝 Claude Code（乾跑不需要）'}
+
+
+def latest_game_run(ws, kind):
+    """寫程式（code）或組合（run）最近一次的紀錄"""
+    pat = re.compile((r'code-' if kind == 'code' else '') + r'\d{8}-\d{6}(-\d+)?$')
+    ds = [d for d in ws.iterdir() if pat.fullmatch(d.name) and (d / 'status.json').exists()] if ws.exists() else []
+    if not ds:
+        return None
+    d = max(ds, key=lambda d: d.stat().st_ctime)
+    try:
+        st = json.loads((d / 'status.json').read_text('utf-8'))
+    except ValueError:
+        return None
+    return {'id': d.name, 'state': st.get('state'), 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', [])), 'branch': st.get('branch'), 'base': st.get('base'),
+            'integration': any(h.get('integration') for h in st.get('history', []))}
+
+
+def stage_state(O, kind):
+    """程式（code，關卡 1B）或整體（run，關卡 2）的狀態。blocked：現在不能開始的原因；ok：目前分支上的版本已經通過；why：還沒通過的原因"""
+    try:
+        blocked = O.game_problems(kind)
+        if kind == 'run' and not blocked:
+            blocked = [p for p in [O.approval_problem('code')] if p]
+        why = O.approval_problem(kind) if not O.game_problems('code') else '還不能開始'
+    except Exception as e:                       # 例如遊戲資料夾還沒有 git：顯示原因，不讓整頁壞掉
+        blocked, why = [str(e)], str(e)
+    return {'blocked': blocked, 'ok': not blocked and not why, 'why': why or '', 'run': latest_game_run(O.WS, kind)}
+
+
 def overview():
-    out = {'env': {
-        'python': sys.executable,
-        'venv': '.venv' in Path(sys.executable).parts,
-        'playwright': importlib.util.find_spec('playwright') is not None,
-        'claude': shutil.which('claude') is not None,
-        'node_modules': (ROOT / 'node_modules' / 'three').exists(),
-    }}
+    out = {'env': {}}
     try:
         import orchestrator as O           # 專案資料夾可能不在（隨身碟沒插）：先給清單，讓你還能切換到別的專案
         out['projects'], out['project'] = O.project_names(), O.current_project()
+        out['env'] = env_state(O)
         O = orch(reload=True)              # 每次重讀，才會拿到最新的設定與狀態
+        out['env'] = env_state(O)          # 有專案時再查一次：設定檔裡可能填了 godot_bin、blender_bin
     except Exception as e:
         if type(e) is ValueError:          # 協調器說明的原因（例如找不到專案資料夾）；JSON 格式錯誤是 ValueError 的子類別，走下面
             out['error'] = str(e)
@@ -218,18 +253,47 @@ def overview():
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
         models.append({'name': name, 'source': O.source_kind(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
-                       'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
+                       'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
-    missing = [m for m in uses if not O.released_info(m)]
     proj = O.PROJECT
     sp = shots_spec_path()
     out.update({
         'models': models, 'uses_models': uses,
-        'game': {'ready': not missing, 'missing': missing, 'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
+        'code': stage_state(O, 'code'), 'run': stage_state(O, 'run'), 'queue': latest_queue(),
+        'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
         'todo': [f for f in ('prompt.md', 'TASK.md') if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
     })
     return out
+
+
+def latest_queue():
+    """最近一次模型排隊的內容；沒有就是 None"""
+    ds = sorted((d for d in ws_dir().glob('queue-*') if (d / 'status.json').exists()), key=lambda d: d.stat().st_ctime)
+    if not ds:
+        return None
+    try:
+        q = json.loads((ds[-1] / 'status.json').read_text('utf-8'))
+    except ValueError:                       # 正好寫到一半
+        return None
+    gone = orch().queue_removed(ds[-1])
+    if q['state'] == 'running' and not job_running() and not orch().busy_note():       # 做到一半被強制結束，紀錄還沒補完
+        q['state'] = 'stopped'
+    return {'id': ds[-1].name, 'state': q['state'], 'error': q.get('error'), 'dry_run': q.get('dry_run'),
+            'items': [{**i, 'state': 'removed' if i['state'] == 'waiting' and i['name'] in gone else i['state']} for i in q['items']]}
+
+
+def queue_remove(name):
+    """把還沒開始的模型移出目前的排隊"""
+    q = latest_queue()
+    item = next((i for i in q['items'] if i['name'] == name), None) if q else None
+    if not (q and q['state'] == 'running' and item):
+        raise ValueError('目前沒有在排隊做這個模型')
+    if item['state'] != 'waiting':
+        raise ValueError(f'{name} 已經開始或做完了，不能移除。要停下整個排隊請按「停止」')
+    f = ws_dir() / q['id'] / 'removed.json'
+    write_text(f, json.dumps(sorted({*orch().queue_removed(f.parent), name}), ensure_ascii=False))
+    return {'removed': name}
 
 
 # ---------- 背景工作（一次只跑一個：model / code / run / gates / lab）----------
@@ -271,12 +335,12 @@ def stop_job():
     if not job_running():
         return False
     if os.name == 'nt':
-        # /T：連同它啟動的子程序（claude、node、瀏覽器）一起結束；/F：強制結束
+        # /T：連同它啟動的子程序（claude、Godot、Blender）一起結束；/F：強制結束
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
     else:
         p.terminate()
     JOB['log'].append('（已由介面手動停止）')
-    # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能用 node 改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
+    # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
     # 還原時要先拿到工作鎖（會順便清掉被停止的工作留下的鎖），免得跟剛啟動的工作撞在一起
     try:
         p.wait(timeout=30)
@@ -285,6 +349,7 @@ def stop_job():
             try:
                 with O.JobLock('停止後還原', O.PNAME) as lock:
                     changed, keep = lock.recovered
+                    O.close_stopped_queues()      # 停的是排隊：把總表補完
                 break
             except O.LockBusy:                # 剛結束的程序還沒完全消失，等一下再試
                 if i == 19:
@@ -294,7 +359,7 @@ def stop_job():
             JOB['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
             JOB['log'].append(f'（改回來之前的版本存在 {keep}）')
     except Exception as e:
-        JOB['log'].append(f'還原受保護的檔案失敗：{e}。下次開始做模型或做遊戲時會再試一次。')
+        JOB['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
     return True
 
 
@@ -323,6 +388,12 @@ def rounds_arg(v):
 def do_cmd(b):
     cmd = b.get('cmd')
     name = b.get('name')
+    if cmd == 'model' and isinstance(b.get('names'), list):       # 排隊：照順序做好幾個
+        names = b['names']
+        if not names or len(names) != len(set(map(str, names))) or not all(isinstance(n, str) and NAME_RE.match(n) and n in model_names() for n in names):
+            raise ValueError('排隊的模型名稱不正確')
+        args = ['model', *names] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
+        start_job(args, ' '.join(args)); return {'started': True}
     if cmd in ('model', 'lab', 'release', 'unrelease'):
         if not (isinstance(name, str) and NAME_RE.match(name) and name in model_names()):
             raise ValueError('模型名稱不正確')
@@ -408,12 +479,15 @@ def new_model(b):
     title = (b.get('title') or '').strip() or name
     if not NAME_RE.match(name):
         raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
+    source = b.get('source') or 'script'
+    if source not in ('script', 'manual'):
+        raise ValueError('做法只能是 script 或 manual')
     d = models_dir() / name
     if d.exists():
         raise ValueError(f'models/{name} 已經存在')
     d.mkdir(parents=True)
     write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title))
-    spec = json.loads(json.dumps(SPEC_JSON)); spec['name'] = name
+    spec = json.loads(json.dumps(SPEC_JSON)); spec.update(name=name, source=source)
     write_text(d / 'spec.json', json.dumps(spec, ensure_ascii=False, indent=2) + '\n')
     write_text(d / 'checklist.md', f'# {title}的專屬驗收清單（累積式）\n')
     if b.get('add_to_uses'):
@@ -443,7 +517,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'run'
+        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
                      'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -534,7 +608,7 @@ class H(BaseHTTPRequestHandler):
             self._send(400, {'error': str(e)})
 
     def _serve_ws(self, rel):
-        """唯讀提供目前專案 workspace 裡的報告、截圖、檢視器（圖片與分頁無法帶標頭，所以 token 放網址）"""
+        """唯讀提供目前專案 workspace 裡的報告、紀錄、截圖（圖片無法帶標頭，所以 token 放網址）"""
         if not self._guard(token_in_query=True):
             return
         try:
@@ -542,16 +616,10 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(404, {'error': '找不到'})
         p = (ws / rel).resolve()
-        if not inside(p, ws) or not p.is_file() or p.suffix not in ('.png', '.md', '.json', '.html'):
+        if not inside(p, ws) or not p.is_file() or p.suffix not in ('.png', '.md', '.json'):
             return self._send(404, {'error': '找不到'})
-        ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8',
-                 '.html': 'text/html; charset=utf-8'}.get(p.suffix) or mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
-        extra = None
-        if p.suffix == '.html':
-            # 檢視器頁面裡跑的是 AI 寫的 model.js。加上 sandbox，瀏覽器會把它當成「另一個網站」：
-            # 程式照樣能跑（allow-scripts），但碰不到這個介面的 API，就算從網址拿到 token 也沒用
-            extra = {'Content-Security-Policy': 'sandbox allow-scripts'}
-        self._send(200, p.read_bytes(), ctype, extra)
+        ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8'}.get(p.suffix, 'image/png')
+        self._send(200, p.read_bytes(), ctype)
 
     def _serve_ref(self, rel):
         """唯讀提供模型的參考圖（/ref/<模型>/<檔名>，給模型頁預覽用；圖片無法帶標頭，所以 token 放網址）。
@@ -598,6 +666,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, do_cmd(b))
             if u.path == '/api/job/stop':
                 return self._send(200, {'stopped': stop_job()})
+            if u.path == '/api/queue/remove':
+                return self._send(200, queue_remove(b.get('name')))
             if u.path == '/api/newmodel':
                 return self._send(200, new_model(b))
             if u.path in ('/api/project/use', '/api/project/new'):

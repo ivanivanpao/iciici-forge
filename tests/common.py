@@ -76,6 +76,37 @@ def png1x1():
             chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b''))
 
 
+def png_pixels(path):
+    """解開 Godot 存的 PNG（8 位元 RGB 或 RGBA、沒有交錯），回傳 (寬, 高, 每列的位元組, 每點幾個位元組)"""
+    import struct, zlib
+    raw = Path(path).read_bytes()
+    w, h, depth, color, _, _, lace = struct.unpack('>IIBBBBB', raw[16:29])
+    assert depth == 8 and color in (2, 6) and not lace, (depth, color, lace)
+    n, i, data = {2: 3, 6: 4}[color], 8, b''
+    while i < len(raw):
+        size, kind = struct.unpack('>I4s', raw[i:i + 8])
+        data += raw[i + 8:i + 8 + size] if kind == b'IDAT' else b''
+        i += size + 12
+    data, rows, prev = zlib.decompress(data), [], bytearray(w * n)
+    for y in range(h):
+        k = y * (w * n + 1); f, row = data[k], bytearray(data[k + 1:k + 1 + w * n])
+        for x in range(w * n):                    # 還原每一列的濾波
+            a, b, c = row[x - n] if x >= n else 0, prev[x], prev[x - n] if x >= n else 0
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            row[x] = (row[x] + (0, a, b, (a + b) // 2, a if pa <= pb and pa <= pc else b if pb <= pc else c)[f]) & 255
+        rows.append(row); prev = row
+    return w, h, rows, n
+
+
+def page_dom(url, sec=20):
+    """用 Windows 內建的 Edge（不開視窗）打開網頁，等程式跑完，回傳當時的網頁內容。使用者資料放在測試的暫存資料夾，不碰你的 Edge"""
+    edge = next((p for v in ('ProgramFiles(x86)', 'ProgramFiles') for p in [Path(os.environ.get(v, '')) / 'Microsoft/Edge/Application/msedge.exe'] if p.is_file()), None)
+    assert edge, '找不到 Microsoft Edge，介面的網頁測試跑不起來'
+    r = subprocess.run([str(edge), '--headless', '--disable-gpu', '--no-first-run', f'--user-data-dir={TMP / "edge"}', f'--virtual-time-budget={sec * 1000}', '--dump-dom', url],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL)
+    return r.stdout
+
+
 def add_model(name, spec, py=None, md='# 模型', project=None):
     d = (project or PJ) / 'models' / name; d.mkdir(parents=True)
     (d / 'spec.json').write_text(spec, 'utf-8'); (d / 'spec.md').write_text(md, 'utf-8'); (d / 'checklist.md').write_text('# 清單', 'utf-8')

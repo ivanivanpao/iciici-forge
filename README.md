@@ -7,8 +7,8 @@
 > **核心規則**：模型要先在獨立環境做完、測試沒問題、你確認並「發布」，遊戲才能使用。遊戲裡發現模型本身有問題，不准在遊戲裡硬補，要退回模型工坊。
 
 > **`godot` 分支施工中**：正在改成 Godot 4＋Blender 版，照 [docs/godot/2-改法.md](docs/godot/2-改法.md) 分階段做。
-> - 已完成：模型工坊改用 Blender 做模型、Godot 檢查（階段 1）；遊戲程式改成 Godot 專案、模型用方塊代替就能先寫程式、工作鎖、專案可以放在任意位置（階段 2）；兩邊都過關才能組合（階段 3）。
-> - 還沒做：介面改版與移除網頁版殘留（階段 4）、匯出（階段 5）、同時跑多個工作（階段 6）。
+> - 已完成：模型工坊改用 Blender 做模型、Godot 檢查（階段 1）；遊戲程式改成 Godot 專案、模型用方塊代替就能先寫程式、工作鎖、專案可以放在任意位置（階段 2）；兩邊都過關才能組合（階段 3）；介面分成三區、模型排隊、移除網頁版（階段 4）。
+> - 還沒做：匯出（階段 5）、同時跑多個工作（階段 6）。
 > - 要用完整的網頁版，請切到 `main`。
 
 ## 流程概覽
@@ -66,9 +66,9 @@
 
 ```
 python -m venv .venv                                          # 建立專案專用的 Python 虛擬環境
-.venv/Scripts/python.exe -m pip install -r requirements.txt   # 安裝 Playwright（只有自動測試會用到）
-.venv/Scripts/python.exe -m playwright install chromium       # 下載測試用的 Chromium
 ```
+
+工具只用 Python 內建的功能，不用另外安裝套件。
 
 告訴工具 Godot、Blender 和 GUT 在哪裡（路徑換成你的；設定後要重開終端機才會生效）：
 
@@ -89,7 +89,8 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 
 雙擊 `gui.bat` 開啟圖形化介面（`http://127.0.0.1:8765/`）；習慣 PowerShell 的話，對 `gui.ps1` 按右鍵「用 PowerShell 執行」，或在終端機執行 `.\gui.ps1`：
 1. 按上方「＋ 新增專案」：一個遊戲一個專案，專案名稱和遊戲資料夾名稱由你取，也可以指定放在哪個資料夾。
-2. 在「① 模型工坊」按「新增模型」，填完規格後按「開始做模型」。檢查時會跳出 Godot 視窗截圖，不要最小化。
+2. 在「① 模型」按「新增模型」，填完規格後按「開始做模型」；要做好幾個就勾選後「開始排隊」。檢查時會跳出 Godot 視窗截圖，不要最小化。
+3. 模型還在做也可以先到「② 程式」寫遊戲，兩邊都過關後到「③ 組合」。左下角的「環境」有紅色的話，滑鼠移上去看缺什麼。
 
 也可以用指令：
 
@@ -97,7 +98,7 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 .venv/Scripts/python.exe orchestrator.py new-project game-example       # 建立專案（並設為目前專案）
 .venv/Scripts/python.exe orchestrator.py status                          # 看目前狀態
 .venv/Scripts/python.exe orchestrator.py model axe --dry-run --rounds 1  # 先乾跑一輪（不消耗額度）
-.venv/Scripts/python.exe orchestrator.py model axe                       # 做模型
+.venv/Scripts/python.exe orchestrator.py model axe                       # 做模型（寫多個名稱就照順序排隊做）
 .venv/Scripts/python.exe orchestrator.py lab axe                         # 開檢視器自己看
 .venv/Scripts/python.exe orchestrator.py release axe                     # 滿意就發布
 .venv/Scripts/python.exe orchestrator.py code                            # 寫程式（模型用方塊代替）

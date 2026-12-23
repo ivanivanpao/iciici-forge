@@ -12,9 +12,10 @@
 
 | 分頁 | 能做什麼 |
 |---|---|
-| 總覽 | 環境是否正常、每個模型的狀態、「下一步」該做什麼（會提醒哪些檔案還有【】沒填） |
-| ① 模型工坊 | 新增模型；編輯 spec.md／spec.json／checklist.md／human-feedback.md；看參考圖；做模型（可乾跑）；開檢視器；發布／撤回；加規則 |
-| ② 遊戲整合 | 編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式、組合（都可乾跑）；只跑關卡；加規則 |
+| 總覽 | 模型、程式、組合三邊的狀態，「下一步」該做什麼（會提醒哪些檔案還有【】沒填）。左下角「環境」顯示 Godot、Blender、GUT、Claude Code 找不找得到 |
+| ① 模型 | 新增模型（選 AI 寫腳本，或自己在 Blender 做）；編輯 spec.md／spec.json／checklist.md／human-feedback.md；看參考圖；做模型（可乾跑）；排隊做多個模型；開檢視器；發布／撤回；加規則 |
+| ② 程式 | 看程式能不能開始、過了沒；編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式（可乾跑）；只跑檢查；加規則 |
+| ③ 組合 | 看能不能組合、還缺什麼；組合（可乾跑）；用真模型只跑檢查 |
 | 執行紀錄 | 每次執行的報告、每一輪的訊息、截圖與「應該看到什麼」 |
 | 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾 |
 | 進階 | AI 角色指令（agents/*.md，唯讀；agents.local/ 的客製版可改）、模型通用清單、設定原始檔 |
@@ -51,7 +52,7 @@ python orchestrator.py status
 
 ## 2. 第一段：做一個模型
 
-先建立模型：在介面「① 模型工坊」按「新增模型」，會產生 `models/<名稱>/` 與 spec.md、spec.json、checklist.md 範本，把 spec.md、spec.json 裡【】的地方填完（總覽頁會提醒哪些還沒填）。以下用 `axe` 當例子。`spec.json` 各欄位的意思見 [conventions.md](conventions.md#specjson)。
+先建立模型：在介面「① 模型」按「新增模型」，會產生 `models/<名稱>/` 與 spec.md、spec.json、checklist.md 範本，把 spec.md、spec.json 裡【】的地方填完（總覽頁會提醒哪些還沒填）。以下用 `axe` 當例子。`spec.json` 各欄位的意思見 [conventions.md](conventions.md#specjson)。
 
 **兩種做法**，由 `spec.json` 的 `source` 決定：
 - `script`（預設）：AI 寫 `build_model.py`，反覆改到通過。
@@ -74,6 +75,19 @@ python orchestrator.py model axe                         # 真的跑
 - `--rounds N`：最多幾輪（不寫用 `model_max_rounds`）
 
 結束後看 `workspace/model-axe-<時間>/REPORT.md`。
+
+### 排隊做多個模型
+
+```
+python orchestrator.py model axe pickaxe shovel --rounds 3    # 照順序一個一個做
+```
+
+- 介面：「① 模型」左邊勾選要做的模型，勾的順序就是做的順序。看得到做到哪一個，還沒開始的可以移除。
+- 開始前會顯示幾個模型、最多共幾輪，先估計用量。整段期間都算同一個工作，別的工作插不進來。
+- 某一個沒過、卡住，或規格沒填好：記下原因，繼續做下一個。
+- 找不到 Godot 或 Blender、Claude 沒登入或額度用完、某個模型每一輪 AI 都執行失敗：整個排隊停下，因為後面的也會失敗。
+- 按「停止」會停掉目前這個，後面的不再開始。
+- **不會自動發布**，通過的一樣要你看過再發布。總表在 `workspace/queue-<時間>/REPORT.md`。
 
 ## 3. 人類檢查點：自己轉著看，再發布
 
@@ -123,7 +137,7 @@ python orchestrator.py run
 - 開始時記下你原本的分支（例如 `main`），另開分支 `auto/code-<時間>`（寫程式）或 `auto/<時間>`（組合）給 AI 改，每輪一個 commit。**你原本的分支不會被動到。**
 - 結束時（不管通過、失敗、出錯、或在命令列按 Ctrl+C）會自動切回你原本的分支。AI 的修改留在 `auto/<時間>`。
 - 在介面按「停止」是強制結束，工具來不及切回去，遊戲資料夾會暫時停在 `auto/<時間>`。下次再開始時，工具會先發現「上次沒收尾」，把留下的修改存進那個 `auto/` 分支，再切回你原本的分支，然後才開始。
-- 強制結束時，工具也來不及還原「AI 開發者這一輪改過的受保護檔案」（見 [rules.md](rules.md) 的保護機制）。介面按「停止」後會馬上照硬碟上的快照改回來，執行紀錄裡會列出還原了哪些檔案。如果是關掉視窗或當機，下次開始做模型或做遊戲時會先還原。被改回來之前的版本另存在 `projects/.protect/recovered-<時間>/`，萬一那是你停止後自己改的，可以從那裡拿回來。
+- 強制結束時，工具也來不及還原「AI 開發者這一輪改過的受保護檔案」（見 [rules.md](rules.md) 的保護機制）。介面按「停止」後會馬上照硬碟上的快照改回來，執行紀錄裡會列出還原了哪些檔案。如果是關掉視窗或當機，下次開始任何工作時會先還原。被改回來之前的版本另存在 `projects/.protect/recovered-<時間>/`，萬一那是你停止後自己改的，可以從那裡拿回來。
 - 結束後看 `workspace/<時間>/REPORT.md`（寫程式是 `workspace/code-<時間>/`），切到 AI 的分支用 Godot 開起來親自玩，滿意才合併。
 
 ## 6. 組合時發現模型有問題
@@ -153,7 +167,7 @@ python orchestrator.py run
 .venv/Scripts/python.exe tests/run_tests.py lock gates   # 只跑 tests/test_lock.py、tests/test_gates.py
 ```
 
-會跳出 Godot 視窗截圖，不要最小化。
+會跳出 Godot 視窗截圖，不要最小化。介面的網頁用 Windows 內建的 Edge 在背景測試。
 
 - 每一組測試（`tests/test_*.py`）各自在系統暫存區建一份工具副本，用「假的 claude」（`tests/fake_claude.py`）跑實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。** 同時跑幾組由環境變數 `JOBS` 決定（預設 3）。
 - 每一組印出 `PASS` 或 `FAIL`，沒過的項目會列出來，最後一行是總結。

@@ -12,17 +12,14 @@ game-dev-flow/                  ← 工具本身
 ├── gui.bat                     ← 雙擊啟動圖形化介面
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
 ├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁）
-├── package.json                ← 舊的網頁版用，已經不用，階段 4 移除
-├── requirements.txt            ← Python 套件（playwright）
+├── requirements.txt            ← 需要的 Python 套件（目前沒有）
 ├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
-├── lab/                        ← 舊的網頁檢視器，已經不用，階段 4 移除
 ├── gates/
 │   ├── model_gate.py           ← 模型關卡 1A（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
 │   ├── blender/export_model.py ← 在 Blender 裡檢查並匯出 .glb
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
 │   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
-│   ├── browser_gate.py         ← 舊的網頁遊戲關卡，已經不用，階段 4 移除
 │   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案時，在改之前就擋下
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
 │   ├── model-dev.md、reviewer-model-visual.md      ← 模型工坊用
@@ -62,6 +59,7 @@ game-dev-flow/                  ← 工具本身
             ├── model-<名稱>-<時間>/  ← 模型迴圈：messages/、snapshots/（每輪 build_model.py 快照）、shots/（截圖與當輪的 model.glb）、REPORT.md
             ├── code-<時間>/    ← 寫程式：messages/、shots/、removed/（AI 偷加、被搬出來的檔案）、REPORT.md
             ├── <時間>/         ← 組合：同上；shots/r01-placeholder/ 是用方塊的截圖
+            ├── queue-<時間>/   ← 模型排隊：status.json、REPORT.md（總表）
             ├── code-approved.json、game-approved.json  ← 最近一次通過的是哪一份程式、接合規格和模型
             └── lab/<名稱>/     ← `lab` 指令臨時匯出的模型（還沒通過檢查時才會用到）
 ```

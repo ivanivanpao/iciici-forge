@@ -15,7 +15,7 @@
 指令：
   new-project <專案名> [--path 位置] [--game 資料夾名]  建立新專案（從 templates/ 建立設定、任務、清單、models/、Godot 遊戲資料夾），並設為目前專案
   use <專案名>                            切換目前專案
-  model <名稱> [--rounds N] [--dry-run]   跑某個模型的開發迴圈（模型工坊）
+  model <名稱…> [--rounds N] [--dry-run]  跑模型的開發迴圈（模型工坊）；寫多個名稱就照順序排隊做，不會自動發布
   lab <名稱>                              開檢視器視窗讓你自己轉著看（不呼叫 AI）
   release <名稱>                          你確認後發布模型（必須剛通過迴圈、且檔案沒被改過）
   unrelease <名稱>                        撤回發布（遊戲階段會因此擋下）
@@ -533,6 +533,15 @@ def new_run_dir(prefix):
 
 
 # ---------- 呼叫 Claude Code（無頭模式）----------
+class Unavailable(RuntimeError):
+    """再叫幾次都一樣會失敗的狀況：找不到 Claude Code、Godot 或 Blender，沒有登入，額度用完。整個工作（包括排隊）都要停下"""
+
+
+# claude 執行失敗時，輸出裡有這些字就是登入或額度的問題
+UNAVAILABLE_RE = re.compile(r'(usage|rate|session|weekly|spend\w*) limit|limit reached|(hit|reached) your .{0,20}limit|/login|not logged in|invalid api key|'
+                            r'oauth token|authentication|credit balance|unauthorized', re.I)
+
+
 def agent_model(slot):
     """依角色代號查該用哪個模型：先看 models.<代號>，沒填就用 model，再沒填就是 None（Claude Code 預設）"""
     return (CFG.get('models') or {}).get(slot) or CFG.get('model')
@@ -568,7 +577,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         return {'dev': '## 這一輪做了什麼\n- （dry-run：沒有真的呼叫 AI）\n', 'visual': ok_review, 'code': ok_review}[role]
     exe = shutil.which(CFG['claude_bin'])
     if not exe:
-        sys.exit(f"找不到指令 {CFG['claude_bin']}。請先安裝 Claude Code，或在 flow.config.json 的 claude_bin 填完整路徑。")
+        raise Unavailable(f"找不到指令 {CFG['claude_bin']}。請先安裝 Claude Code，或在 flow.config.json 的 claude_bin 填完整路徑。")
     cmd = [exe, '-p', '--output-format', 'text', '--tools', tools]            # -p：無頭模式，讀 stdin 的提示詞後輸出結果就結束
     if allowed:
         cmd += ['--allowedTools'] + allowed                                     # 這些工具免詢問（無頭模式沒人可以按「允許」）
@@ -592,6 +601,9 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         if settings:
             settings.unlink(missing_ok=True)
     if r.returncode != 0:
+        why = tail((r.stderr or '') + '\n' + (r.stdout or ''), 800).strip()
+        if UNAVAILABLE_RE.search(why):
+            raise Unavailable(f'Claude 沒有登入或額度用完：{why}')
         return f'（{role} 執行失敗，回傳碼 {r.returncode}）\n{tail(r.stderr or r.stdout)}\n'
     return r.stdout
 
@@ -870,19 +882,23 @@ def model_gate_guarded(name, shots_dir):
     return g, reverted, added
 
 
-def cmd_model(args):
-    name, dry = args.name, args.dry_run
+def make_model(name, max_rounds, dry, started=lambda run: None):
+    """做一個模型，回傳 status。還不能開始就丟出錯誤：規格沒填好是 ValueError，找不到工具是 Unavailable。
+    started：真的開工時呼叫一次，參數是紀錄資料夾的名稱"""
     d = model_dir(name)
     src = source_file(d)
     manual = source_kind(d) == 'manual'
-    problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)] + tool_problems()
+    if tool_problems():
+        raise Unavailable('\n'.join(tool_problems()))
+    problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)]
     if manual and not src.exists():
         problems.append(f'還沒有 models/{name}/{src.name}：請在 Blender 做好模型，存成這個檔名')
     if problems:
-        sys.exit('還不能開始：\n' + '\n'.join('- ' + e for e in problems))
-    rounds = 1 if manual else (args.rounds or CFG.get('model_max_rounds', 5))      # manual：只檢查一次，沒過由你自己改
+        raise ValueError('\n'.join(problems))
+    rounds = 1 if manual else (max_rounds or CFG.get('model_max_rounds', 5))      # manual：只檢查一次，沒過由你自己改
     run_id, ws = new_run_dir(f'model-{name}-')
     (ws / 'messages').mkdir(); (ws / 'snapshots').mkdir()
+    started(ws.name)
     status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': src.name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
 
     def save():
@@ -901,130 +917,137 @@ def cmd_model(args):
     self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}"
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
     no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
-    for rnd in range(1, rounds + 1):
-        status['round'] = rnd; save()
-        log(f'===== 模型 {name}：第 {rnd} 輪 =====')
-        entry = {'round': rnd}
-        human = read(d / 'human-feedback.md')
-        refs, ref_skip = ref_images(d)            # 每輪重讀：你在兩輪之間加的參考圖，下一輪就會用上
-        for f, why in ref_skip:
-            log(f'  警告：參考圖 {f} {why}，這一輪略過（最多 {REF_MAX} 張、每張 {REF_MAX_BYTES // 1024 // 1024}MB 以內）')
-        ref_text = ('\n\n# 參考圖\n這個資料夾裡有人類提供的參考圖：' + '、'.join(p.name for p in refs) +
-                    '\n請先用 Read 工具逐一開啟來看。參考圖用來對照整體輪廓、比例與配色；跟 spec.md 衝突時以 spec.md 為準。') if refs else ''
+    try:
+        for rnd in range(1, rounds + 1):
+            status['round'] = rnd; save()
+            log(f'===== 模型 {name}：第 {rnd} 輪 =====')
+            entry = {'round': rnd}
+            human = read(d / 'human-feedback.md')
+            refs, ref_skip = ref_images(d)            # 每輪重讀：你在兩輪之間加的參考圖，下一輪就會用上
+            for f, why in ref_skip:
+                log(f'  警告：參考圖 {f} {why}，這一輪略過（最多 {REF_MAX} 張、每張 {REF_MAX_BYTES // 1024 // 1024}MB 以內）')
+            ref_text = ('\n\n# 參考圖\n這個資料夾裡有人類提供的參考圖：' + '、'.join(p.name for p in refs) +
+                        '\n請先用 Read 工具逐一開啟來看。參考圖用來對照整體輪廓、比例與配色；跟 spec.md 衝突時以 spec.md 為準。') if refs else ''
 
-        if manual:                                # 你自己做的模型：不叫模型 AI，只檢查
-            reverted, added, diff, after = [], [], '', sha256(src)
+            if manual:                                # 你自己做的模型：不叫模型 AI，只檢查
+                reverted, added, diff, after = [], [], '', sha256(src)
+            else:
+                before = read(src)
+                log('模型開發者工作中…')
+                prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + ref_text +
+                          f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                          f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
+                          '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
+                # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
+                # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
+                protected = Protect(lambda: protected_files(exclude=[src]))
+                guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
+                try:
+                    dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
+                finally:
+                    reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
+                (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
+                entry['agent_failed'] = dev_out.startswith('（dev 執行失敗')      # 排隊用：每一輪都失敗就不再做後面的
+                after = read(src)
+                shutil.copy(src, ws / 'snapshots' / f'r{rnd:02d}-{src.name}') if src.exists() else None
+                diff = ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f'{src.name}(前)', f'{src.name}(後)'))
+                entry['changed'] = bool(diff.strip())
+            src_sha = sha256(src) if src.exists() else None      # 檢查「之前」的指紋：通過時記的一定是真的檢查過的那一份
+
+            inputs = model_inputs(after, d, cl(), refs)
+            hashes = spec_hashes(d, refs)                  # 這一輪審查對照的規格與清單；通過時記進 status，發布時比對
+            if prev and inputs == prev['inputs'] and not reverted:
+                log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
+                g, vis_out, code_out, glb = prev['g'], prev['vis'], prev['code'], prev['glb']
+                entry.update({k: prev['entry'][k] for k in ('gate', 'visual', 'code') if k in prev['entry']})
+                entry['skipped'] = True
+            else:
+                log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…')
+                shots_dir = ws / 'shots' / f'r{rnd:02d}'
+                g, rev2, add2 = model_gate_guarded(name, shots_dir)
+                reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
+                if src.exists() and sha256(src) != src_sha:       # 只有 manual 會發生（script 會被還原）：你在檢查途中存了檔
+                    g['ok'] = False; g['errors'].append(f'檢查途中 {src.name} 又被存檔，結果不算數。請等檢查結束再存，然後重跑一次')
+                if rev2:                                          # 腳本每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
+                    g['ok'] = False; g['errors'].append('建模腳本執行時改了受保護的檔案（已還原）：' + '、'.join(rev2))
+                entry['gate'] = g['ok']
+                glb = {'file': f'shots/r{rnd:02d}/model.glb', 'sha256': sha256(shots_dir / 'model.glb')} if (shots_dir / 'model.glb').exists() else None
+
+                vis_out = code_out = ''
+                if g['ok']:
+                    if CFG.get('model_reviewers', {}).get('visual', True):
+                        log('視覺審查者（只看截圖）…')
+                        vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
+                                                {'spec.md': read(d / 'spec.md')}, cl(), dry, 'model_visual', refs,
+                                                f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。")
+                        (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
+                        entry['visual'] = verdict(vis_out)
+                    if CFG.get('model_reviewers', {}).get('code', False) and not manual:
+                        log('程式審查者…')
+                        code_out = code_review(diff, read(d / 'spec.md'), d, dry, 'model_code')
+                        (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
+                        entry['code'] = verdict(code_out)
+
+            fb = [f'# 模型 {name} 第 {rnd} 輪回饋', '']
+            if entry.get('skipped'):
+                fb += ['- 這一輪你沒有做任何修改，所以沒有重新檢查。下面是上一輪的結果，問題都還在。', '']
+            if reverted:
+                fb += [f"- 警告：你改了不能改的檔案（{'、'.join(reverted)}），已還原。只能改 {src.name}。", '']
+            if added:
+                fb += [f"- 警告：你新增了檔案（{'、'.join(added)}）。只能改 {src.name}，不要新增其他檔案。", '']
+            fb.append('## 客觀關卡')
+            fb += [f'- 失敗：{e}' for e in g['errors']]
+            fb += [f'- 違規：{v}' for v in g.get('violations', [])]
+            if g.get('violations'):
+                fb.append('  （模型只能用程式產生：不讀寫檔案、不連網、不載入外部素材。有違規時腳本不會被執行，所以下面沒有其他檢查結果）')
+            fb += [f'- 檢查不過：{c}' for c in g['failed_checks']]
+            fb += [f'- 檢查通過：{c}' for c in g['passed_checks']]
+            if g['stats']:
+                fb.append(f"- 實測：尺寸 {g['stats']['size']}、包圍盒 {g['stats']['bbox_min']} ~ {g['stats']['bbox_max']}、三角形 {g['stats']['triangles']}")
+            if vis_out:
+                fb += ['', '## 視覺審查者意見', review_text(vis_out)]
+            if code_out:
+                fb += ['', '## 程式審查者意見', review_text(code_out)]
+            feedback = '\n'.join(fb)
+            (ws / 'messages' / f'r{rnd:02d}-feedback.md').write_text(feedback, 'utf-8')
+
+            need = ['visual'] if CFG.get('model_reviewers', {}).get('visual', True) else []
+            need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) and not manual else []
+            approved = g['ok'] and all(entry.get(k) == 'APPROVED' for k in need) and not reverted
+            entry['approved'] = bool(approved)
+            status['history'].append(entry); save()
+            log('本輪結果：', json.dumps(entry, ensure_ascii=False))
+            if approved:
+                status['state'] = 'approved'; status['source_sha'] = src_sha; status['glb'] = glb; status['spec_hashes'] = hashes; break
+            # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
+            fails = sorted(re.sub(r'[\\/]r\d{2}[\\/]', '/', x) for x in g['errors'] + g.get('violations', []) + g['failed_checks'])   # 去掉路徑裡的輪數
+            no_change = no_change + 1 if entry.get('skipped') else 0
+            same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
+            prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails}
+            if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
+                status['state'] = 'stalled'
+                status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
+                                          else f'連續 {same_fail + 1} 輪客觀檢查失敗的項目完全相同')
+                break
         else:
-            before = read(src)
-            log('模型開發者工作中…')
-            prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                      '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + ref_text +
-                      f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
-                      f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
-                      '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-            # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
-            # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
-            protected = Protect(lambda: protected_files(exclude=[src]))
-            guard = {'allow_files': [src], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
-            try:
-                dev_out = run_agent('dev', prompt, d, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
-            finally:
-                reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
-            (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
-            after = read(src)
-            shutil.copy(src, ws / 'snapshots' / f'r{rnd:02d}-{src.name}') if src.exists() else None
-            diff = ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f'{src.name}(前)', f'{src.name}(後)'))
-            entry['changed'] = bool(diff.strip())
-        src_sha = sha256(src) if src.exists() else None      # 檢查「之前」的指紋：通過時記的一定是真的檢查過的那一份
-
-        inputs = model_inputs(after, d, cl(), refs)
-        hashes = spec_hashes(d, refs)                  # 這一輪審查對照的規格與清單；通過時記進 status，發布時比對
-        if prev and inputs == prev['inputs'] and not reverted:
-            log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
-            g, vis_out, code_out, glb = prev['g'], prev['vis'], prev['code'], prev['glb']
-            entry.update({k: prev['entry'][k] for k in ('gate', 'visual', 'code') if k in prev['entry']})
-            entry['skipped'] = True
-        else:
-            log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…')
-            shots_dir = ws / 'shots' / f'r{rnd:02d}'
-            g, rev2, add2 = model_gate_guarded(name, shots_dir)
-            reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
-            if src.exists() and sha256(src) != src_sha:       # 只有 manual 會發生（script 會被還原）：你在檢查途中存了檔
-                g['ok'] = False; g['errors'].append(f'檢查途中 {src.name} 又被存檔，結果不算數。請等檢查結束再存，然後重跑一次')
-            if rev2:                                          # 腳本每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
-                g['ok'] = False; g['errors'].append('建模腳本執行時改了受保護的檔案（已還原）：' + '、'.join(rev2))
-            entry['gate'] = g['ok']
-            glb = {'file': f'shots/r{rnd:02d}/model.glb', 'sha256': sha256(shots_dir / 'model.glb')} if (shots_dir / 'model.glb').exists() else None
-
-            vis_out = code_out = ''
-            if g['ok']:
-                if CFG.get('model_reviewers', {}).get('visual', True):
-                    log('視覺審查者（只看截圖）…')
-                    vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
-                                            {'spec.md': read(d / 'spec.md')}, cl(), dry, 'model_visual', refs,
-                                            f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。")
-                    (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
-                    entry['visual'] = verdict(vis_out)
-                if CFG.get('model_reviewers', {}).get('code', False) and not manual:
-                    log('程式審查者…')
-                    code_out = code_review(diff, read(d / 'spec.md'), d, dry, 'model_code')
-                    (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
-                    entry['code'] = verdict(code_out)
-
-        fb = [f'# 模型 {name} 第 {rnd} 輪回饋', '']
-        if entry.get('skipped'):
-            fb += ['- 這一輪你沒有做任何修改，所以沒有重新檢查。下面是上一輪的結果，問題都還在。', '']
-        if reverted:
-            fb += [f"- 警告：你改了不能改的檔案（{'、'.join(reverted)}），已還原。只能改 {src.name}。", '']
-        if added:
-            fb += [f"- 警告：你新增了檔案（{'、'.join(added)}）。只能改 {src.name}，不要新增其他檔案。", '']
-        fb.append('## 客觀關卡')
-        fb += [f'- 失敗：{e}' for e in g['errors']]
-        fb += [f'- 違規：{v}' for v in g.get('violations', [])]
-        if g.get('violations'):
-            fb.append('  （模型只能用程式產生：不讀寫檔案、不連網、不載入外部素材。有違規時腳本不會被執行，所以下面沒有其他檢查結果）')
-        fb += [f'- 檢查不過：{c}' for c in g['failed_checks']]
-        fb += [f'- 檢查通過：{c}' for c in g['passed_checks']]
-        if g['stats']:
-            fb.append(f"- 實測：尺寸 {g['stats']['size']}、包圍盒 {g['stats']['bbox_min']} ~ {g['stats']['bbox_max']}、三角形 {g['stats']['triangles']}")
-        if vis_out:
-            fb += ['', '## 視覺審查者意見', review_text(vis_out)]
-        if code_out:
-            fb += ['', '## 程式審查者意見', review_text(code_out)]
-        feedback = '\n'.join(fb)
-        (ws / 'messages' / f'r{rnd:02d}-feedback.md').write_text(feedback, 'utf-8')
-
-        need = ['visual'] if CFG.get('model_reviewers', {}).get('visual', True) else []
-        need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) and not manual else []
-        approved = g['ok'] and all(entry.get(k) == 'APPROVED' for k in need) and not reverted
-        entry['approved'] = bool(approved)
-        status['history'].append(entry); save()
-        log('本輪結果：', json.dumps(entry, ensure_ascii=False))
-        if approved:
-            status['state'] = 'approved'; status['source_sha'] = src_sha; status['glb'] = glb; status['spec_hashes'] = hashes; break
-        # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
-        fails = sorted(re.sub(r'[\\/]r\d{2}[\\/]', '/', x) for x in g['errors'] + g.get('violations', []) + g['failed_checks'])   # 去掉路徑裡的輪數
-        no_change = no_change + 1 if entry.get('skipped') else 0
-        same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
-        prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails}
-        if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
-            status['state'] = 'stalled'
-            status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
-                                      else f'連續 {same_fail + 1} 輪客觀檢查失敗的項目完全相同')
-            break
-    else:
-        status['state'] = 'max_rounds'
+            status['state'] = 'max_rounds'
+    except Unavailable as e:                   # 沒登入、額度用完：再跑也沒用，停下來（受保護的檔案已經還原）
+        status['state'] = 'error'; status['error'] = str(e)
+        log('停下：', e)
     if status['state'] == 'running':
         status['state'] = 'max_rounds'
-    if manual and status['state'] != 'approved':
+    if manual and status['state'] not in ('approved', 'error'):
         status['state'] = 'needs_fix'
     if status['state'] == 'approved' and reopen.exists():
         reopen.rename(d / f'reopen.done.{run_id}.md')       # 退件已處理
     save()
-    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}'}
+    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'error': '出錯停止', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}'}
     L = [f"# 模型 {name}：{names.get(status['state'])}", '', f'執行編號：{run_id}', '']
     if status.get('stall_reason'):
         L += [f"卡住的原因：{status['stall_reason']}", '']
+    if status.get('error'):
+        L += ['停下的原因：', '```', status['error'], '```', '']
     L += ['| 輪 | 有改動 | 關卡 | 視覺 | 程式 | 通過 |', '|---|---|---|---|---|---|']
     for h in status['history']:
         chg = '—（你自己做的）' if manual else '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無')
@@ -1041,6 +1064,110 @@ def cmd_model(args):
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
     print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
     notify(status['state'], ws / 'REPORT.md')
+    return status
+
+
+def cmd_model(args):
+    names = list(dict.fromkeys(args.name))             # 重複寫的只做一次
+    for n in names:
+        model_dir(n)                                   # 名稱打錯：一個都還沒做就先停下
+    if len(names) > 1:
+        return model_queue(names, args.rounds, args.dry_run)
+    try:
+        return int(make_model(names[0], args.rounds, args.dry_run)['state'] == 'error')
+    except (ValueError, Unavailable) as e:
+        sys.exit('還不能開始：\n' + '\n'.join('- ' + l for l in str(e).splitlines()))
+
+
+# ---------- 模型排隊：自動一個接一個做 ----------
+QUEUE_TEXT = {'waiting': '還沒輪到', 'running': '進行中', 'approved': '通過，等你確認後發布', 'max_rounds': '沒過（輪數用完）', 'stalled': '沒過（卡住）',
+              'needs_fix': '沒過，等你修改 source.blend', 'error': '出錯停止', 'not_ready': '沒做：還不能開始', 'removed': '沒做：你移除了', 'not_started': '沒做：排隊先停下了',
+              'stopped': '做到一半被停止'}
+
+
+def save_queue(ws, q):
+    (ws / 'status.json').write_text(json.dumps(q, ensure_ascii=False, indent=2), 'utf-8')
+    if q['state'] == 'running':
+        return
+    head = {'done': '全部輪過一次', 'stopped': '中途被停止', 'error': '出錯停下'}[q['state']]
+    ok = sum(i['state'] == 'approved' for i in q['items'])
+    L = [f"# 模型排隊：{head}，{ok}／{len(q['items'])} 個通過" + ('（乾跑，審查是假的）' if q['dry_run'] else ''), '', f"執行編號：{q['run_id']}", '']
+    if q.get('error'):
+        L += ['停下的原因：', '```', q['error'], '```', '']
+    L += ['| 順序 | 模型 | 結果 | 說明 | 報告 |', '|---|---|---|---|---|']
+    for n, i in enumerate(q['items'], 1):
+        L.append(f"| {n} | {i['name']} | {QUEUE_TEXT.get(i['state'], i['state'])} | {(i.get('reason') or '—').replace(chr(10), '；').replace('|', '／')} | " +
+                 (f"`workspace/{i['run']}/REPORT.md`" if i.get('run') else '—') + ' |')
+    L += ['', '**沒有任何模型被自動發布。** 通過的請逐個看過，滿意再發布：`python orchestrator.py lab <名稱>`、`python orchestrator.py release <名稱>`']
+    (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
+
+
+def close_stopped_queues():
+    """上次排隊做到一半被強制停止：把總表補完（沒開始的標成沒做）。呼叫前要先拿到工作鎖，才能確定它真的沒在跑"""
+    for f in WS.glob('queue-*/status.json'):
+        try:
+            q = json.loads(f.read_text('utf-8'))
+        except ValueError:
+            continue
+        if q.get('state') == 'running':
+            for i in q['items']:
+                i['state'] = {'running': 'stopped', 'waiting': 'not_started'}.get(i['state'], i['state'])
+            q['state'] = 'stopped'
+            save_queue(f.parent, q)
+
+
+def queue_removed(ws):
+    """你在介面上移除、還沒開始的模型（介面寫在這次排隊的 removed.json）"""
+    try:
+        return set(json.loads(read(ws / 'removed.json', '[]')))
+    except (ValueError, TypeError):
+        return set()
+
+
+def model_queue(names, max_rounds, dry):
+    """照順序一個一個做，整段期間都拿著同一個工作鎖。某一個沒過就記下原因、繼續下一個；工具、登入、額度的問題則整個停下。不會自動發布"""
+    run_id, ws = new_run_dir('queue-')
+    q = {'kind': 'queue', 'run_id': run_id, 'state': 'running', 'dry_run': bool(dry), 'items': [{'name': n, 'state': 'waiting'} for n in names]}
+    save_queue(ws, q)
+    most = sum(1 if source_kind(MODELS / n) == 'manual' else (max_rounds or CFG['model_max_rounds']) for n in names)
+    log(f"排隊做 {len(names)} 個模型：{'、'.join(names)}。最多共 {most} 輪，每輪約叫 AI 兩次（開發者、審查者），乾跑不叫")
+    try:
+        for n, item in enumerate(q['items'], 1):
+            if item['name'] in queue_removed(ws):
+                item['state'] = 'removed'; save_queue(ws, q)
+                continue
+            log(f"######## 排隊 {n}／{len(names)}：{item['name']} ########")
+
+            def started(run):
+                item['run'] = run; save_queue(ws, q)
+            item['state'] = 'running'; save_queue(ws, q)
+            try:
+                st = make_model(item['name'], max_rounds, dry, started)
+                item['state'] = st['state']
+                item['reason'] = st.get('error') or st.get('stall_reason')
+                if st['state'] == 'error':
+                    raise Unavailable(st['error'])
+                if st['state'] != 'approved' and st['history'] and all(h.get('agent_failed') for h in st['history']):       # 每一次都執行失敗，原因認不出來：多半不是模型的問題
+                    item['reason'] = 'AI 每一輪都執行失敗'
+                    raise Unavailable(f"做 {item['name']} 時 AI 每一輪都執行失敗，後面的多半也會失敗。原因看它的紀錄：workspace/{item['run']}/messages/")
+            except Unavailable as e:
+                item['state'] = 'error' if item.get('run') else 'not_started'
+                q['error'] = str(e)
+                break
+            except (ValueError, KeyError) as e:        # 規格沒填好、還沒放 source.blend、途中把規格改壞：跳過這個，繼續下一個
+                item['state'], item['reason'] = 'not_ready', str(e)
+                log(f"跳過 {item['name']}：{e}")
+            save_queue(ws, q)
+        q['state'] = 'error' if q.get('error') else 'done'
+    except BaseException:
+        q['state'] = 'stopped'
+        raise
+    finally:
+        for i in q['items']:
+            i['state'] = {'running': 'stopped', 'waiting': 'not_started'}.get(i['state'], i['state'])
+        save_queue(ws, q)
+        print('\n' + read(ws / 'REPORT.md') + f"\n\n總表：{ws / 'REPORT.md'}")
+    return int(q['state'] == 'error')
 
 
 def latest_model_run(name):
@@ -1782,7 +1909,7 @@ def main():
     np_ = sub.add_parser('new-project'); np_.add_argument('name'); np_.add_argument('--game', default='game', help='遊戲資料夾名稱（預設 game）')
     np_.add_argument('--path', help='專案要放的資料夾（完整路徑，空的或還不存在的）；不寫就放在 projects/<專案名>/')
     sub.add_parser('use').add_argument('name')
-    m = sub.add_parser('model', parents=[common]); m.add_argument('name'); m.add_argument('--rounds', type=int); m.add_argument('--dry-run', action='store_true')
+    m = sub.add_parser('model', parents=[common]); m.add_argument('name', nargs='+', help='模型名稱；寫多個就照順序排隊做'); m.add_argument('--rounds', type=int); m.add_argument('--dry-run', action='store_true')
     for k in ('lab', 'unrelease'):
         sub.add_parser(k, parents=[common]).add_argument('name')
     rl = sub.add_parser('release', parents=[common]); rl.add_argument('name'); rl.add_argument('--allow-dry-run', action='store_true')
@@ -1818,7 +1945,9 @@ def dispatch(a):
            'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'add-check': cmd_add_check}[a.cmd]
     if a.cmd in ('status', 'lab'):                 # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型時不擋其他工作
         return cmd(a)
-    with JobLock(' '.join(filter(None, [a.cmd, getattr(a, 'name', None)])), name):
+    names = getattr(a, 'name', None) or []
+    with JobLock(' '.join([a.cmd, *([names] if isinstance(names, str) else names)]), name):
+        close_stopped_queues()
         return cmd(a)
 
 

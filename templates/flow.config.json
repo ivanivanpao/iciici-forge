@@ -1,7 +1,5 @@
 {
   "project_dir": "game",
-  "build_cmd": "npm run build",
-  "entry": "dist/index.html",
   "shots_spec": "game/shots.json",
   "max_rounds": 5,
   "stall_rounds": 2,
@@ -22,13 +20,6 @@
   },
   "max_budget_usd_per_call": null,
   "viewport": "1280x720",
-  "browser_args": "",
-  "headed": false,
-  "require_webgpu": true,
-  "perf": {
-    "target_avg_ms": null,
-    "target_p95_ms": null
-  },
   "extra_checks": [
     "{python} ../checks/arch_check.py"
   ],

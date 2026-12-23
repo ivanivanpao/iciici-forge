@@ -1,4 +1,4 @@
-﻿# 用 PowerShell 啟動圖形化介面（跟 gui.bat 做一樣的事：用專案的 .venv 執行，自動截圖才會正常）
+﻿# 用 PowerShell 啟動圖形化介面（跟 gui.bat 做一樣的事：用專案的 .venv 執行）
 #
 # 用法：
 #   - 檔案總管裡對 gui.ps1 按右鍵 →「用 PowerShell 執行」
@@ -14,7 +14,7 @@ Set-Location -LiteralPath $PSScriptRoot                       # 不管從哪裡�
 
 $py = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $py)) {
-    Write-Host '找不到 .venv。請先依 README 的「安裝」建立虛擬環境並安裝套件。' -ForegroundColor Red
+    Write-Host '找不到 .venv。請先依 README 的「安裝」建立虛擬環境。' -ForegroundColor Red
     Read-Host '按 Enter 關閉'
     exit 1
 }

@@ -131,6 +131,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel-2)}
 .stage.active .stage-n::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
 .stage.done .stage-n{border-color:var(--ok);background:var(--ok)}
 .stage-arrow{flex:none;width:24px;align-self:center;height:2px;background:var(--line-strong);position:relative}
+.stage-plus{flex:none;width:24px;align-self:center;text-align:center;color:var(--muted)}
 .stage-arrow::after{content:"";position:absolute;right:-2px;top:-4px;border:5px solid transparent;border-right:0;border-left:6px solid var(--line-strong)}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
 .mcard{display:flex;flex-direction:column;gap:7px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel-2);color:var(--text);font:inherit;cursor:pointer}
@@ -198,7 +199,7 @@ dialog .row{margin-top:14px}
   .nav-label,.side-foot{display:none}
   main{padding:16px}
   .cols{grid-template-columns:minmax(0,1fr)}
-  .flow{flex-direction:column;gap:8px}.stage-arrow{display:none}
+  .flow{flex-direction:column;gap:8px}.stage-arrow,.stage-plus{display:none}
   .form{grid-template-columns:minmax(0,1fr)}.form .note{grid-column:1}
   .proj{border-left:0;padding-left:0}
 }
@@ -225,12 +226,13 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
   <nav id="nav">
     <div class="nav-label">流程</div>
     <button data-tab="overview" class="on"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>總覽</button>
-    <button data-tab="models"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>① 模型工坊</button>
-    <button data-tab="game"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.7 2.7 0 0 1-4.9 1.6L15 13.5H9l-1.1 1.4A2.7 2.7 0 0 1 3 13.3v-1.8A4.5 4.5 0 0 1 7.5 7z"/><path d="M8 9.5v3M6.5 11h3M15.5 10h.01M17.5 12h.01"/></svg>② 遊戲整合</button>
+    <button data-tab="models"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>① 模型</button>
+    <button data-tab="code"><svg class="i" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg>② 程式</button>
+    <button data-tab="combine"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.7 2.7 0 0 1-4.9 1.6L15 13.5H9l-1.1 1.4A2.7 2.7 0 0 1 3 13.3v-1.8A4.5 4.5 0 0 1 7.5 7z"/><path d="M8 9.5v3M6.5 11h3M15.5 10h.01M17.5 12h.01"/></svg>③ 組合</button>
     <div class="nav-label">紀錄與設定</div>
     <button data-tab="runs"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>執行紀錄</button>
     <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>設定</button>
-    <button data-tab="advanced"><svg class="i" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg>進階</button>
+    <button data-tab="advanced"><svg class="i" viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M8 10l2 2-2 2M12 14h4"/></svg>進階</button>
   </nav>
   <div class="side-foot"><div class="nav-label">環境</div><div id="env"></div></div>
 </aside>
@@ -238,13 +240,13 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
 <main>
   <!-- 總覽 -->
   <section id="overview" class="on">
-    <div class="page-head"><h2>總覽</h2><p>模型先在工坊做完、通過檢查，你確認發布後遊戲才能用；遊戲由 AI 在獨立分支上修改，最後由你親自玩過再合併。</p></div>
+    <div class="page-head"><h2>總覽</h2><p>模型和程式可以分開做，誰先都可以：寫程式時模型用方塊代替。兩邊各自過關之後才組合，最後由你親自玩。</p></div>
     <div id="ov-error"></div>
     <div id="ov-body" hidden>
       <div class="flow" id="ov-flow"></div>
       <div class="grid2">
         <div class="card"><h2>下一步</h2><div id="ov-next"></div></div>
-        <div class="card"><h2>遊戲</h2><div id="ov-game"></div></div>
+        <div class="card"><h2>程式與組合</h2><div id="ov-game"></div></div>
       </div>
       <div class="card">
         <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="document.getElementById('dlg-new').showModal()">＋ 新增模型</button></div>
@@ -253,33 +255,39 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     </div>
   </section>
 
-  <!-- 模型工坊 -->
+  <!-- 模型 -->
   <section id="models">
-    <div class="page-head"><h2>① 模型工坊</h2><p>每個模型獨立製作：AI 寫 Blender 腳本（或你自己在 Blender 做）→ 客觀檢查與多角度截圖 → 只看截圖的 AI 審查。通過後你用檢視器看過，滿意才發布。</p></div>
+    <div class="page-head"><h2>① 模型</h2><p>每個模型獨立製作：AI 寫 Blender 腳本（或你自己在 Blender 做）→ 客觀檢查與多角度截圖 → 只看截圖的 AI 審查。通過後你用檢視器看過，滿意才發布。</p></div>
     <div class="cols">
       <div>
         <div class="list" id="m-list"></div>
         <button class="b" style="width:100%;justify-content:center" onclick="document.getElementById('dlg-new').showModal()">＋ 新增模型</button>
+        <div class="card" style="margin-top:14px"><h3>排隊做多個模型</h3>
+          <p class="help">照勾選的順序，一次做一個。沒過的會記下原因、繼續下一個；<b>不會自動發布</b>。</p>
+          <div id="q-pick"></div>
+          <div class="row" style="margin-top:8px">每個最多 <input type="number" id="q-rounds" min="1" max="50" placeholder="設定值"> 輪</div>
+          <label class="help"><input type="checkbox" id="q-dry"> 乾跑</label>
+          <div class="row" style="margin-top:8px"><button class="b p" onclick="runQueue()">開始排隊</button></div>
+          <div id="q-now"></div></div>
       </div>
       <div id="m-detail"><div class="empty">從左邊選一個模型。</div></div>
     </div>
   </section>
 
-  <!-- 遊戲整合 -->
-  <section id="game">
-    <div class="page-head"><h2>② 遊戲整合</h2><p>遊戲只能用已發布的模型。AI 只在新分支 <code>auto/&lt;時間&gt;</code> 上改你的遊戲程式，結束後遊戲資料夾會切回你原本的分支，滿意才由你合併。</p></div>
-    <div id="g-status"></div>
+  <!-- 寫程式 -->
+  <section id="code">
+    <div class="page-head"><h2>② 程式</h2><p>AI 改你的 Godot 遊戲，模型用照接合規格產生的粉紅色方塊代替，所以<b>不用等模型做好</b>。檢查開機、編譯、單元測試、情境測試、截圖和架構，通過再由 AI 審查。</p></div>
+    <div id="c-status"></div>
     <div class="card">
       <div class="card-head"><h2>執行</h2></div>
       <div class="row">
         最多 <input type="number" id="g-rounds" min="1" max="50" placeholder="設定值"> 輪
         <label><input type="checkbox" id="g-dry"> 乾跑（不呼叫 AI，只測流程）</label>
         <span class="spacer"></span>
-        <button class="b" onclick="cmd({cmd:'gates'})">只跑關卡（不呼叫 AI）</button>
-        <button class="b p" onclick="runGame('code')">寫程式（模型用方塊代替）</button>
-        <button class="b p" onclick="runGame('run')">組合（用已發布的模型）</button>
+        <button class="b" onclick="cmd({cmd:'gates'})">只跑檢查（不呼叫 AI）</button>
+        <button class="b p" onclick="runGame('code')">開始寫程式</button>
       </div>
-      <p class="help" style="margin-top:10px">AI 會反覆修改，直到通過或跑滿輪數。開始前遊戲資料夾不能有還沒 commit 的修改。</p>
+      <p class="help" style="margin-top:10px">AI 只在新分支 <code>auto/code-&lt;時間&gt;</code> 上改，結束後切回你原本的分支。開始前遊戲資料夾不能有還沒 commit 的修改。</p>
       <h3>新增一條遊戲驗收規則</h3>
       <div class="row"><input type="text" id="g-check" style="flex:1;min-width:240px" placeholder="寫成看圖就能判斷的一句話，例如：樹不能懸空">
         <button class="b" onclick="addCheck(null,'g-check')">加入清單</button></div>
@@ -287,9 +295,27 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <div class="card"><h2>你要寫的檔案</h2><div id="g-editor"></div></div>
   </section>
 
+  <!-- 組合 -->
+  <section id="combine">
+    <div class="page-head"><h2>③ 組合</h2><p>把已發布的真模型放進遊戲，同一套檢查再跑一次。第 1 輪先直接檢查，過了就不用叫 AI 改程式；沒過才讓 AI 修。</p></div>
+    <div id="r-status"></div>
+    <div class="card">
+      <div class="card-head"><h2>執行</h2></div>
+      <div class="row">
+        最多 <input type="number" id="r-rounds" min="1" max="50" placeholder="設定值"> 輪
+        <label><input type="checkbox" id="r-dry"> 乾跑（不呼叫 AI，只測流程）</label>
+        <span class="spacer"></span>
+        <button class="b" onclick="cmd({cmd:'gates', models:'real'})">只跑檢查（不呼叫 AI）</button>
+        <button class="b p" onclick="runGame('run')">開始組合</button>
+      </div>
+      <p class="help" style="margin-top:10px">審查者發現模型本身有問題（嚴重度高或中）時會停下，撤回那個模型的發布，退回「① 模型」重做。</p>
+    </div>
+    <div class="card"><h2>用到的模型</h2><div id="r-models"></div></div>
+  </section>
+
   <!-- 執行紀錄 -->
   <section id="runs">
-    <div class="page-head"><h2>執行紀錄</h2><p>每次做模型、做遊戲、只跑關卡的報告、每一輪的訊息與截圖。</p></div>
+    <div class="page-head"><h2>執行紀錄</h2><p>每次做模型、排隊、寫程式、組合、只跑檢查的報告、每一輪的訊息與截圖。</p></div>
     <div class="cols">
       <div class="list" id="r-list"></div>
       <div id="r-detail"><div class="empty">從左邊選一筆紀錄。</div></div>
@@ -326,9 +352,11 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
   <div class="form" style="grid-template-columns:120px 260px">
     <label>代號（英文）</label><input type="text" id="n-name" placeholder="例如 hammer">
     <label>中文名稱</label><input type="text" id="n-title" placeholder="例如 鐵鎚">
+    <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked> AI 寫腳本（建築、道具等規則形狀）</label><br>
+      <label><input type="radio" name="n-source" value="manual"> 我自己在 Blender 做（角色、有機形狀）</label></div>
     <label></label><label><input type="checkbox" id="n-uses" checked> 遊戲會用到它</label>
   </div>
-  <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。build_model.py 由 AI 第一輪自己寫；想自己在 Blender 做，就把 spec.json 的 source 改成 manual，模型存成 source.blend。</p>
+  <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。AI 做的話，建模腳本由 AI 第一輪自己寫；自己做的話，在 Blender 做好存成 models/代號/source.blend，工具只檢查、不會改你的檔案。</p>
   <div class="row"><button class="b p" onclick="newModel()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
 <dialog id="dlg-proj">
@@ -388,8 +416,8 @@ function md(src) {
 
 // ---------- 檔案編輯器（分頁、存檔、預覽）----------
 const HELP = {
-  'prompt.md': '遊戲設計文件：場景是什麼、限制、效能目標、怎麼自我驗證。第一次做遊戲時寫一次。',
-  'TASK.md': '這一輪要做或修什麼，以及怎樣才算完成。每次做遊戲前更新。完成標準越具體越好。',
+  'prompt.md': '遊戲設計文件：場景是什麼、限制、怎麼自我驗證。第一次寫程式前寫一次。',
+  'TASK.md': '這一輪要做或修什麼，以及怎樣才算完成。每次寫程式前更新。完成標準越具體越好。',
   'human-feedback.md': '你試玩後的意見，下一輪會原封不動交給遊戲開發者。',
   'checks/visual-checklist.md': '遊戲畫面的驗收清單（只增不減）。視覺審查者每一輪都逐條檢查。',
   'checks/model-checklist.md': '所有模型共通的驗收清單。',
@@ -399,7 +427,7 @@ const HELP = {
   'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
   'build_model.py': '在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。',
   'reopen.md': '遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。',
-  'shots.json': '遊戲的截圖清單：每張從哪個鏡頭拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
+  'shots.json': '遊戲的截圖清單：每張跑完哪個情境後拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
   'flow.config.json': '流程設定的原始檔。一般用「設定」分頁改就好。',
 };
 function helpFor(path) {
@@ -478,50 +506,62 @@ function relText(r) {
   return `<span class="tag ok">v${r.version}</span>` + (r.dry_run ? ' <span class="tag warn">乾跑假發布</span>' : '') +
     (r.tampered ? ' <span class="tag bad">發布檔被改動</span>' : '') + (r.newer ? ' <span class="tag warn">工坊版本比發布版新</span>' : '');
 }
+const RUN_NAMES = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', blocked_on_model: '模型有問題，已退件', error: '出錯停止', running: '進行中（或中途被停止）'};
+function gameRunText(run) {
+  if (!run) return '<span class="muted">未跑過</span>';
+  const cls = run.state === 'approved' ? 'ok' : (run.state === 'running' ? 'muted' : 'bad');
+  return `<span class="tag ${cls}">${RUN_NAMES[run.state] || esc(run.state)}</span>` + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') +
+    (run.integration ? ' <span class="tag warn">有接合問題</span>' : '') + ` <span class="muted">${run.rounds} 輪</span> <a href="#" data-run="${esc(run.id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>`;
+}
+// 程式或組合的狀態（總覽與各自的分頁共用）
+function stageHtml(st, okText) {
+  return st.ok ? `<span class="tag ok">${okText}</span>` : st.blocked.length ? '<span class="tag warn">還不能開始</span>' : '<span class="tag">可以開始</span>';
+}
+function stageCard(st, okText) {
+  const why = st.blocked.length ? st.blocked : (st.why ? [st.why] : []);
+  return `<div class="card"><h2>狀態</h2><dl class="kv"><dt>現在</dt><dd>${stageHtml(st, okText)}</dd><dt>最近一次</dt><dd>${gameRunText(st.run)}</dd></dl>
+    ${why.length ? `<div class="notice">${why.map(esc).join('<br>')}</div>` : ''}</div>`;
+}
 function nextSteps(o) {
   const s = [];
-  const e = o.env;
-  if (!e.venv || !e.playwright) s.push(['bad', '介面不是用專案的 .venv 啟動，自動截圖會失敗。請關掉這個視窗，改用專案根目錄的 gui.bat 開啟。']);
-  if (!e.node_modules) s.push(['bad', '還沒安裝 npm 套件：在專案根目錄執行 npm install。']);
-  if (!e.claude) s.push(['warn', '找不到 claude 指令：真的跑 AI 需要先安裝 Claude Code（乾跑不需要）。']);
+  for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' ? 'warn' : 'bad', esc(why)]);
   for (const m of o.models.filter(m => m.in_uses)) {
-    if (m.todo.length) s.push(['warn', `模型 <b>${esc(m.name)}</b> 的 ${m.todo.join('、')} 還有【】沒填 → 到「① 模型工坊」填寫。`]);
-    else if (m.reopen) s.push(['warn', `模型 <b>${esc(m.name)}</b> 被遊戲階段退件 → 到「① 模型工坊」重做。`]);
-    else if (!m.released && (!m.run || m.run.state !== 'approved')) s.push(['', `模型 <b>${esc(m.name)}</b> 還沒通過 → 到「① 模型工坊」按「開始做模型」。`]);
+    const make = m.source === 'manual' ? `在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>，再到「① 模型」按「檢查模型」` : '到「① 模型」按「開始做模型」';
+    if (m.todo.length) s.push(['warn', `模型 <b>${esc(m.name)}</b> 的 ${m.todo.join('、')} 還有【】沒填 → 到「① 模型」填寫。程式也要用到接合規格，先填好兩邊才能開始。`]);
+    else if (m.reopen) s.push(['warn', `模型 <b>${esc(m.name)}</b> 被組合階段退件 → ${make}。`]);
+    else if (!m.released && (!m.run || m.run.state !== 'approved')) s.push(['', `模型 <b>${esc(m.name)}</b> 還沒通過 → ${make}。`]);
     else if (!m.released && m.run.dry_run) s.push(['', `模型 <b>${esc(m.name)}</b> 只有乾跑通過（審查是假的）→ 拿掉乾跑再做一次才能發布。`]);
-    else if (!m.released) s.push(['', `模型 <b>${esc(m.name)}</b> 通過了 → 到「① 模型工坊」開檢視器看一看，滿意就按「發布」。`]);
+    else if (!m.released) s.push(['', `模型 <b>${esc(m.name)}</b> 通過了 → 到「① 模型」開檢視器看一看，滿意就按「發布」。`]);
   }
-  const g = o.game;
-  if (!g.project_exists) s.push(['warn', `遊戲專案資料夾 <code>${esc(g.project_dir)}</code> 不存在 → 到「設定」填你的遊戲資料夾。`]);
-  else if (!g.shots_exists) s.push(['warn', `找不到截圖清單 <code>${esc(g.shots_spec)}</code> → 到「設定」確認路徑。`]);
-  if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 遊戲整合」填寫。`]);
-  if (g.ready && g.project_exists && !o.todo.length) s.push(['ok', '模型都發布了 → 可以到「② 遊戲整合」開始做遊戲。']);
+  if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 程式」填寫。`]);
+  else if (!o.code.blocked.length && !o.code.ok) s.push(['', `程式：${esc(o.code.why)} → 到「② 程式」。`]);
+  if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', '模型和程式都過關了 → 到「③ 組合」開始組合。']);
+  if (o.run.ok) s.push(['ok', '這個版本已經通過整體檢查 → 親自玩玩看。']);
   return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : '<p class="muted">沒有待辦事項。</p>';
 }
 function envBadges(e) {
-  const b = (ok, t) => `<span class="tag ${ok ? 'ok' : 'bad'}" title="${ok ? '正常' : '有問題'}">${t}</span> `;
-  return b(e.venv && e.playwright, 'Python 環境') + b(e.node_modules, 'npm 套件') + b(e.claude, 'Claude Code');
+  return Object.entries(e).map(([n, why]) => `<span class="tag ${why ? 'bad' : 'ok'}" title="${esc(why || '正常')}">${esc(n)}</span> `).join('');
 }
-// 總覽上方的流程進度：模型工坊 → 人工確認發布 → 遊戲整合（只算遊戲用到的模型）
+// 總覽上方的流程進度：模型、程式各自過關 → 組合（模型只算遊戲用到的）
 function flowStrip(o) {
-  const uses = o.models.filter(m => m.in_uses), n = uses.length, g = o.game;
-  const passed = uses.filter(m => m.released || (m.run && m.run.state === 'approved')).length;
-  const rel = uses.filter(m => m.released).length;
-  const gameOk = g.ready && g.project_exists;
+  const uses = o.models.filter(m => m.in_uses), n = uses.length, rel = uses.filter(m => m.released).length;
+  const short = st => st.blocked.length ? '還不能開始' : (st.run ? RUN_NAMES[st.run.state] || st.run.state : '可以開始');
   const stages = [
-    ['① 模型工坊', n ? `${passed}／${n} 個通過` : '遊戲還沒指定要用的模型', n && passed === n ? 'done' : 'active', 'models'],
-    ['人工確認、發布', n ? `${rel}／${n} 個已發布` : '—', n && rel === n ? 'done' : (passed > rel ? 'active' : ''), 'models'],
-    ['② 遊戲整合', gameOk ? '可以開工' : (g.project_exists ? `還缺 ${g.missing.length} 個模型` : '遊戲資料夾不存在'), gameOk ? 'active' : '', 'game'],
+    ['① 模型', n ? `${rel}／${n} 個已發布` : '遊戲還沒指定要用的模型', n && rel === n ? 'done' : 'active', 'models'],
+    ['② 程式', o.code.ok ? '通過關卡 1B' : short(o.code), o.code.ok ? 'done' : 'active', 'code'],
+    ['③ 組合', o.run.ok ? '通過關卡 2' : short(o.run), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
   ];
-  return stages.map(([t, d, cls, tab]) => `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? '✓' : ''}</span>
-    <span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span></button>`).join('<span class="stage-arrow" aria-hidden="true"></span>');
+  return stages.map(([t, d, cls, tab], i) => (i === 2 ? '<span class="stage-arrow" aria-hidden="true"></span>' : i ? '<span class="stage-plus" aria-hidden="true">＋</span>' : '') +
+    `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? '✓' : ''}</span><span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span></button>`).join('');
 }
+let ovAt = 0;
 async function loadOverview() {
+  ovAt = Date.now();
   try { OV = await api('/api/overview'); } catch (e) { $('ov-error').innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; $('ov-body').hidden = true; return; }
-  if (OV.error) { $('ov-error').innerHTML = `<div class="notice bad">${esc(OV.error)}</div>`; $('ov-body').hidden = true; return; }
-  $('env').innerHTML = envBadges(OV.env);
+  $('env').innerHTML = envBadges(OV.env || {});
   $('proj').innerHTML = (OV.project ? '' : '<option value="">（還沒有專案）</option>') +
-    OV.projects.map(n => `<option value="${esc(n)}" ${n === OV.project ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    (OV.projects || []).map(n => `<option value="${esc(n)}" ${n === OV.project ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  if (OV.error) { $('ov-error').innerHTML = `<div class="notice bad">${esc(OV.error)}</div>`; $('ov-body').hidden = true; return; }   // 專案清單照樣顯示，才切換得到別的專案
   $('ov-body').hidden = !OV.project;
   if (!OV.project) {
     $('ov-error').innerHTML = '<div class="notice">還沒有專案。一個遊戲一個專案：按上方「＋ 新增專案」建立第一個，其他頁面才能使用。</div>';
@@ -537,11 +577,16 @@ async function loadOverview() {
     : '<div class="empty">還沒有模型。按右上角「＋ 新增模型」建立第一個。</div>';
   const g = OV.game;
   $('ov-game').innerHTML = `<dl class="kv">
+    <dt>② 程式</dt><dd>${stageHtml(OV.code, '通過關卡 1B')} ${gameRunText(OV.code.run)}</dd>
+    <dt>③ 組合</dt><dd>${stageHtml(OV.run, '通過關卡 2')} ${gameRunText(OV.run.run)}</dd>
     <dt>遊戲資料夾</dt><dd><code>${esc(g.project_dir)}</code> ${g.project_exists ? '<span class="tag ok">存在</span>' : '<span class="tag bad">不存在</span>'}</dd>
-    <dt>截圖清單</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? '<span class="tag ok">存在</span>' : '<span class="tag bad">找不到</span>'}</dd>
-    <dt>能不能開工</dt><dd>${g.ready ? '<span class="tag ok">模型都已發布</span>' : '<span class="tag warn">還缺：' + esc(g.missing.join('、')) + '</span>'}</dd></dl>`;
-  $('g-status').innerHTML = (!g.project_exists ? `<div class="notice bad">遊戲資料夾 <code>${esc(g.project_dir)}</code> 不存在，做遊戲會失敗。到「設定」改「遊戲資料夾」。</div>` : '') +
-    (!g.ready ? `<div class="notice">還有模型沒發布（${esc(g.missing.join('、'))}），做遊戲會被擋下。</div>` : '');
+    <dt>截圖清單</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? '<span class="tag ok">存在</span>' : '<span class="tag bad">找不到</span>'}</dd></dl>`;
+  $('c-status').innerHTML = stageCard(OV.code, '目前分支上的程式通過了關卡 1B');
+  $('r-status').innerHTML = stageCard(OV.run, '目前的程式和模型通過了關卡 2');
+  const uses = OV.models.filter(m => m.in_uses);
+  $('r-models').innerHTML = uses.length ? '<dl class="kv">' + uses.map(m => `<dt>${esc(m.name)}</dt><dd>${relText(m.released)}</dd>`).join('') + '</dl>'
+    : '<p class="muted">遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。</p>';
+  renderQueue();
   renderModelList();
 }
 
@@ -555,12 +600,12 @@ async function switchProject(name) {
 async function newProject() {
   try {
     const r = await api('/api/project/new', {name: $('p-name').value.trim(), game: $('p-game').value.trim(), path: $('p-path').value.trim()});
-    if (!r.git_ok) alert('專案已建立，但遊戲資料夾的 git init 失敗，做遊戲前請自己在遊戲資料夾執行 git init -b main：\n' + r.git_output);
+    if (!r.git_ok) alert('專案已建立，但遊戲資料夾的 git init 失敗，寫程式前請自己在遊戲資料夾執行 git init -b main：\n' + r.git_output);
     location.reload();
   } catch (e) { alert(e.message); }
 }
 
-// ---------- 模型工坊 ----------
+// ---------- 模型 ----------
 function renderModelList() {
   // 左邊清單的狀態點：被退件＝紅、已發布＝綠、通過待發布＝青、其他＝灰
   const dot = m => m.reopen ? 'bad' : (m.released ? 'ok' : (m.run && m.run.state === 'approved' ? 'acc' : ''));
@@ -585,20 +630,22 @@ function renderModelHead() {
   const m = OV.models.find(x => x.name === CUR_MODEL); if (!m || !$('m-head')) return;
   $('m-head').innerHTML = `<div class="card">
     <div class="card-head"><h2>${esc(m.name)}</h2>${m.in_uses ? '<span class="tag">遊戲用到</span>' : ''}</div>
-    <dl class="kv"><dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
+    <dl class="kv"><dt>來源檔</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? '你在 Blender 做，工具只檢查' : 'AI 寫的建模腳本'} ${m.has_source ? '' : '<span class="tag warn">還沒有這個檔案</span>'}</dd>
+      <dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
       <dt>發布</dt><dd>${relText(m.released)}</dd></dl>
     ${m.todo.length ? `<div class="notice">${m.todo.join('、')} 還有【】沒填，AI 會照著範本文字做，請先填好。</div>` : ''}
     ${m.reopen ? '<div class="notice bad">這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。</div>' : ''}</div>
     <div class="steps">
-      <div class="card"><div class="step-h"><span class="step-n">1</span><h3>讓 AI 做模型</h3></div>
-        <div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>
+      <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? '檢查你做的模型' : '讓 AI 做模型'}</h3></div>
+        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p>`
+          : '<div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>'}
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
-        <div class="push"><button class="b p" onclick="runModel()">開始做模型</button></div></div>
+        <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
       <div class="card"><div class="step-h"><span class="step-n">2</span><h3>自己看</h3></div>
         <div class="stack"><button class="b" onclick="openLab()">開檢視器視窗（可拖曳旋轉）</button>
           ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">看最近一次的截圖與審查意見</button>` : ''}</div></div>
       <div class="card"><div class="step-h"><span class="step-n">3</span><h3>滿意就發布</h3></div>
-        <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後來源檔（build_model.py 或 source.blend）、規格、驗收清單、參考圖都沒被改過</p>
+        <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後來源檔、規格、驗收清單、參考圖都沒被改過</p>
         <div class="row push"><button class="b p" onclick="release()">發布</button>
           <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
     </div>
@@ -612,10 +659,36 @@ function renderModelHead() {
     <div class="row"><input type="text" id="m-check" style="flex:1;min-width:240px" placeholder="例如：刀口要與握柄平行，不是垂直">
       <button class="b" onclick="addCheck(CUR_MODEL,'m-check')">加入這個模型的清單</button></div></div>`;
 }
+// ---------- 模型排隊 ----------
+const Q_NAMES = {waiting: '還沒輪到', running: '進行中', approved: '通過', max_rounds: '沒過', stalled: '卡住', needs_fix: '等你修改', error: '出錯', not_ready: '還不能開始', removed: '已移除',
+  not_started: '沒做', stopped: '被停止'};
+let Q_ORDER = [];                          // 勾選的順序就是做的順序
+function renderQueue() {
+  const names = OV.models.map(m => m.name);
+  Q_ORDER = Q_ORDER.filter(n => names.includes(n));
+  $('q-pick').innerHTML = names.length ? names.map(n => { const i = Q_ORDER.indexOf(n);
+    return `<label style="display:block"><input type="checkbox" value="${esc(n)}" ${i < 0 ? '' : 'checked'} onchange="pickQueue(this)"> ${esc(n)}${i < 0 ? '' : ` <span class="tag">第 ${i + 1} 個</span>`}</label>`; }).join('') : '<p class="muted">還沒有模型。</p>';
+  const q = OV.queue;
+  $('q-now').innerHTML = !q ? '' : `<h3>${q.state === 'running' ? '排隊進行中' : '最近一次排隊'}${q.dry_run ? '（乾跑）' : ''}</h3><ol style="padding-left:20px;margin:0">` + q.items.map(i =>
+    `<li title="${esc(i.reason || '')}">${esc(i.name)} <span class="tag ${i.state === 'approved' ? 'ok' : ['waiting', 'running', 'removed'].includes(i.state) ? '' : 'bad'}">${Q_NAMES[i.state] || esc(i.state)}</span>` +
+    (i.run ? ` <a href="#" data-run="${esc(i.run)}" onclick="openRun(this.dataset.run);return false">紀錄</a>` : '') +
+    (q.state === 'running' && i.state === 'waiting' ? ` <a href="#" data-name="${esc(i.name)}" onclick="removeQueued(this.dataset.name);return false">移除</a>` : '') + '</li>').join('') + '</ol>' +
+    (q.error ? `<div class="notice bad">${esc(q.error)}</div>` : '') + (q.state !== 'running' ? `<a href="#" data-run="${esc(q.id)}" onclick="openRun(this.dataset.run);return false">看總表</a>` : '');
+}
+function pickQueue(el) { Q_ORDER = Q_ORDER.filter(n => n !== el.value); if (el.checked) Q_ORDER.push(el.value); renderQueue(); }
+async function runQueue() {
+  if (!Q_ORDER.length) return alert('先勾選要做的模型');
+  const dry = $('q-dry').checked, set = (await api('/api/config')).model_max_rounds, max = Number($('q-rounds').value) || set;
+  const rounds = Q_ORDER.reduce((a, n) => a + (OV.models.find(m => m.name === n).source === 'manual' ? 1 : max), 0);
+  if (!dry && !confirm(`要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
+  await cmd({cmd: 'model', names: Q_ORDER, rounds: $('q-rounds').value, dry}); loadOverview();
+}
+async function removeQueued(name) { try { await api('/api/queue/remove', {name}); } catch (e) { alert(e.message); } loadOverview(); }
+
 async function runModel() {
-  const dry = $('m-dry').checked;
-  if (!dry && !confirm(`要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`)) return;
-  await cmd({cmd: 'model', name: CUR_MODEL, rounds: $('m-rounds').value, dry});
+  const dry = $('m-dry').checked, manual = !$('m-rounds');
+  if (!dry && !confirm(manual ? `要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : `要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`)) return;
+  await cmd({cmd: 'model', name: CUR_MODEL, rounds: manual ? '' : $('m-rounds').value, dry});
 }
 async function openLab() {
   await cmd({cmd: 'lab', name: CUR_MODEL});      // 開的是 Godot 視窗，過程顯示在執行紀錄，關掉視窗就結束
@@ -640,16 +713,17 @@ async function addCheck(model, inputId) {
   catch (e) { alert(e.message); }
 }
 async function newModel() {
-  try { const r = await api('/api/newmodel', {name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked});
+  try { const r = await api('/api/newmodel', {name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: document.querySelector('[name=n-source]:checked').value});
     $('dlg-new').close(); await loadOverview(); pickModel(r.created); goTab('models');
   } catch (e) { alert(e.message); }
 }
 
-// ---------- 遊戲整合 ----------
+// ---------- 程式與組合 ----------
 async function runGame(kind) {
-  const dry = $('g-dry').checked;
-  if (!dry && !confirm('要真的呼叫 Claude 嗎？AI 會在 auto/ 開頭的新分支上修改你的遊戲程式。每一輪約呼叫 3 次，會消耗訂閱用量。')) return;
-  await cmd({cmd: kind, rounds: $('g-rounds').value, dry});
+  const p = kind === 'code' ? 'g' : 'r', dry = $(p + '-dry').checked;
+  const what = kind === 'code' ? '每一輪約呼叫 3 次（開發者、兩位審查者）' : '第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次';
+  if (!dry && !confirm(`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
+  await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry});
 }
 async function buildGameEditor() {
   let shots = null; try { shots = (await api('/api/config')).shots_spec; } catch (e) {}
@@ -675,7 +749,7 @@ async function cmd(body) {
   try { await api('/api/cmd', body); jobSeen = 0; $('c-log').textContent = ''; $('console').classList.add('open'); pollJob(); }
   catch (e) { alert(e.message); }
 }
-async function stopJob() { if (confirm('確定停止目前的工作？這一輪做到一半的結果會留在紀錄裡。\n\n如果停的是「做遊戲」：遊戲資料夾會暫時停在 AI 的分支 auto/<時間>，下次按「開始做遊戲」時會自動切回你原本的分支。')) { await api('/api/job/stop', {}); pollJob(); } }
+async function stopJob() { if (confirm('確定停止目前的工作？這一輪做到一半的結果會留在紀錄裡。\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。\n如果停的是排隊：剩下的模型不會再開始。')) { await api('/api/job/stop', {}); pollJob(); } }
 async function pollJob() {
   try {
     const j = await api('/api/job?since=' + jobSeen);
@@ -686,6 +760,7 @@ async function pollJob() {
     $('c-stop').style.display = j.running ? '' : 'none';
     $('console').classList.toggle('running', j.running);           // 執行中時輸出面板的指示燈會閃
     if (jobWasRunning && !j.running) { loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
+    if (j.running && j.cmd && j.cmd.startsWith('model ') && OV && OV.queue && Date.now() - ovAt > 5000) loadOverview();      // 排隊中：順便更新做到哪一個
     jobWasRunning = j.running;
   } catch (e) { $('c-state').textContent = '連不到介面伺服器（是不是關掉了？）'; }
 }
@@ -694,7 +769,7 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', code: '寫程式', run: '組合', gates: '只跑關卡'};
+  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
     <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
@@ -713,7 +788,7 @@ async function openRun(id) {
     if (f.includes(d + '/gate-result.json')) { try { const g = await (await fetch(wsUrl(base + d + '/gate-result.json'))).json();
       (g.shots || []).forEach(s => desc[s.file] = s.describe);
       if ((g.errors || []).length) h += `<div class="notice bad">${esc(d)} 關卡錯誤：<br>${g.errors.map(esc).join('<br>')}</div>`;
-      if ((g.violations || []).length) h += `<div class="notice bad">${esc(d)} 違規（不能從網路載入素材）：<br>${g.violations.map(esc).join('<br>')}</div>`;
+      if ((g.violations || []).length) h += `<div class="notice bad">${esc(d)} 違規（建模腳本用了不准用的功能）：<br>${g.violations.map(esc).join('<br>')}</div>`;
       if ((g.failed_checks || []).length) h += `<div class="notice bad">${esc(d)} 沒過的檢查：<br>${g.failed_checks.map(esc).join('<br>')}</div>`;
     } catch (e) {} }
     h += `<div class="card"><h2>截圖：${esc(d)}</h2><div class="shots">` + f.filter(x => x.startsWith(d + '/') && x.endsWith('.png')).map(x => {
@@ -744,22 +819,17 @@ const FIELDS = [
   ['godot_bin', 'Godot 執行檔', 'text', '完整路徑，檔名帶 _console 的那一個'], ['blender_bin', 'Blender 執行檔', 'text', '完整路徑，blender.exe'],
   ['#', '輪數與停止條件'],
   ['model_max_rounds', '模型最多幾輪', 'num'], ['max_rounds', '遊戲最多幾輪', 'num'],
-  ['stall_rounds', '連續幾輪回饋相同就判定卡住', 'num'], ['agent_timeout_sec', '每次 AI 呼叫的逾時（秒）', 'num'],
+  ['stall_rounds', '連續幾輪回饋相同就判定卡住', 'num'], ['agent_timeout_sec', '每次 AI 呼叫的逾時（秒）', 'num'], ['gate_timeout_sec', '每次遊戲檢查的逾時（秒）', 'num'],
   ['#', '審查者'],
   ['model_reviewers.visual', '模型：視覺審查', 'bool'], ['model_reviewers.code', '模型：程式審查', 'bool'],
   ['reviewers.visual', '遊戲：視覺審查', 'bool'], ['reviewers.code', '遊戲：程式審查', 'bool'],
   ['#', '遊戲專案'],
   ['project_dir', '遊戲資料夾', 'text', '相對於專案資料夾（projects/<專案名>/）的路徑，例如 game'],
-  ['build_cmd', '建置指令', 'text', '在遊戲資料夾裡執行，把程式打包成一個 HTML'],
-  ['entry', '建置產物', 'text', '建置完成後要打開的 HTML（相對於遊戲資料夾）'],
   ['shots_spec', '截圖清單', 'text', '相對於專案資料夾的路徑，例如 game/shots.json'],
-  ['uses_models', '遊戲用到的模型', 'uses', '勾選的模型都要先發布，遊戲才能開工'],
+  ['uses_models', '遊戲用到的模型', 'uses', '勾選的模型要有填好的接合規格才能寫程式，都發布了才能組合'],
   ['extra_checks', '自訂檢查指令', 'list', '一行一個指令，在遊戲資料夾執行，回傳 0 才算通過'],
-  ['#', '瀏覽器與效能'],
-  ['require_webgpu', '強制 WebGPU', 'bool', '遊戲沒用 WebGPU 就判不通過'],
-  ['headed', '開出真的瀏覽器視窗', 'bool', '一般不用開；無頭模式已經會用到顯示卡'],
-  ['viewport', '遊戲截圖尺寸', 'text', '例如 1100x700'], ['model_viewport', '模型截圖尺寸', 'text'],
-  ['perf.target_avg_ms', '平均幀時間目標（毫秒）', 'num', '留空＝不檢查；16.7＝60 fps'], ['perf.target_p95_ms', 'p95 幀時間目標（毫秒）', 'num'],
+  ['#', '截圖'],
+  ['viewport', '遊戲截圖尺寸', 'text', '例如 1280x720'], ['model_viewport', '模型截圖尺寸', 'text'],
 ];
 let CFG = null;
 const getp = (o, p) => p.split('.').reduce((a, k) => a == null ? undefined : a[k], o);
@@ -795,7 +865,7 @@ async function saveSettings() {
     else if (type === 'list') v = el.value.split('\n').map(s => s.trim()).filter(Boolean);
     else if (type === 'uses') v = [...el.querySelectorAll('input:checked')].map(x => x.value);
     else v = el.value.trim();
-    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + ' 至少要 1', 'bad');
+    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec', 'gate_timeout_sec'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + ' 至少要 1', 'bad');
     const same = (a, b) => JSON.stringify(a === '' ? null : a) === JSON.stringify(b === '' || b === undefined ? null : b);   // 空字串和沒填當成一樣
     if (!same(v, getp(CFG, p))) changes[p] = v;
     setp(c, p, v);
