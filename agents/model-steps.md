@@ -68,7 +68,7 @@ nt.links.new(t.outputs['Color'], nt.nodes['Principled BSDF'].inputs['Base Color'
 ```
 - 金屬材質用 `DIFFUSE` 會烤成黑的：烘焙前先把金屬度設成 0，烤完再改回來。
 - 凹凸要另外烤一張：`bpy.data.images.new(名稱, 512, 512, is_data=True)`，`type='NORMAL'`，再經過 `ShaderNodeNormalMap` 接到 `Normal`。
-- 圖片邊長不能超過 `checks.max_texture`（沒寫是 1024）。貼到模型上的部分不能是空白，也不能有沒烤到的黑塊。
+- 圖片邊長不能超過 `checks.max_texture`（沒寫是 1024）。貼到模型上的部分不能是空白，也不能有沒烤到的地方（工具會自己量，先鋪底色蓋掉也算漏烤）。
 - 花紋的方向、大小在每一面都要合理：物件座標的花紋在側面常會變成拉長的條紋，烤完要看截圖確認。
 
 ## texture 貼圖

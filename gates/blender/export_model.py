@@ -5,6 +5,7 @@
 來源是 .py（AI 寫的）或 .blend（人手動做的）。兩種走同一套檢查。
 段落：full（一次做完，沒寫就是這個）、shape（只做外形，另外存一份 shape.blend 給下一段用）、
 motion（來源是 .py 時，先打開外形的 shape.blend，再執行 motion.py 的 animate()）。
+腳本烘焙前會先在圖片鋪上固定的記號（bake_mark.py），哪裡漏烤寫進 bake.json。
 高模（名稱 High- 開頭的物件）只用來烘焙和比對，不會匯出；AI 腳本做的高模另外存一份 high.blend 給 check_high.py 量。
 結果最後一行印 MODEL_OK 或 MODEL_FAIL。
 """
@@ -13,6 +14,7 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bake_mark
 from high import drop_high, high_objects, load_high
 
 args = sys.argv[sys.argv.index('--') + 1:]
@@ -150,6 +152,7 @@ def describe():
 
 
 def run_script(func):
+    bake_mark.install()
     ns = runpy.run_path(str(src), run_name='model')
     if func not in ns:
         raise RuntimeError(f'{src.name} 裡沒有 {func}()')
@@ -186,6 +189,9 @@ def main():
         bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=str(out.with_name('shape.blend')), copy=True)
     bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True, export_anim_slide_to_zero=True)
+    baked = bake_mark.report()
+    if baked:                                # 哪些地方漏烤，給 model_gate.py 對照貼到模型上的位置
+        out.with_name('bake.json').write_text(json.dumps(baked), 'utf-8')
     print(f'MODEL_OK {out.name}', flush=True)
     return 0
 

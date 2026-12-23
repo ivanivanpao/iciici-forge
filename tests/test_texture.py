@@ -26,6 +26,37 @@ def paste(image):
 
 UV = "uv = o.data.uv_layers.active.data"
 OWN = {'uv': 'script', 'texture': 'manual'}
+ONE_FACE_LEFT = """def build():
+    o, m = crate()
+    other = bpy.data.materials.new('other'); other.use_nodes = True
+    t = other.node_tree.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.new('elsewhere', 64, 64); other.node_tree.nodes.active = t
+    o.data.materials.append(other); o.data.polygons[0].material_index = 1
+    bake(m)
+    o.data.polygons[0].material_index = 0
+    o.data.materials.pop(index=1)
+"""
+TWO_OBJECTS = """def build():
+    o, m = crate()
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_mode(type='FACE'); bpy.ops.mesh.select_all(action='DESELECT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for i, p in enumerate(o.data.polygons): p.select = i < 3
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.separate(type='SELECTED')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    first, second = [x for x in bpy.context.scene.objects if x.type == 'MESH']
+    first.select_set(True); second.select_set(False)
+    nt = m.node_tree
+    bake(m)
+    nt.links.remove(nt.nodes['Principled BSDF'].inputs['Base Color'].links[0])
+    nt.links.new(next(n for n in nt.nodes if n.type == 'VALTORGB').outputs['Color'], nt.nodes['Principled BSDF'].inputs['Base Color'])
+    first.select_set(False); second.select_set(True); bpy.context.view_layer.objects.active = second
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=4, use_clear=False)
+    i = bpy.data.images['crate_color']
+    i.pixels = [min(1, v * 1.2) for v in i.pixels]
+    i.pack()
+    nt.links.new(next(n for n in nt.nodes if n.type == 'TEX_IMAGE').outputs['Color'], nt.nodes['Principled BSDF'].inputs['Base Color'])
+"""
 CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文字, 腳本, 蓋掉規格的欄位, inputs/)
     'ok': ('木箱通過', True, '', SRC, {}, {}),
     'nouv': ('沒有 UV 被擋', False, '這些網格沒有 UV：Crate', build('bake(m)', 'o.data.uv_layers.remove(o.data.uv_layers[0])'), {}, {}),
@@ -37,6 +68,9 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'big': ('圖片太大被擋', False, '512×512（上限 256）', build('bake(m, 512)'), {}, {}),
     'blank': ('空白圖片被擋', False, '一片空白', build(*paste("bpy.data.images.new('blank', 64, 64)"), 't.image.pack()'), {}, {}),
     'patch': ('有一塊沒烤到被擋', False, '沒有烤到的地方', build('bake(m)', "i = bpy.data.images['crate_color']", 'p = list(i.pixels)', 'p[:len(p) // 4] = [0, 0, 0, 1] * (len(p) // 16)', 'i.pixels = p', 'i.pack()'), {}, {}),
+    'hidden': ('先鋪好底色再烘焙，有一面漏烤：一樣被擋', False, '沒有烤到的地方', MADE.replace("bpy.data.images.new('crate_color', size, size)", "bpy.data.images.new('crate_color', size, size); t.image.generated_color = (.45, .3, .2, 1)")
+               .replace('margin=4)', 'margin=4, use_clear=False)') + ONE_FACE_LEFT, {}, {}),
+    'twice': ('兩個物件分兩次烤進同一張圖、烤完再調亮，都有烤到：通過', True, '', MADE.replace('margin=4)', 'margin=4, use_clear=False)') + TWO_OBJECTS, {}, {}),
     'none': ('勾了烘焙、貼圖卻沒有圖片被擋', False, '勾了「貼圖」', build(), {}, {}),
     'own': ('用人類提供的圖片：工具先載入，腳本用檔名取用，通過', True, '', build(*paste("bpy.data.images['side.png']")), {'steps': OWN}, {'side.png': png()}),
     'unused': ('人類提供的圖片沒有用到被擋', False, '提供的圖片沒有用到：side.png', build(*paste("bpy.data.images['side.png']")).replace("bpy.data.images['side.png']", "bpy.data.images['other.png']"),

@@ -3,7 +3,7 @@
   "steps": {"uv": "script", "texture": "asset"}      步驟: 誰做
 沒有 steps 的舊規格照舊檢查；{} 代表只做粗模，不能有貼圖、骨架、動作。
 """
-import re
+import base64, re
 from pathlib import Path
 
 STEPS = {'high': '高模', 'retopo': '拓撲', 'uv': '展 UV', 'bake': '烘焙', 'texture': '貼圖', 'rig': '綁骨架', 'anim': '做動畫'}
@@ -215,6 +215,16 @@ def missing(steps, facts):
     return bad
 
 
+def unbaked(marks, name, points):
+    """貼到模型上的位置有多少沒烤到（0~1）。marks：Blender 烘焙時記下的 bake.json；這張圖不是直接烤出來的，回傳 0，只看圖片內容"""
+    m = marks.get(name) or next((v for k, v in marks.items() if Path(k).stem == name), None)
+    if not m or not points:
+        return 0
+    w, h, bits = m['width'], m['height'], base64.b64decode(m['empty'])
+    at = [(h - 1 - min(int(v * h), h - 1)) * w + min(int(u * w), w - 1) for u, v in points]      # 記錄是由下往上排，模型的 UV 是由上往下
+    return sum(bits[k >> 3] >> (7 - (k & 7)) & 1 for k in at) / len(at)
+
+
 def check_images(steps, lim, facts, pics):
     """圖片的大小和內容。pics：檢視器量到的 {圖片編號: {spread, missing}}。回傳 (沒過的, 通過的)"""
     bad, good = [], []
@@ -226,7 +236,8 @@ def check_images(steps, lim, facts, pics):
             bad.append(f"圖片 {i['name']}：沒有貼到模型的任何地方"); continue
         put(m['spread'] >= 0.02, '一片空白，貼到模型上的部分只有一種顏色' if m['spread'] < 0.02 else '有內容，不是空白的')
         if 'bake' in steps and not i.get('given'):
-            put(m['missing'] <= lim['max_bake_missing'], f"沒有烤到的地方佔 {m['missing']:.1%}（上限 {lim['max_bake_missing']:.1%}）")
+            empty = max(m['missing'], i.get('unbaked', 0))         # 圖片裡全黑或透明的，和烘焙時量到的，取多的那個
+            put(empty <= lim['max_bake_missing'], f"沒有烤到的地方佔 {empty:.1%}（上限 {lim['max_bake_missing']:.1%}）")
     return bad, good
 
 

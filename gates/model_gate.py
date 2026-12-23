@@ -183,10 +183,11 @@ def look_inside(spec, glb, out):
     if m['facts']['images'] and m['uv']:
         d = out / 'textures'
         shutil.rmtree(d, ignore_errors=True); d.mkdir()
-        todo = {}
+        todo, marks = {}, json.loads((out / 'bake.json').read_text('utf-8')) if (out / 'bake.json').exists() else {}
         for n, i in enumerate(GLB.images(*GLB.load(glb))):
             pts = m['uv']['cover'].get(n)
             if pts:
+                m['facts']['images'][n]['unbaked'] = MS.unbaked(marks, i['name'], pts)
                 f = d / (str(n) + ('.png' if i['data'][:4] == b'\x89PNG' else '.jpg'))
                 f.write_bytes(i['data'])
                 todo[n] = {'file': str(f), 'points': pts}
@@ -246,7 +247,7 @@ def main():
     if (a.stage == 'motion') != bool(a.shape):
         ap.error('--stage motion 要跟 --shape 一起用')
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
-    for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json', 'high.json', 'high.png', 'high.blend'):    # 不能讀到上一次的結果
+    for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json', 'bake.json', 'high.json', 'high.png', 'high.blend'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)
     spec = for_stage(json.loads(Path(a.spec).read_text('utf-8')), a.stage)
     shape = Path(a.shape).resolve() / 'model.glb' if a.shape else None
