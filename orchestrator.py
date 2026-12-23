@@ -22,6 +22,7 @@
   status                                  看每個模型的狀態與遊戲是否可以開工
   code [--rounds N] [--dry-run]           寫程式：AI 反覆修改遊戲（在 auto/ 分支上改，結束後切回原本的分支），模型用方塊代替
   run [--rounds N] [--dry-run]            組合：換成已發布的模型做整體檢查，沒過就讓 AI 修
+  export                                  匯出成 Windows 執行檔（要先通過 run），並開一次確認開得起來
   gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
 
@@ -1294,7 +1295,7 @@ def shots_file():
 def game_denied_files():
     """遊戲資料夾裡 AI 不能改的檔案。.import、.uid 是 Godot 自動產生的，.git 是 git 自己在用的，都不列"""
     files = [f for d in GAME_DENY_DIRS if d != '.git' for f in walk_files(PROJECT / d) if f.suffix not in GENERATED]
-    return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file()] if f.is_file()]
+    return files + [f for f in [*(PROJECT / x for x in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg'] if f.is_file()]
 
 
 def released_contract(name):
@@ -1462,7 +1463,7 @@ def approval_problem(kind, dry=False):
         try:
             ref = user_ref()
             if a['code'] != code_fingerprint(ref):
-                merged = subprocess.run(GIT + ['merge-base', '--is-ancestor', a['commit'], ref], cwd=PROJECT, capture_output=True).returncode == 0
+                merged = code_fingerprint(git_ok('merge-base', a['commit'], ref)) == a['code']      # 你的分支有過通過的那一份（合併過，或 AI 本來就沒改程式）
                 why = f'你的程式在通過{gate}之後又改過。請重新執行 {cmd}' if merged else \
                       f"通過{gate}的程式還在 {a['branch']} 分支，沒有合併到你的分支。看過之後先合併：git -C \"{PROJECT}\" merge {a['branch']}（不想要那一份，就重新執行 {cmd}）"
                 continue
@@ -1646,7 +1647,7 @@ def game_flow(kind, args):
     def save():
         (ws / 'status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), 'utf-8')
 
-    deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file()]
+    deny_dirs, deny_files = [PROJECT / d for d in GAME_DENY_DIRS], [*(PROJECT / f for f in GAME_DENY_FILES), shots_file(), PROJECT / 'export_presets.cfg']
     protect_list = lambda: protected_files(exclude=[PROJECT]) + game_denied_files()      # AI 只能改遊戲資料夾，裡面不能改的地方也要保護
     feedback = ''
     prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
@@ -1684,7 +1685,7 @@ def game_flow(kind, args):
                               '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
                 protected = Protect(protect_list)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
                 guard = {'allow_dirs': [PROJECT], 'deny_files': deny_files, 'deny_dirs': deny_dirs,       # 不能改的檔案在改之前就擋下
-                         'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES])} 不能改。"}
+                         'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], 'acceptance/', 'assets/models/', 'addons/gut/', *GAME_DENY_FILES, 'export_presets.cfg'])} 不能改。"}
                 try:
                     dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*CFG['dev_allowed_tools'], f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
                 finally:
@@ -1826,7 +1827,7 @@ def write_report(ws, status):
     if state == 'blocked_on_model':
         L += ['', '## 模型被退件', '', *[f'- `{m}`：缺陷已寫進 `models/{m}/reopen.md`，下次跑 `python orchestrator.py model {m}` 時開發者會看到' for m in status.get('blocked_models', [])],
               '', '修好、通過、你確認並重新 release 之後，再組合一次。']
-    after = ('6. 合併之後，等用到的模型都發布了，就可以組合：`python orchestrator.py run`' if kind == 'code' else '6. 合併之後，親自玩過覺得可以，這個版本就完成了')
+    after = ('6. 合併之後，等用到的模型都發布了，就可以組合：`python orchestrator.py run`' if kind == 'code' else '6. 合併之後，親自玩過覺得可以，這個版本就完成了。要做成執行檔：`python orchestrator.py export`')
     L += ['', '## 你現在要做的（人類檢查點）', '',
           f'1. 看每一輪的意見：`workspace/{ws.name}/messages/`', f'2. 看截圖：`workspace/{ws.name}/shots/`',
           f'3. 親自玩一次：先切到 AI 的分支 `git -C "{PROJECT}" checkout {branch}`，再用 Godot 開啟遊戲資料夾按執行' + ('（模型會是真模型或載入失敗；想看方塊，執行時加上 `-- --models=placeholder`）' if kind == 'code' else ''),
@@ -1870,6 +1871,54 @@ def cmd_gates(args):
     [print('  -', e) for e in g['errors']]
     log('截圖：', [s['file'] for s in g['shots']]); log('輸出資料夾：', ws)
     return 0 if ok and g['ok'] else 1
+
+
+def cmd_export(args):
+    """匯出成 .exe。只有通過關卡 2、之後沒再改過的版本才能匯出。在暫時副本裡做，成功才放進遊戲資料夾的 build/<時間>/，不會蓋掉以前匯出的"""
+    problems = game_problems('run')
+    if not problems:
+        try:
+            if user_ref() != 'HEAD':
+                problems = [f"遊戲資料夾停在 {git_ok('rev-parse', '--abbrev-ref', 'HEAD')}（上次中途被停止）。請先切回你的分支"]
+            elif git_ok('status', '--porcelain'):
+                problems = ['遊戲資料夾有還沒 commit 的修改。通過檢查的是 commit 過的版本，請先 commit 或還原']
+            else:
+                problems = [p for p in [approval_problem('run')] if p]
+        except RuntimeError as e:
+            problems = [f'遊戲資料夾的 git 有問題：{e}']
+    if problems:
+        print('還不能匯出：')
+        [print('  -', p) for p in problems]
+        return 3
+    run_id, ws = new_run_dir('export-')
+    tmp = Path(tempfile.mkdtemp(prefix='flow-game-'))
+    try:
+        game = tmp / 'game'
+        for f in filter(None, git_ok('ls-files', '-z').split('\0')):         # 只拿 commit 過的檔案，資料夾裡其他東西不會被包進去
+            if (PROJECT / f).is_file():
+                (game / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(PROJECT / f, game / f)
+        if not (game / 'export_presets.cfg').exists():
+            shutil.copyfile(TEMPLATES / 'game' / 'export_presets.cfg', game / 'export_presets.cfg')
+        sync_contracts(game); sync_models(game)
+        log('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…')
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME], ROOT, CFG['gate_timeout_sec'], tool_env())
+        f = ws / 'export-result.json'
+        res = json.loads(f.read_text('utf-8')) if f.exists() else {'ok': False, 'steps': [], 'errors': ['匯出程式當掉：' + tail(o, 1500)]}
+        for x in res['steps']:
+            log(x['name'], '通過' if x['ok'] else '失敗')
+        if not res['ok']:
+            print('匯出失敗：')
+            [print('  -', e) for e in res['errors']]
+            log('詳細紀錄：', ws)
+            return 1
+        dst = PROJECT / 'build' / run_id
+        dst.mkdir(parents=True)
+        shutil.move(ws / res['file'], dst / res['file'])
+    finally:
+        rmtree(tmp)
+    log('匯出完成：', dst / res['file'])
+    return 0
 
 
 def cmd_add_check(args):
@@ -1917,6 +1966,7 @@ def main():
     for k in ('code', 'run'):
         r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=int); r.add_argument('--dry-run', action='store_true')
     sub.add_parser('gates', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), default='placeholder', help='placeholder 用方塊（預設）、real 用已發布的模型')
+    sub.add_parser('export', parents=[common])
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -1942,7 +1992,7 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'add-check': cmd_add_check}[a.cmd]
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check}[a.cmd]
     if a.cmd in ('status', 'lab'):                 # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型時不擋其他工作
         return cmd(a)
     names = getattr(a, 'name', None) or []

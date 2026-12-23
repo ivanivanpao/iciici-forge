@@ -7,7 +7,7 @@
 | 你 | 全部 | spec、清單、human-feedback、TASK、prompt，以及「發布」這個動作 |
 | 模型開發者 | 規格、驗收清單、參考圖、目前的 build_model.py、上一輪回饋 | **只有 `models/<名稱>/build_model.py`**；能執行的指令只有模型關卡那一個 |
 | 模型視覺審查者 | 只有截圖、每張圖該呈現什麼、規格、清單、參考圖 | 什麼都不能改（只有 Read） |
-| 遊戲開發者 | 任務、設計文件、模型規格與接合規格、上一輪回饋 | 只能改遊戲資料夾；裡面的 `shots.json`、`acceptance/`、`assets/models/`、`addons/gut/`、`core/models.gd`、`core/model_slot.gd`、`core/test_driver.gd` 不能改 |
+| 遊戲開發者 | 任務、設計文件、模型規格與接合規格、上一輪回饋 | 只能改遊戲資料夾；裡面的 `shots.json`、`acceptance/`、`assets/models/`、`addons/gut/`、`core/models.gd`、`core/model_slot.gd`、`core/test_driver.gd`、`export_presets.cfg` 不能改 |
 | 遊戲視覺審查者 | 截圖、清單、已發布模型的規格 | 什麼都不能改 |
 | 程式審查者 | 本輪 diff、任務（唯讀） | 什麼都不能改 |
 | 協調器 | 全部 | workspace/ 的訊息、狀態、報告、發布紀錄 |

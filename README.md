@@ -7,8 +7,8 @@
 > **核心規則**：模型要先在獨立環境做完、測試沒問題、你確認並「發布」，遊戲才能使用。遊戲裡發現模型本身有問題，不准在遊戲裡硬補，要退回模型工坊。
 
 > **`godot` 分支施工中**：正在改成 Godot 4＋Blender 版，照 [docs/godot/2-改法.md](docs/godot/2-改法.md) 分階段做。
-> - 已完成：模型工坊改用 Blender 做模型、Godot 檢查（階段 1）；遊戲程式改成 Godot 專案、模型用方塊代替就能先寫程式、工作鎖、專案可以放在任意位置（階段 2）；兩邊都過關才能組合（階段 3）；介面分成三區、模型排隊、移除網頁版（階段 4）。
-> - 還沒做：匯出（階段 5）、同時跑多個工作（階段 6）。
+> - 已完成：模型工坊改用 Blender 做模型、Godot 檢查（階段 1）；遊戲程式改成 Godot 專案、模型用方塊代替就能先寫程式、工作鎖、專案可以放在任意位置（階段 2）；兩邊都過關才能組合（階段 3）；介面分成三區、模型排隊、移除網頁版（階段 4）；匯出成執行檔（階段 5）。
+> - 還沒做：同時跑多個工作（階段 6）。
 > - 要用完整的網頁版，請切到 `main`。
 
 ## 流程概覽
@@ -81,6 +81,7 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 - `setx`：把環境變數存進你的 Windows 使用者設定，前面是名稱、後面是值。
 - Godot 要指向檔名帶 `_console` 的那一個，否則讀不到它的輸出。
 - `GUT_DIR` 指向解壓縮後裡面的 `addons\gut` 資料夾。新增專案時會複製一份進你的遊戲（授權檔也一起）。
+- 要匯出成執行檔的話，在 Godot 選單「編輯器 > 管理匯出範本」下載跟你的 Godot 同版本的範本（約 1 GB，做遊戲時用不到）。
 - Godot、Blender 不想用環境變數，也可以在專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先於環境變數）。
 
 > 電腦裡如果設了環境變數 `ANTHROPIC_API_KEY`，`claude -p` 會改用它，變成按 API 用量計費。用訂閱就不要設。詳見 [docs/claude-code.md](docs/claude-code.md)。
@@ -103,6 +104,7 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 .venv/Scripts/python.exe orchestrator.py release axe                     # 滿意就發布
 .venv/Scripts/python.exe orchestrator.py code                            # 寫程式（模型用方塊代替）
 .venv/Scripts/python.exe orchestrator.py run                             # 組合（用已發布的模型）
+.venv/Scripts/python.exe orchestrator.py export                          # 匯出成 Windows 執行檔
 ```
 
 指令都針對「目前專案」；要操作別的專案，在指令後面加 `--project <專案名>`，或用 `use <專案名>` 切換。

@@ -408,6 +408,8 @@ def do_cmd(b):
         if mode not in ('placeholder', 'real'):
             raise ValueError('models 只能是 placeholder 或 real')
         start_job(['gates', '--models', mode], f'gates --models {mode}'); return {'started': True}
+    if cmd == 'export':
+        start_job(['export'], 'export'); return {'started': True}
     if cmd in ('release', 'unrelease'):
         if job_running():
             raise RuntimeError('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回')

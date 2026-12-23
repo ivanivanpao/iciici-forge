@@ -310,6 +310,9 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
       </div>
       <p class="help" style="margin-top:10px">審查者發現模型本身有問題（嚴重度高或中）時會停下，撤回那個模型的發布，退回「① 模型」重做。</p>
     </div>
+    <div class="card"><h2>匯出執行檔</h2>
+      <p class="help">把通過關卡 2 的版本做成 Windows 的 .exe，並開一次確認開得起來（不呼叫 AI）。成品在遊戲資料夾的 <code>build/&lt;時間&gt;/</code>。要先在 Godot 的「編輯器 &gt; 管理匯出範本」下載範本。</p>
+      <button class="b" id="r-export" onclick="cmd({cmd:'export'})">匯出</button></div>
     <div class="card"><h2>用到的模型</h2><div id="r-models"></div></div>
   </section>
 
@@ -536,7 +539,7 @@ function nextSteps(o) {
   if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 程式」填寫。`]);
   else if (!o.code.blocked.length && !o.code.ok) s.push(['', `程式：${esc(o.code.why)} → 到「② 程式」。`]);
   if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', '模型和程式都過關了 → 到「③ 組合」開始組合。']);
-  if (o.run.ok) s.push(['ok', '這個版本已經通過整體檢查 → 親自玩玩看。']);
+  if (o.run.ok) s.push(['ok', '這個版本已經通過整體檢查 → 親自玩玩看，要做成執行檔就到「③ 組合」按「匯出」。']);
   return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : '<p class="muted">沒有待辦事項。</p>';
 }
 function envBadges(e) {
@@ -586,6 +589,7 @@ async function loadOverview() {
   const uses = OV.models.filter(m => m.in_uses);
   $('r-models').innerHTML = uses.length ? '<dl class="kv">' + uses.map(m => `<dt>${esc(m.name)}</dt><dd>${relText(m.released)}</dd>`).join('') + '</dl>'
     : '<p class="muted">遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。</p>';
+  $('r-export').disabled = !OV.run.ok;
   renderQueue();
   renderModelList();
 }
