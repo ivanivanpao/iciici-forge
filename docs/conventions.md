@@ -109,6 +109,7 @@ game-dev-flow/                  ← 工具本身
 | `contract.tolerance` | 允許的誤差（公尺），不寫是 0.05 |
 | `ground_y` | 檢視器的地板高度，不寫是 0 |
 | `checks` | 選填：`max_triangles`、`max_materials`、`max_meshes` |
+| `views` | 截圖角度清單，**至少要有一個**。空的會在開工前擋下，因為沒有截圖就沒有東西可以審查 |
 | `views[].dir` | 從哪個方向看。選填 `up`（畫面上方）、`target`（看向哪一點）、`dist`（距離，公尺）、`axes`／`human`（false 就不顯示座標軸／人形。人形站在 -x 那一側，從 -x 看時會擋住模型，預設角度已經關掉） |
 | `views[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
 

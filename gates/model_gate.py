@@ -135,6 +135,7 @@ def check_spec(st, spec):
     for key, stat, label in (('max_triangles', 'triangles', '三角形數'), ('max_materials', 'materials', '材質數'), ('max_meshes', 'meshes', '網格數')):
         if key in checks:
             put(st[stat] <= checks[key], f'{label} {st[stat]}（上限 {checks[key]}）')
+    put(bool(spec.get('views')), f"截圖角度 {len(spec.get('views') or [])} 個（至少要有 1 個，不然沒有截圖可以審查）")
     put(st['nan_meshes'] == 0, f"含無效頂點的網格數 {st['nan_meshes']}（必須是 0）")
     return bad, good
 

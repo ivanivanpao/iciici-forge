@@ -63,6 +63,7 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'nohit': ('沒有碰撞被擋', False, '碰撞形狀數', {'py': edit(PY, HIT, 'pass')}),
     'crash': ('腳本出錯被擋', False, 'ZeroDivisionError', {'py': edit(PY, 'def build():', 'def build():\n    1/0')}),
     'tris': ('面數超標被擋', False, '三角形數', {'spec': edit(SPEC, '"max_triangles": 500', '"max_triangles": 10')}),
+    'noview': ('截圖角度清單是空的被擋（不會變成沒有截圖卻算通過）', False, '截圖角度 0 個', {'spec': json.dumps(dict(json.loads(SPEC), views=[]))}),
     'nomat': ('沒有材質被擋，中文訊息沒有變亂碼', False, 'Base：沒有材質', {'py': edit(PY, ", material('stone', (0.12, 0.13, 0.15))", '')}),
     'scale': ('縮放沒有套用被擋', False, '縮放沒有套用', {'py': edit(PY, '    return o\n', '    o.scale = (2, 1, 1)\n    return o\n')}),
     'net': ('腳本想連網：違規，而且沒有執行', False, 'urllib', {'py': "import urllib.request\nurllib.request.urlopen('https://example.invalid/')\n" + PY}),

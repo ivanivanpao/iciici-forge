@@ -53,7 +53,10 @@ def commit_all(msg='x', cwd=None):
     g('add', '-A', cwd=cwd); g('commit', '-m', msg, cwd=cwd)
 
 
-def spec_json(name, lo, hi, views=(), **more):
+ISO = {'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit'}
+
+
+def spec_json(name, lo, hi, views=(ISO,), **more):
     return json.dumps({'name': name, 'source': 'script', 'contract': {'bbox_min': lo, 'bbox_max': hi, 'collision': False, 'tolerance': 0.05},
                        'checks': {}, 'views': list(views), **more}, ensure_ascii=False)
 
@@ -62,9 +65,6 @@ def box_py(x, y, z, color=(0.3, 0.4, 0.5)):
     """建模腳本：一個置中的方塊，尺寸用 Godot 的 x、y（高）、z"""
     base = (TOWER / 'build_model.py').read_text('utf-8')
     return base[:base.index('def build():')] + f"def build():\n    box('Box', ({x}, {z}, {y}), (0, 0, 0), material('m', {color}))\n"
-
-
-ISO = {'name': '1-iso', 'dir': [1, 0.6, 1], 'dist': 'fit'}
 
 
 def png1x1():

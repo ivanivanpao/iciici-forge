@@ -1368,6 +1368,7 @@ def spec_problems(d):
     return bad
 
 
+NO_VIEWS = '截圖角度清單（views）是空的，沒有截圖可以審查。至少要有一個角度；從介面新增的模型預設有 6 個，寫法見 docs/conventions.md'
 REF_EXTS = ('.png', '.jpg', '.jpeg', '.webp')     # 參考圖支援的格式
 REF_MAX = 4                                         # 最多幾張（每輪開發者與審查者都會看，張數越多越花用量）
 REF_MAX_BYTES = 5 * 1024 * 1024                     # 每張大小上限
@@ -1461,6 +1462,9 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     if tool_problems():
         raise Unavailable('\n'.join(tool_problems()))
     problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)]
+    with contextlib.suppress(ValueError, AttributeError):   # JSON 寫錯的話上面已經說明了
+        if not json.loads(read(d / 'spec.json')).get('views'):
+            problems.append(f'models/{name}/spec.json：{NO_VIEWS}')
     if manual and not src.exists():
         problems.append(f'還沒有 models/{name}/{src.name}：請在 Blender 做好模型，存成這個檔名')
     if problems:
