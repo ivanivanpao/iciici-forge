@@ -88,6 +88,10 @@ python orchestrator.py status
 - `script`（預設）：AI 寫 `build_model.py`，反覆改到通過。
 - `manual`：你在 Blender 做好，存成 `models/<名稱>/source.blend`。跑 `model` 時不叫模型 AI，只檢查一次並給視覺審查者看；沒過就在報告列出問題，由你改完再跑一次。
 
+**粗模以外多做哪些步驟**：新增模型時勾選（展 UV、烘焙、貼圖、綁骨架、做動畫…），每一步可以選 AI 做、你做、用現成素材。四個快速選項是「道具、有花紋、會動、全部」。不需要的不用勾：塔、簡單道具都不勾；有木紋的箱子勾「有花紋」；會開的門只勾「做動畫」。規則和檢查項目見 [conventions.md](conventions.md#可選步驟steps)。
+
+有勾骨架或動畫的，會先做外形、通過後自動接著做動作，每一段各有自己的輪數上限；最少叫 4 次 AI（兩段各一次製作、一次審查）。
+
 **參考圖（選填）**：想讓 AI 照著某張圖做，把圖片放進 `models/<名稱>/`，檔名用 `ref` 開頭（例如 `ref.png`、`ref-side.jpg`）。
 - 格式 png／jpg／webp，最多 4 張、每張 5MB 以內；超過的會在終端機警告並略過，不會讓流程失敗。
 - 模型開發者每輪動手前會看；視覺審查者拿角度最接近的截圖比對整體輪廓、比例、配色，**不會**因為細節沒有照片那麼多就挑錯。
@@ -102,7 +106,7 @@ python orchestrator.py model axe                         # 真的跑
 
 - `model axe`：對 `models/axe/` 跑模型迴圈
 - `--dry-run`：AI 的部分用假回覆，關卡是真的跑（不消耗訂閱額度，但**這種通過不能發布**）
-- `--rounds N`：最多幾輪（不寫用 `model_max_rounds`）
+- `--rounds N`：最多幾輪（不寫用 `model_max_rounds`）；分外形、動作兩段的，每一段各算各的
 
 結束後看 `workspace/model-axe-<時間>/REPORT.md`。
 
@@ -122,11 +126,11 @@ python orchestrator.py model axe pickaxe shovel --rounds 3    # 照順序一個�
 ## 3. 人類檢查點：自己轉著看，再發布
 
 ```
-python orchestrator.py lab axe          # 開 Godot 檢視器視窗：拖曳旋轉、滾輪縮放，有格線與人形參考；關掉視窗就結束
+python orchestrator.py lab axe          # 開 Godot 檢視器視窗：拖曳旋轉、滾輪縮放，有格線與人形參考，按數字鍵播動作（0 停止）；關掉視窗就結束
 python orchestrator.py release axe      # 你滿意了才發布
 ```
 
-`release` 會檢查：最近一次迴圈是通過的、不是 dry-run、且通過之後來源檔（build_model.py 或 source.blend）、spec.json、spec.md、驗收清單（模型專屬的與 `checks/model-checklist.md`）、參考圖都沒有再被改動（新增或刪除參考圖也算）。任何一項不符就拒絕，並列出是哪些檔案。通過之後改了規格，就要重跑一次迴圈。
+`release` 會檢查：最近一次迴圈是通過的、不是 dry-run、且通過之後來源檔（build_model.py 或 source.blend，有動作的還有 motion.py 或 motion.blend）、spec.json、spec.md、驗收清單（模型專屬的與 `checks/model-checklist.md`）、`inputs/` 裡用到的檔案、參考圖都沒有再被改動（新增或刪除參考圖也算）。任何一項不符就拒絕，並列出是哪些檔案。通過之後改了規格，就要重跑一次迴圈。
 
 發布的是**審查過的那一份 `model.glb`**，不會重新匯出。發布時也會把當時的 `spec.md`、`spec.json` 存一份到 `models/_released/<名稱>/`，做遊戲時給 AI 看的是這份。之後你改工坊裡的 `spec.md`，不會影響已發布的版本。
 
@@ -258,7 +262,7 @@ python orchestrator.py export
 - 第一次要先下載 Godot 的匯出範本：Godot 選單「編輯器 > 管理匯出範本」，版本要跟你的 Godot 一樣。
 - 只有通過關卡 2（`run`），而且之後程式、接合規格、模型都沒再改過的版本才能匯出。遊戲資料夾有還沒 commit 的修改也會擋下。
 - 在暫時副本裡匯出，然後開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉），要印出 `BOOT_OK`、沒有任何錯誤才算成功。
-- 旁邊會有 `CREDITS.txt`：音效的來源和授權，加上 Godot 和它用到的元件的授權文字。給別人玩時要一起附上。圖片、模型、字型的來源工具不知道，請自己補。
+- 旁邊會有 `CREDITS.txt`：音效和模型素材（`inputs/SOURCES.md`）的來源和授權，加上 Godot 和它用到的元件的授權文字。給別人玩時要一起附上。你自己放進遊戲的圖片、字型，來源工具不知道，請自己補。
 - 成品在遊戲資料夾的 `build/<時間>/<專案名>.exe`，單一檔案，每次匯出一個新資料夾，不會蓋掉舊的。測試、驗收情境、GUT 不會包進去。
 - 要改圖示、版本等設定，用 Godot 改 `export_presets.cfg`；設定名稱要留著 `Windows Desktop`，`exclude_filter` 裡的 `test/*, acceptance/*, addons/gut/*` 不能拿掉。
 

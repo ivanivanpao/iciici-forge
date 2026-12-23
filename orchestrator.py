@@ -43,7 +43,7 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import (GLB_IMPORT, IMAGES_INSIDE, STEPS, WHO, asset_rows, input_problems, limit_problems, step_problems, steps_of,
+from model_steps import (GLB_IMPORT, IMAGES_INSIDE, MOTION, STEPS, WHO, animation_problems, animations, asset_rows, input_problems, limit_problems, step_problems, steps_of,
                          used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -878,7 +878,7 @@ def job_needs(cmd, names, project):
     if cmd == 'model' and len(set(names)) > 1:
         return {'resources': {f'queue:{project}'}, 'counted': False}          # 排隊本身不算，裡面的每個模型各算一個
     if cmd in ('model', 'lab'):
-        return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / SOURCES['script']] if cmd == 'model' else (),
+        return {'resources': {f'model:{project}/{names[0]}'}, 'exclude': [MODELS / names[0] / f for f in (SOURCES['script'], MOTION_SOURCES['script'])] if cmd == 'model' else (),
                 'locks': job_locks(cmd, names)}
     if cmd in ('code', 'run', 'gates', 'export', 'feedback'):
         return {'resources': {f'game:{project}'}, 'locks': job_locks(cmd, names)}                             # 同一個遊戲一次只能有一個工作
@@ -1387,7 +1387,7 @@ def spec_problems(d):
         bad.append('contract.collision 要是 true 或 false')
     if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
         bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
-    return bad + step_problems(spec) + limit_problems(spec) + input_problems(spec, d)
+    return bad + step_problems(spec) + limit_problems(spec) + animation_problems(spec)
 
 
 NO_VIEWS = '截圖角度清單（views）是空的，沒有截圖可以審查。至少要有一個角度；從介面新增的模型預設有 6 個，寫法見 docs/conventions.md'
@@ -1419,13 +1419,17 @@ def ref_images(d):
     return use, skip
 
 
-def steps_text(d):
+def steps_text(d, stage='full'):
     """給模型開發者看的步驟說明：只附上勾選的那幾步（agents/model-steps.md 的各節），和可以取用的素材"""
     steps = model_steps(d)
     if steps is None:
         return ''
+    if stage != 'full':
+        steps = {k: v for k, v in steps.items() if (k in MOTION) == (stage == 'motion')}
     guide = dict(re.findall(r'(?ms)^## (\w+)[^\n]*\n(.*?)(?=^## |\Z)', agent_md('model-steps.md')))
     L = ['', '', '# 這個模型要做的步驟'] + ([f'- {STEPS[k]}：{WHO[w]}' for k, w in steps.items()] or ['- 只做粗模，不能有圖片、骨架、動作'])
+    if stage == 'shape':
+        L.append('- 骨架和動作是下一段的事，現在不要做；要動的零件請做成分開的物件，原點放在轉軸上')
     files = [p.name for p in model_input_files(d) if p.name != 'SOURCES.md']
     if files:
         L += ['', '人類提供的檔案在 inputs/，工具已經先載入 Blender，腳本用檔名取用（不要自己讀檔）；可以先用 Read 開圖片來看：'] + [f"- `bpy.data.images['{f}']`" for f in files]
@@ -1461,39 +1465,105 @@ def gate_result(f):
     return res
 
 
-def gate_model(name, shots_dir, src=None):
-    """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir。src：要檢查的來源檔，不寫就是專案裡的那一份"""
+def gate_model(name, shots_dir, src=None, stage='full', shape=None):
+    """關卡 1A：回傳 gate-result.json 的內容。匯出的 model.glb、截圖都在 shots_dir。src：要檢查的來源檔，不寫就是專案裡的那一份。
+    stage：full 一次檢查全部、shape 只做外形、motion 只做動作（shape 是放通過的外形的資料夾）"""
     d = model_dir(name); src = src or source_file(d)
     fail = lambda e: {'ok': False, 'errors': [e], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
     if not src.exists():
         return fail(f'{src.name} 還不存在')
     f = Path(shots_dir) / 'gate-result.json'
     f.unlink(missing_ok=True)
-    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir), ROOT, gate_wait(1500), tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
+    rc, o = sh(gate_cmd('--source', src, '--spec', d / 'spec.json', '--out', shots_dir, '--stage', stage, *(['--shape', shape] if stage == 'motion' else [])), ROOT, gate_wait(1500), tool_env())     # 比關卡自己的逾時（Blender 600＋Godot 兩次各 180 秒）長
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return fail('模型關卡當掉：' + tail(o, 1500))
     return gate_result(f)
 
 
-def model_gate_guarded(name, shots_dir, src=None):
+def model_gate_guarded(name, shots_dir, src=None, stage='full', shape=None):
     """跑關卡，回傳 (結果, 被還原的檔案, 多出來的檔案)。
-    script：AI 寫的建模腳本會在 Blender 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案（連它自己的腳本都不能在這時候改）。
-    manual：不執行 .blend 裡的腳本，不需要保護；而且你可能正在 Blender 裡存檔，不能把你的檔案改回去"""
-    if source_kind(model_dir(name)) == 'manual':
-        return gate_model(name, shots_dir, src), [], []
+    腳本：AI 寫的建模腳本會在 Blender 裡執行，等於能執行任何程式，所以檢查期間也要保護檔案（連它自己的腳本都不能在這時候改）。
+    .blend：不執行 .blend 裡的腳本，不需要保護；而且你可能正在 Blender 裡存檔，不能把你的檔案改回去"""
+    src = src or source_file(model_dir(name))
+    if src.suffix == '.blend':
+        return gate_model(name, shots_dir, src, stage, shape), [], []
     protected = protect(protected_files)
     try:
-        g = gate_model(name, shots_dir, src)
+        g = gate_model(name, shots_dir, src, stage, shape)
     finally:
         reverted, added = protected.restore()
     return g, reverted, added
 
 
+# ---------- 兩段製作：先外形，再動作 ----------
+MOTION_SOURCES = {'script': 'motion.py', 'manual': 'motion.blend'}
+SHAPE_FILES = ('model.glb', 'shape.blend', 'shape.json')      # 通過的外形要留給第二段用的檔案
+
+
+def motion_by(d):
+    """第二段「動作」由誰做：script 是 AI 寫 motion.py，manual 是你在 Blender 做 motion.blend。
+    None 是沒有第二段：沒勾骨架、動畫，或 source 是 manual（全部在 source.blend，一次檢查）"""
+    steps = model_steps(d) or {}
+    who = steps.get('anim') or steps.get('rig')
+    return None if not who or source_kind(d) == 'manual' else 'script' if who == 'script' else 'manual'
+
+
+def motion_file(d):
+    by = motion_by(d)
+    return Path(d) / MOTION_SOURCES[by] if by else None
+
+
+def sources_same(d, rec):
+    """現在的來源檔是不是紀錄（發布、過關紀錄）裡的那一份"""
+    same = lambda f, h: f.exists() and sha256(f) == h
+    m = motion_file(d)
+    return same(source_file(d), rec.get('source_sha256') or rec.get('source_sha')) and (not m or same(m, rec.get('motion_sha256') or rec.get('motion_sha')))
+
+
+MOTION_SECTION = re.compile(r'(?ms)^## 動作[^\n]*\n.*?(?=^## |\Z)')
+
+
+def split_motion(text):
+    """把文字分成 (外形的部分, 「## 動作」那一節)：只改動作的說明或意見時，外形不用重做"""
+    return MOTION_SECTION.sub('', text), ''.join(MOTION_SECTION.findall(text))
+
+
+def shape_hashes(d, refs):
+    """外形那一段對照的東西各自的指紋：跟 spec_hashes 一樣，但不含只跟動作有關的部分"""
+    spec = json.loads(read(d / 'spec.json'))
+    spec.pop('pause_after_shape', None)
+    spec['steps'] = {k: v for k, v in spec['steps'].items() if k not in MOTION}
+    for part, keys in (('contract', ('animations',)), ('checks', ('motion', 'max_bones', 'max_stretch'))):
+        spec[part] = {k: v for k, v in (spec.get(part) or {}).items() if k not in keys}
+    return {**spec_hashes(d, refs), 'spec.json': fingerprint(json.dumps(spec, sort_keys=True)), 'spec.md': fingerprint(split_motion(read(d / 'spec.md'))[0]),
+            'human-feedback.md': fingerprint(split_motion(read(d / 'human-feedback.md'))[0])}
+
+
+def motion_inputs(d):
+    """只跟動作有關的東西的指紋：全部通過之後再跑一次，這裡有變才是「只重做動作」"""
+    m = motion_file(d)
+    return fingerprint(read(d / 'spec.json'), split_motion(read(d / 'spec.md'))[1], split_motion(read(d / 'human-feedback.md'))[1],
+                       sha256(m) if m.suffix == '.blend' and m.exists() else '')
+
+
+def passed_shape(name, refs, dry):
+    """最近一次紀錄裡通過的外形，現在還能不能直接用。回傳 (紀錄, 放檔案的資料夾)，不能用就是 (None, None)"""
+    d, st = model_dir(name), latest_model_run(name)
+    rec = (st or {}).get('shape')
+    if not rec or (st.get('dry_run') and not dry) or (d / 'reopen.md').exists() or not source_file(d).exists():
+        return None, None
+    f = WS / f"model-{name}-{st['run_id']}" / 'shape'
+    if (sha256(source_file(d)) != rec['source_sha'] or shape_hashes(d, refs) != rec['hashes'] or any(not (f / n).exists() or sha256(f / n) != h for n, h in rec['files'].items())
+            or (st['state'] == 'approved' and rec.get('motion_inputs') == motion_inputs(d))):      # 全部通過、什麼都沒改又再跑一次：是想整個重做
+        return None, None
+    return rec, f
+
+
 def make_model(name, max_rounds, dry, started=lambda run: None):
     """做一個模型，回傳 status。還不能開始就丟出錯誤：規格沒填好是 ValueError，找不到工具是 Unavailable。
-    started：真的開工時呼叫一次，參數是紀錄資料夾的名稱"""
+    started：真的開工時呼叫一次，參數是紀錄資料夾的名稱。
+    有勾骨架或動畫的分兩段：外形通過後就固定下來，再做動作；動作沒過只重做動作。每一段各有自己的輪數上限"""
     d = model_dir(name)
-    src = source_file(d)
     manual = source_kind(d) == 'manual'
     if tool_problems():
         raise Unavailable('\n'.join(tool_problems()))
@@ -1501,68 +1571,124 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     with contextlib.suppress(ValueError, AttributeError):   # JSON 寫錯的話上面已經說明了
         if not json.loads(read(d / 'spec.json')).get('views'):
             problems.append(f'models/{name}/spec.json：{NO_VIEWS}')
-    if manual and not src.exists():
-        problems.append(f'還沒有 models/{name}/{src.name}：請在 Blender 做好模型，存成這個檔名')
+    if manual and not source_file(d).exists():
+        problems.append(f'還沒有 models/{name}/{source_file(d).name}：請在 Blender 做好模型，存成這個檔名')
+    if not problems:
+        problems = [f'models/{name}/{e}' for e in input_problems(json.loads(read(d / 'spec.json')), d)]
     if problems:
         raise ValueError('\n'.join(problems))
-    rounds = 1 if manual else (max_rounds or CFG.get('model_max_rounds', 5))      # manual：只檢查一次，沒過由你自己改
+    by = motion_by(d)
+    rounds = max_rounds or CFG.get('model_max_rounds', 5)
     run_id, ws = new_run_dir(f'model-{name}-')
     (ws / 'messages').mkdir(); (ws / 'snapshots').mkdir()
     started(ws.name)
-    status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': src.name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
+    status = {'kind': 'model', 'name': name, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'source': source_file(d).name, 'source_sha': None, 'glb': None, 'dry_run': bool(dry)}
+    if by:
+        status.update(stage='shape', motion_source=motion_file(d).name, motion_sha=None)
     new_usage(status)
 
     def save():
         write_json(ws / 'status.json', status)
 
-    home_src, home_sha = src, sha256(src) if src.exists() else None      # 專案裡的來源檔，和開工時的內容
-    if JOB and not manual:                                  # 同時跑多個工作：AI 只改自己的副本
-        src = JOB.work / name / home_src.name
-        shutil.copytree(d, src.parent)
-    if src.exists() and not manual:
-        shutil.copy(src, ws / 'snapshots' / f'r00-{src.name}')
     cl = lambda: read(P / 'checks' / 'model-checklist.md') + '\n\n' + read(d / 'checklist.md')
-    feedback = ''
     reopen = d / 'reopen.md'
-    if reopen.exists():
-        feedback = '## 遊戲整合階段退件（來自驗收的缺陷）\n' + reopen.read_text('utf-8')
     reopen_was = read(reopen)
     # 開發者自己檢查用的指令：整行寫死，不開放其他參數；輸出放系統暫存區，放在模型資料夾會被當成「偷加檔案」
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
     self_dir = own_temp('', name=f'flow-gate-{PNAME}-m-{name}' if JOB else f'flow-gate-{name}')
     self_out = q(self_dir)
-    self_check = f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}"
-    prev = None                     # 上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
-    no_change = same_fail = 0       # 連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
+    stage = src = home_src = home_sha = self_check = prev = None
+    hand = False                    # 這一段的來源檔是不是你做的 .blend：只檢查一次，不叫 AI
+    turn = no_change = same_fail = 0        # 這一段第幾輪、連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
+    feedback = ''                   # 上一輪的回饋；prev 是上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
+
+    def enter(which):
+        """開始做其中一段：full 沒有分段、shape 外形、motion 動作"""
+        nonlocal stage, src, home_src, home_sha, self_check, prev, hand, turn, no_change, same_fail, feedback
+        stage, prev, feedback, turn, no_change, same_fail = which, None, '', 0, 0, 0
+        home_src = src = motion_file(d) if which == 'motion' else source_file(d)
+        hand = src.suffix == '.blend'
+        home_sha = sha256(src) if src.exists() else None    # 專案裡的來源檔，開工時的內容
+        if JOB and not hand:                                # 同時跑多個工作：AI 只改自己的副本
+            src = JOB.work / name / home_src.name
+            if not src.parent.exists():
+                shutil.copytree(d, src.parent, ignore=shutil.ignore_patterns('*.blend', '*.blend1'))
+        if src.exists() and not hand:
+            shutil.copy(src, ws / 'snapshots' / f'r{status["round"]:02d}-{src.name}')
+        self_check = (f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}" +
+                      (f' --stage {stage}' if stage != 'full' else '') + (f" --shape {q(ws / 'shape')}" if stage == 'motion' else ''))
+        if stage != 'full':
+            status['stage'] = stage
+        if reopen_was:
+            feedback = '## 遊戲整合階段退件（來自驗收的缺陷）\n' + reopen_was
+
+    def bring_back():
+        """把 AI 在副本裡做的搬回專案。你在途中自己改過的話不覆蓋，回傳 False"""
+        if src == home_src or not src.exists():
+            return True
+        with own_write(home_src):
+            if (sha256(home_src) if home_src.exists() else None) == home_sha:
+                shutil.copyfile(src, home_src)
+                return True
+        status['state'], status['conflict'] = 'error', True
+        status['error'] = (f'你在工作途中改了 models/{name}/{src.name}，所以沒有用 AI 的版本覆蓋。'
+                           f'AI 每一輪的版本在 workspace/{ws.name}/snapshots/，請自己決定要留哪一份，再重新做一次')
+        log('停下：', status['error'])
+        return False
+
+    def to_motion():
+        """外形已經通過：接著做動作。要先停下來就回傳停下的狀態"""
+        if json.loads(read(d / 'spec.json')).get('pause_after_shape') and not status.get('shape_reused'):
+            return 'shape_ok'
+        if by == 'manual' and not motion_file(d).exists():
+            return 'need_motion'
+        log('外形已通過並固定下來，接著做動作')
+        enter('motion')
+
+    enter('shape' if by else 'full')
+    stop = None
+    if by:
+        rec, folder = passed_shape(name, ref_images(d)[0], dry)
+        if rec:                                             # 上次外形過了、動作還沒過：不用重做，也不用重新審查
+            log('外形沿用上次通過的，不重做')
+            shutil.copytree(folder, ws / 'shape')
+            status.update(shape={k: v for k, v in rec.items() if k != 'motion_inputs'}, shape_reused=True, source_sha=rec['source_sha'])
+            stop = to_motion()
     try:
-        for rnd in range(1, rounds + 1):
+        for rnd in range(1, 10 ** 6):
+            if stop:
+                status['state'] = stop; break
+            turn += 1
             status['round'] = rnd; save()
-            log(f'===== 模型 {name}：第 {rnd} 輪 =====')
-            entry = {'round': rnd}
+            log(f"===== 模型 {name}：第 {rnd} 輪{ {'shape': '（外形）', 'motion': '（動作）'}.get(stage, '')} =====")
+            entry = {'round': rnd, **({'stage': stage} if by else {})}
             if JOB:
                 JOB.start_round()
             human = read(d / 'human-feedback.md')
+            if stage == 'shape':                      # 只跟動作有關的意見，留到做動作時才給
+                human = split_motion(human)[0]
             refs, ref_skip = ref_images(d)            # 每輪重讀：你在兩輪之間加的參考圖，下一輪就會用上
             for f, why in ref_skip:
                 log(f'  警告：參考圖 {f} {why}，這一輪略過（最多 {REF_MAX} 張、每張 {REF_MAX_BYTES // 1024 // 1024}MB 以內）')
             ref_text = ('\n\n# 參考圖\n這個資料夾裡有人類提供的參考圖：' + '、'.join(p.name for p in refs) +
                         '\n請先用 Read 工具逐一開啟來看。參考圖用來對照整體輪廓、比例與配色；跟 spec.md 衝突時以 spec.md 為準。') if refs else ''
 
-            if manual:                                # 你自己做的模型：不叫模型 AI，只檢查
+            if hand:                                  # 你自己做的：不叫模型 AI，只檢查
                 reverted, added, diff, after = [], [], '', sha256(src)
             else:
                 if src != home_src:                   # 規格、清單、參考圖可能在兩輪之間改過，副本跟著更新
                     for f in d.iterdir():
-                        if f.is_file() and f.name != src.name:
+                        if f.is_file() and f.name != src.name and f.suffix not in ('.blend', '.blend1'):
                             shutil.copyfile(f, src.parent / f.name)
                 before = read(src)
-                log('模型開發者工作中…')
-                prompt = (agent_md('model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d) + ref_text +
+                log('模型開發者工作中…' if stage != 'motion' else '動作開發者工作中…')
+                prompt = (agent_md('motion-dev.md' if stage == 'motion' else 'model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage) +
+                          (shape_text(ws / 'shape') if stage == 'motion' else '') + ref_text +
                           f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
-                          '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
-                # 開發者上工前才記下要保護的檔案（除了這個模型的 build_model.py，工具和專案的其他檔案都不准動）；
+                          '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {turn} 輪（最多 {rounds} 輪）。')
+                # 開發者上工前才記下要保護的檔案（除了這一段的腳本，工具和專案的其他檔案都不准動）；
                 # 每一輪重新記，你在兩輪之間改的規格、清單、意見才不會被誤還原
                 protected = protect(lambda: protected_files(exclude=[src]))
                 guard = {'allow_files': [src], 'commands': [self_check], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
@@ -1580,17 +1706,18 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
 
             inputs = model_inputs(after, d, cl(), refs)
             hashes = spec_hashes(d, refs)                  # 這一輪審查對照的規格與清單；通過時記進 status，發布時比對
+            shaped = shape_hashes(d, refs) if by else None
             if prev and inputs == prev['inputs'] and not reverted and not prev['tampered']:
                 log('這一輪沒有任何改動：沿用上一輪的檢查與審查結果，不再呼叫審查者（省 AI 用量）')
                 g, vis_out, code_out, glb = prev['g'], prev['vis'], prev['code'], prev['glb']
                 entry.update({k: prev['entry'][k] for k in ('gate', 'visual', 'code') if k in prev['entry']})
                 entry['skipped'] = True
             else:
-                log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…')
+                log('模型關卡：Blender 匯出、幾何檢查、多角度截圖…' if stage != 'motion' else '模型關卡：Blender 匯出、逐格量動作、拍連續圖…')
                 shots_dir = ws / 'shots' / f'r{rnd:02d}'
-                g, rev2, add2 = model_gate_guarded(name, shots_dir, src)
+                g, rev2, add2 = model_gate_guarded(name, shots_dir, src, stage, ws / 'shape')
                 reverted, added = sorted({*reverted, *rev2}), sorted({*added, *add2})
-                if src.exists() and sha256(src) != src_sha:       # 只有 manual 會發生（script 會被還原）：你在檢查途中存了檔
+                if src.exists() and sha256(src) != src_sha:       # 只有 .blend 會發生（腳本會被還原）：你在檢查途中存了檔
                     g['ok'] = False; g['errors'].append(f'檢查途中 {src.name} 又被存檔，結果不算數。請等檢查結束再存，然後重跑一次')
                 if rev2:                                          # 腳本每次執行都會再改一次，所以算關卡沒過，不能只還原就放行
                     g['ok'] = False; g['errors'].append('建模腳本執行時改了受保護的檔案（已還原）：' + '、'.join(rev2))
@@ -1603,10 +1730,10 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                         log('視覺審查者（只看截圖）…')
                         vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
                                                 {'spec.md': read(d / 'spec.md')}, cl(), dry, 'model_visual', refs,
-                                                f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。")
+                                                f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。" + STAGE_NOTE.get(stage, ''))
                         (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
                         entry['visual'] = verdict(vis_out)
-                    if CFG.get('model_reviewers', {}).get('code', False) and not manual:
+                    if CFG.get('model_reviewers', {}).get('code', False) and not hand:
                         log('程式審查者…')
                         code_out = code_review(diff, read(d / 'spec.md'), d, dry, 'model_code')
                         (ws / 'messages' / f'r{rnd:02d}-review-code.md').write_text(code_out, 'utf-8')
@@ -1638,72 +1765,113 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             (ws / 'messages' / f'r{rnd:02d}-feedback.md').write_text(feedback, 'utf-8')
 
             need = ['visual'] if CFG.get('model_reviewers', {}).get('visual', True) else []
-            need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) and not manual else []
+            need += ['code'] if CFG.get('model_reviewers', {}).get('code', False) and not hand else []
             approved = g['ok'] and all(entry.get(k) == 'APPROVED' for k in need) and not reverted
             entry['approved'] = bool(approved)
             status['history'].append(entry); save()
             log('本輪結果：', json.dumps(entry, ensure_ascii=False))
+            if approved and stage == 'shape':
+                (ws / 'shape').mkdir()
+                for n in SHAPE_FILES:
+                    shutil.copyfile(shots_dir / n, ws / 'shape' / n)
+                status.update(source_sha=src_sha, shape={'source_sha': src_sha, 'hashes': shaped, 'files': {n: sha256(ws / 'shape' / n) for n in SHAPE_FILES}})
+                save()
+                if not bring_back():
+                    break
+                stop = to_motion()
+                continue
+            if approved and stage == 'motion' and shaped != status['shape']['hashes']:      # 外形是照舊的規格通過的
+                status['state'], status['conflict'] = 'error', True
+                status['error'] = '做動作的途中，外形的規格、清單、意見或素材被改過，通過的外形已經不算數。請重新做一次'
+                log('停下：', status['error']); break
             if approved:
-                status['state'] = 'approved'; status['source_sha'] = src_sha; status['glb'] = glb; status['spec_hashes'] = hashes; break
+                status.update(state='approved', glb=glb, spec_hashes=hashes)
+                if stage == 'motion':
+                    status['motion_sha'] = src_sha; status['shape']['motion_inputs'] = motion_inputs(d)
+                else:
+                    status['source_sha'] = src_sha
+                break
             # 卡住偵測：比對「實際內容」，不比對 AI 評語（AI 每次用字都不同，比評語永遠不會判定卡住）
             fails = sorted(re.sub(r'[\\/]r\d{2}[\\/]', '/', x) for x in g['errors'] + g.get('violations', []) + g['failed_checks'])   # 去掉路徑裡的輪數
             no_change = no_change + 1 if entry.get('skipped') else 0
             same_fail = same_fail + 1 if (prev and fails and fails == prev['fails']) else 0
             prev = {'inputs': inputs, 'g': g, 'glb': glb, 'vis': vis_out, 'code': code_out, 'entry': entry, 'fails': fails,
                     'tampered': bool(JOB and reverted)}       # 同時跑多個工作時，審查者看到的清單可能正被別的工作偷改，結果不能沿用
-            if rnd > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
+            if hand:
+                status['state'] = 'needs_fix'; break          # 只檢查一次，沒過由你自己改
+            if turn > 1 and max(no_change, same_fail) + 1 >= CFG['stall_rounds']:
                 status['state'] = 'stalled'
                 status['stall_reason'] = (f'連續 {no_change + 1} 輪沒有任何改動' if no_change >= same_fail
                                           else f'連續 {same_fail + 1} 輪客觀檢查失敗的項目完全相同')
                 break
-        else:
-            status['state'] = 'max_rounds'
+            if turn >= rounds:
+                status['state'] = 'max_rounds'; break
     except Unavailable as e:                   # 沒登入、額度用完：再跑也沒用，停下來（受保護的檔案已經還原）
         status['state'] = 'error'; status['error'] = str(e)
         log('停下：', e)
-    if status['state'] == 'running':
-        status['state'] = 'max_rounds'
-    if manual and status['state'] not in ('approved', 'error'):
-        status['state'] = 'needs_fix'
     drop_temp(self_dir)
-    if src != home_src and src.exists():                    # 把 AI 做的搬回專案
-        with own_write(home_src):
-            if (sha256(home_src) if home_src.exists() else None) == home_sha:
-                shutil.copyfile(src, home_src)
-            else:
-                status['state'], status['conflict'] = 'error', True
-                status['error'] = (f'你在工作途中改了 models/{name}/{src.name}，所以沒有用 AI 的版本覆蓋。'
-                                   f'AI 每一輪的版本在 workspace/{ws.name}/snapshots/，請自己決定要留哪一份，再重新做一次')
-                log('停下：', status['error'])
+    if not status.get('conflict'):
+        bring_back()
     if status['state'] == 'approved' and reopen_was and read(reopen) == reopen_was:       # 途中又被退件的話不能當成處理完了
         done = d / f'reopen.done.{run_id}.md'
         with own_write(reopen, done):
             reopen.rename(done)                             # 退件已處理
     save()
-    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'error': '出錯停止', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}'}
-    L = [f"# 模型 {name}：{names.get(status['state'])}", '', f'執行編號：{run_id}', '']
+    (ws / 'REPORT.md').write_text(model_report(name, ws, status, hand, home_src, feedback), 'utf-8')
+    print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
+    notify(status['state'], ws / 'REPORT.md', f'模型 {name}', dry)
+    return status
+
+
+# 給視覺審查者的補充：分兩段時，這一次只看哪一段
+STAGE_NOTE = {'shape': '這一次只審查外形，骨架和動作還沒開始做，不要因為沒有動作而挑問題。',
+              'motion': '這一次只審查動作。外形已經通過並固定下來，不要挑外形、顏色。名稱是 anim- 開頭的圖是連續圖。'}
+
+
+def shape_text(folder):
+    """給動作開發者看的：外形裡有哪些物件（它看不到 .blend 的內容）"""
+    L = ['', '', '# 外形裡有哪些物件（Blender 座標，單位公尺）', '| 名稱 | 點數 | 父層 | 原點 | 最小角 | 最大角 |', '|---|---|---|---|---|---|']
+    L += [f"| {o['name']} | {o['vertices']} | {o['parent'] or '—'} | {o['origin']} | {o['min']} | {o['max']} |" for o in json.loads(read(folder / 'shape.json'))]
+    return '\n'.join(L + ['', '外形是 `build_model.py` 做的，可以用 Read 看它怎麼排列頂點，但不能改。'])
+
+
+def model_report(name, ws, status, hand, src, feedback):
+    """模型製作的報告（REPORT.md）。src：最後一段的來源檔"""
+    d, state, run_id = model_dir(name), status['state'], status['run_id']
+    names = {'approved': '通過，等你確認後發布', 'max_rounds': '達到輪數上限，仍未通過', 'stalled': '卡住', 'error': '出錯停止', 'needs_fix': f'沒過，請照下面的問題修改 {src.name}',
+             'shape_ok': '外形通過，先停下來等你看', 'need_motion': '外形通過，等你在 Blender 做動作'}
+    L = [f"# 模型 {name}：{names.get(state)}", '', f'執行編號：{run_id}', '']
     if status.get('stall_reason'):
         L += [f"卡住的原因：{status['stall_reason']}", '']
     if status.get('error'):
         L += ['停下的原因：', '```', status['error'], '```', '']
-    L += ['| 輪 | 有改動 | 關卡 | 視覺 | 程式 | 通過 |', '|---|---|---|---|---|---|']
+    if status.get('shape_reused'):
+        L += ['外形沿用上次通過的，這次沒有重做、也沒有重新審查。', '']
+    part = {'shape': '外形', 'motion': '動作'}
+    L += [f"| 輪 |{' 段落 |' if 'stage' in status else ''} 有改動 | 關卡 | 視覺 | 程式 | 通過 |", '|---|---|---|---|---|---|' + ('---|' if 'stage' in status else '')]
     for h in status['history']:
-        chg = '—（你自己做的）' if manual else '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無')
-        L.append(f"| {h['round']} | {chg} | {'過' if h.get('gate') else '不過'} | {h.get('visual', '—')} | {h.get('code', '—')} | {'過' if h['approved'] else '不過'} |")
-    if status['state'] == 'needs_fix':
-        L += ['', '## 要修的問題', '', feedback] + (['', '## 遊戲整合階段的退件內容', '', read(reopen)] if reopen.exists() else []) + [
-              '', '## 你現在要做的', '', f'1. 在 Blender 修改 `models/{name}/{src.name}` 並存檔（工具不會改你的檔案）', f'2. 再檢查一次：`python orchestrator.py model {name}`']
+        chg = '—（你自己做的）' if 'changed' not in h else '無（沿用上一輪結果）' if h.get('skipped') else ('有' if h.get('changed') else '無')
+        L.append(f"| {h['round']} |" + (f" {part[h['stage']]} |" if 'stage' in h else '') + f" {chg} | {'過' if h.get('gate') else '不過'} | {h.get('visual', '—')} | {h.get('code', '—')} | {'過' if h['approved'] else '不過'} |")
+    again = f'`python orchestrator.py model {name}`'
+    if state == 'needs_fix':
+        L += ['', '## 要修的問題', '', feedback] + (['', '## 遊戲整合階段的退件內容', '', read(d / 'reopen.md')] if (d / 'reopen.md').exists() else []) + [
+              '', '## 你現在要做的', '', f'1. 在 Blender 修改 `models/{name}/{src.name}` 並存檔（工具不會改你的檔案）', f'2. 再檢查一次：{again}']
+    elif state == 'shape_ok':
+        L += ['', '## 你現在要做的', '', f'1. 看外形：`python orchestrator.py lab {name}`，或看截圖 `workspace/{ws.name}/shots/`',
+              f'2. 滿意就接著做動作：{again}（外形不會重做）', f'3. 不滿意：把意見寫進 `models/{name}/human-feedback.md`，再跑同一個指令，會重做外形']
+    elif state == 'need_motion':
+        L += ['', '## 你現在要做的', '', f'1. 用 Blender 打開通過的外形 `workspace/{ws.name}/shape/shape.blend`', f'2. 做好骨架、動作，另存成 `models/{name}/motion.blend`。不要改形狀、材質和靜止時的位置',
+              f"3. 動作（Action）的名稱要跟規格一樣：{'、'.join(animations(json.loads(read(d / 'spec.json')))) or '（沒有動作，只綁骨架）'}", f'4. 檢查：{again}']
     else:
-        L += ['', '## 你現在要做的（人類檢查點）', '', f'1. 看截圖：`workspace/model-{name}-{run_id}/shots/`',
-              f'2. 自己轉著看：`python orchestrator.py lab {name}`（開檢視器視窗，可拖曳旋轉、滾輪縮放）',
+        redo = f'在 Blender 修改 `models/{name}/{src.name}`' if hand else f'把意見寫進 `models/{name}/human-feedback.md`'
+        L += ['', '## 你現在要做的（人類檢查點）', '', f'1. 看截圖：`workspace/{ws.name}/shots/`',
+              f'2. 自己轉著看：`python orchestrator.py lab {name}`（開檢視器視窗，可拖曳旋轉、滾輪縮放' + ('，按數字鍵播動作' if 'stage' in status else '') + '）',
               f'3. 滿意：`python orchestrator.py release {name}`（發布後遊戲才能用）',
-              f'4. 不滿意：' + (f'在 Blender 修改 `models/{name}/{src.name}`' if manual else f'把意見寫進 `models/{name}/human-feedback.md`') +
-              f'，重要的規則用 `python orchestrator.py add-check "…" --model {name}` 存起來，再跑一次']
+              f'4. 不滿意：' + redo + f'，重要的規則用 `python orchestrator.py add-check "…" --model {name}` 存起來，再跑一次']
+        if 'stage' in status and not hand:
+            L += ['   只想改動作的話，把意見寫在 `## 動作` 這個標題下面，外形就不會重做']
     L += usage_report(status['usage'])
-    (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
-    print('\n' + '=' * 60 + f'\n模型 {name} 流程結束：{status["state"]}｜報告：{ws / "REPORT.md"}\n' + '=' * 60)
-    notify(status['state'], ws / 'REPORT.md', f'模型 {name}', dry)
-    return status
+    return '\n'.join(L)
 
 
 def cmd_model(args):
@@ -1727,7 +1895,7 @@ def cmd_model(args):
 
 # ---------- 模型排隊：自動一個接一個做 ----------
 QUEUE_TEXT = {'waiting': '還沒輪到', 'running': '進行中', 'approved': '通過，等你確認後發布', 'max_rounds': '沒過（輪數用完）', 'stalled': '沒過（卡住）',
-              'needs_fix': '沒過，等你修改 source.blend', 'error': '出錯停止', 'not_ready': '沒做：還不能開始', 'removed': '沒做：你移除了', 'not_started': '沒做：排隊先停下了',
+              'needs_fix': '沒過，等你修改 .blend', 'shape_ok': '外形通過，等你看過再做動作', 'need_motion': '外形通過，等你做動作', 'error': '出錯停止', 'not_ready': '沒做：還不能開始', 'removed': '沒做：你移除了', 'not_started': '沒做：排隊先停下了',
               'stopped': '做到一半被停止'}
 
 
@@ -1955,6 +2123,9 @@ def cmd_release(args):
         sys.exit('這次通過紀錄是舊版工具產生的，沒有記下審查過的模型檔。請重新跑一次 model 迴圈。')
     if src.name != st['source'] or not src.exists() or sha256(src) != st['source_sha']:
         sys.exit(f"{st['source']} 在通過審查之後又被改動了，通過紀錄已失效。請重新跑一次 model 迴圈。")
+    m = motion_file(d)
+    if (m and m.name) != st.get('motion_source') or m and (not m.exists() or sha256(m) != st['motion_sha']):
+        sys.exit(f"{m.name if m else st['motion_source']} 在通過審查之後又被改動了，通過紀錄已失效。請重新跑一次 model 迴圈。")
     # 規格、驗收清單、參考圖也要跟通過時一樣：通過之後改了規格，那次審查對照的就不是現在的規格
     if 'spec_hashes' not in st:
         sys.exit('這次通過紀錄是舊版工具產生的，沒有記下當時的規格，無法確認規格之後有沒有被改。請重新跑一次 model 迴圈。')
@@ -1972,6 +2143,8 @@ def cmd_release(args):
     stats = json.loads(read(glb_file.parent / 'gate-result.json'))['stats']
     info = {'name': name, 'version': ver, 'sha256': glb['sha256'], 'source': src.name, 'source_sha256': st['source_sha'], 'spec_sha256': sha256(d / 'spec.json'),
             'released_at': datetime.datetime.now().isoformat(timespec='seconds'), 'approved_run': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'stats': stats}
+    if m:
+        info.update(motion_source=m.name, motion_sha256=st['motion_sha'])
     if 'asset' in (model_steps(d) or {}).values():
         info['assets'] = asset_rows(d)                     # 用到的素材來源和授權，匯出遊戲時寫進 CREDITS.txt
     with own_write(*(out / f for f in ('model.glb', 'spec.json', 'spec.md', 'release.json', 'history.jsonl'))):
@@ -2003,20 +2176,27 @@ def cmd_lab(args):
         sys.exit('\n'.join(tool_problems()))
     if not src.exists():
         sys.exit(f'{src.name} 還不存在，沒有模型可以看。')
-    glb = WS / f"model-{args.name}-{st['run_id']}" / st['glb']['file'] if st and st.get('glb') and st.get('source_sha') == sha256(src) else None
+    glb = WS / f"model-{args.name}-{st['run_id']}" / st['glb']['file'] if st and st.get('glb') and sources_same(d, st) else None
     if not (glb and glb.exists() and sha256(glb) == st['glb']['sha256']):
-        log(f'目前的 {src.name} 還沒通過檢查，先匯出一份來看…')
-        out = WS / 'lab' / args.name
-        with take_lock(f'lab {args.name}', **job_needs('lab', [args.name], PNAME)):
-            g, reverted, _ = model_gate_guarded(args.name, out)
-        for e in g['errors'] + g['violations'] + g['failed_checks']:
-            log('  檢查不過：' + e)
-        if reverted:
-            log('  警告：建模腳本改了受保護的檔案，已還原：' + '、'.join(reverted))
-        glb = out / 'model.glb'
+        out, by = WS / 'lab' / args.name, motion_by(d)
+        rec, shape = passed_shape(args.name, ref_images(d)[0], bool(st.get('dry_run'))) if by and st else (None, None)
+        stage = 'full' if not by else 'motion' if rec and motion_file(d).exists() else 'shape'
+        if stage == 'shape' and rec:
+            glb = shape / 'model.glb'
+            log('動作還沒做，先看通過的外形')
+        else:
+            now = motion_file(d) if stage == 'motion' else src
+            log(f"目前的 {now.name} 還沒通過檢查，先匯出一份來看…" + ('（只有外形，還沒有動作）' if stage == 'shape' else ''))
+            with take_lock(f'lab {args.name}', **job_needs('lab', [args.name], PNAME)):
+                g, reverted, _ = model_gate_guarded(args.name, out, now, stage, shape)
+            for e in g['errors'] + g['violations'] + g['failed_checks']:
+                log('  檢查不過：' + e)
+            if reverted:
+                log('  警告：建模腳本改了受保護的檔案，已還原：' + '、'.join(reverted))
+            glb = out / 'model.glb'
         if not glb.exists():
             sys.exit('模型匯出失敗，沒有東西可以看。')
-    log('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，關掉視窗就結束')
+    log('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，有動作的話按數字鍵播放；關掉視窗就結束')
     rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json'), ROOT, None, tool_env(), keep=True)
     if rc != 0:
         sys.exit('檢視器開啟失敗：' + tail(o, 1500))
@@ -2030,7 +2210,7 @@ def cmd_status(args):
         relt = '未發布'
         if rel:
             same = (RELEASED / d.name / 'model.glb').exists() and sha256(RELEASED / d.name / 'model.glb') == rel['sha256']
-            cur = source_file(d).exists() and sha256(source_file(d)) == rel.get('source_sha256')
+            cur = sources_same(d, rel)
             relt = f"v{rel['version']}" + ('（dry-run 假通過）' if rel.get('dry_run') else '') + ('' if same else '（發布檔被改動！）') + ('' if cur else '（工坊版本比發布版新）')
         print(f'  {d.name:12s} {source_kind(d):6s} 最近一次工坊迴圈：{run:10s} 發布：{relt}')
     print('遊戲用到的模型：', CFG.get('uses_models', []))
@@ -2092,11 +2272,22 @@ def contracts():
 
 
 def sync_contracts(game):
-    """把接合規格寫進遊戲（assets/models/contracts.json）：方塊照它產生，程式也從這裡讀尺寸"""
+    """把接合規格寫進遊戲（assets/models/contracts.json）：方塊照它產生，程式也從這裡讀尺寸。
+    用到會動的模型時，舊專案的 core/models.gd 還沒有播放動作的功能，一起換成新的（它是工具放的檔案）"""
     dst = Path(game) / 'assets' / 'models' / 'contracts.json'
     dst.parent.mkdir(parents=True, exist_ok=True)
     with dst.open('w', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(contracts(), ensure_ascii=False, indent=2) + '\n')
+    if needs_play(game):
+        shutil.copyfile(TEMPLATES / 'game' / 'core' / 'models.gd', Path(game) / 'core' / 'models.gd')
+
+
+OLD_MODELS_GD = {'ea479d89cf35323dc006a386334b149863b54790860eca15fee60a8b941c100a'}      # 工具以前放的 core/models.gd，沒被改過才能直接換掉
+
+
+def needs_play(game):
+    """用到會動的模型，但遊戲的 core/models.gd 還沒有 play()"""
+    return any(c.get('animations') for c in contracts().values()) and 'func play(' not in read(Path(game) / 'core' / 'models.gd')
 
 
 def sync_models(game):
@@ -2200,6 +2391,9 @@ def models_context(kind='run'):
     parts = []
     for m in CFG.get('uses_models', []):
         use = f'場景放 ModelSlot 節點並填 model_name = "{m}"，或程式用 Models.create("{m}")'
+        acts = contracts()[m].get('animations')
+        if acts:
+            use += f"；播動作用 Models.play(節點, 名稱)，有：{'、'.join(n + ('（循環）' if a['loop'] else '') for n, a in acts.items())}"
         if kind == 'code':
             parts.append(f"## 模型 {m}（{use}）\n" + read(MODELS / m / 'spec.md') + f"\n接合規格：{json.dumps(contracts()[m], ensure_ascii=False)}")
             continue
@@ -2781,6 +2975,8 @@ def game_problems(kind):
     for m in CFG.get('uses_models', []):
         d = MODELS / m
         bad += [f'models/{m}/spec.json：{e}' for e in (spec_problems(d) if (d / 'spec.json').exists() else ['檔案不存在（uses_models 列了它，但沒有這個模型）'])]
+    if not bad and needs_play(PROJECT) and hashlib.sha256(read(PROJECT / 'core' / 'models.gd').encode()).hexdigest() not in OLD_MODELS_GD:
+        bad.append('用到會動的模型，但 core/models.gd 沒有播放動作的 play()，而且被改過，工具不能直接換掉。請對照 templates/game/core/models.gd 把 play()、player()、_fake_clips() 加進去')
     if sounds_on():
         if SOUNDS_AUTOLOAD not in read(PROJECT / 'project.godot'):
             bad.append(f'project.godot 的 [autoload] 少了這一行：{SOUNDS_AUTOLOAD}')
@@ -3097,7 +3293,7 @@ def toast(title, text):
 
 
 STATE_TEXT = {'approved': '通過了，等你確認', 'max_rounds': '達到輪數上限，還沒通過', 'stalled': '卡住了，需要你看一下', 'error': '出錯停下了',
-              'needs_fix': '沒過，有問題要你修', 'feedback': '意見整理好了，等你逐條確認', 'blocked_on_model': '被模型擋住，要先處理模型'}
+              'needs_fix': '沒過，有問題要你修', 'shape_ok': '外形通過了，等你看過再做動作', 'need_motion': '外形通過了，等你在 Blender 做動作', 'feedback': '意見整理好了，等你逐條確認', 'blocked_on_model': '被模型擋住，要先處理模型'}
 
 
 def notify(state, report, what, dry=False):

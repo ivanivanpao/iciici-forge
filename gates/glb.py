@@ -68,12 +68,28 @@ def is_collision(name):
 
 
 def facts(path):
-    """模型裡有什麼：{images: [{name, sha256, width, height}], bones: 骨頭數, clips: [動作名稱]}"""
+    """模型裡有什麼：{images: [{name, sha256, width, height}], colored: 有沒有圖片當顏色, bones: 骨頭數, clips: {動作名稱: 秒數}}"""
     j, blob = load(path)
     return {'images': [{k: v for k, v in i.items() if k != 'data'} for i in images(j, blob)],
             'colored': any('color' in textures(j, m) for m in j.get('materials', [])),
             'bones': len({k for s in j.get('skins', []) for k in s['joints']}),
-            'clips': [a.get('name') or f'動作 {n}' for n, a in enumerate(j.get('animations', []), 1)]}
+            'clips': {a.get('name') or f'動作 {n}': max((j['accessors'][s['input']]['max'][0] for s in a['samplers']), default=0.0) for n, a in enumerate(j.get('animations', []), 1)}}
+
+
+def look(path):
+    """外觀的指紋 {網格名稱: 指紋}，另外有「圖片」：材質設定、UV、圖片內容。形狀由檢視器逐點比對，這裡比不會動到的部分"""
+    j, blob = load(path)
+    mats = [json.dumps({**m, 'textures': textures(j, m)}, sort_keys=True) for m in j.get('materials', [])]
+    out = {'圖片': '|'.join(i['sha256'] for i in images(j, blob))}
+    for n in j.get('nodes', []):
+        if 'mesh' in n:
+            parts = []
+            for p in j['meshes'][n['mesh']]['primitives']:
+                at, ix = p['attributes'], accessor(j, blob, p['indices']) if 'indices' in p else []
+                uv = accessor(j, blob, at['TEXCOORD_0']) if 'TEXCOORD_0' in at else []
+                parts.append(repr((mats[p['material']] if 'material' in p else '', len(ix), sorted((round(uv[i][0], 5), round(uv[i][1], 5)) for i in ix) if uv else [])))
+            out[n.get('name', '')] = hashlib.sha256('\n'.join(sorted(parts)).encode()).hexdigest()
+    return out
 
 
 def uv_report(path, tiling=False):

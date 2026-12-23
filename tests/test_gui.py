@@ -104,6 +104,13 @@ try:
     check('新增模型：步驟預設是空的（只做粗模）；搭配不起來的勾選會被拒絕，沒有建立資料夾', gspec['steps'] == {}
           and api('/api/newmodel', {'name': 'gm3', 'steps': {'texture': 'script'}})[0] == 400 and not (PJ / 'models' / 'gm3').exists()
           and {m['name']: m['steps'] for m in api('/api/overview')[1]['models']}.items() >= {'gm1': {}, 'handmade': None}.items())
+    api('/api/newmodel', {'name': 'gm3', 'steps': {'uv': 'script', 'texture': 'asset', 'anim': 'manual'}})
+    s3, m3 = json.loads((PJ / 'models' / 'gm3' / 'spec.json').read_text('utf-8')), next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'gm3')
+    check('新增模型：勾了做動畫、用素材的，會多出要填的動作、動作說明和 SOURCES.md；沒填好不會開工', '【' in next(iter(s3['contract']['animations'])) and '\n## 動作\n' in (PJ / 'models' / 'gm3' / 'spec.md').read_text('utf-8')
+          and m3['motion'] == {'file': 'motion.blend', 'exists': False} and '請先把圖片' in m3['inputs']['problems'][0] and O.spec_problems(PJ / 'models' / 'gm3'), (s3, m3))
+    code_, _ = api('/api/file', {'path': 'models/gm3/inputs/SOURCES.md', 'content': 'x'})
+    check('介面可以改 inputs/SOURCES.md，不能改 inputs/ 的其他檔案', code_ == 200 and api('/api/file', {'path': 'models/gm3/inputs/a.md', 'content': 'x'})[0] == 403)
+    rm(PJ / 'models' / 'gm3')
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8'); rm(PJ / 'models' / 'gm1'); rm(PJ / 'models' / 'gm2')
     check('S4 .blend 不能當文字開啟', api('/api/file?path=models/handmade/source.blend')[0] in (400, 403, 404))
 

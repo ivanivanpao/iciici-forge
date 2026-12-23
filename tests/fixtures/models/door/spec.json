@@ -1,0 +1,50 @@
+{
+  "name": "door",
+  "source": "script",
+  "steps": {
+    "anim": "script"
+  },
+  "ground_y": 0,
+  "contract": {
+    "bbox_min": [
+      0,
+      0,
+      -0.12
+    ],
+    "bbox_max": [
+      0.9,
+      2,
+      0.12
+    ],
+    "collision": false,
+    "tolerance": 0.02,
+    "animations": {
+      "open": {
+        "loop": false,
+        "seconds": [
+          0.5,
+          1.5
+        ]
+      },
+      "close": {
+        "loop": false,
+        "seconds": [
+          0.5,
+          1.5
+        ]
+      }
+    }
+  },
+  "checks": {},
+  "views": [
+    {
+      "name": "1-iso",
+      "dir": [
+        1,
+        0.6,
+        1
+      ],
+      "describe": "斜角"
+    }
+  ]
+}

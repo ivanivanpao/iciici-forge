@@ -93,9 +93,11 @@ if mode == 'acceptEdits':                       # 開發者
     if sc == 'model_tower':                     # 真的寫出一個會過關的模型（範例塔）
         (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
     name = (re.search(r'# 模型名稱\n(\S+)', prompt) or [None, ''])[1]
-    if sc == 'files':                           # 測試準備好這一輪要寫的檔案：FAKE_DEV/r<輪>/，沒有就什麼都不改
+    if sc == 'files':                           # 測試準備好這一輪要寫的檔案：FAKE_DEV/r<輪>/（動作開發者是 m<輪>/），沒有就什麼都不改
         import shutil
-        shutil.copytree(Path(os.environ['FAKE_DEV']) / f'r{rnd}', Path.cwd(), dirs_exist_ok=True) if (Path(os.environ['FAKE_DEV']) / f'r{rnd}').is_dir() else None
+        now = Path(os.environ['FAKE_DEV']) / f"{'m' if prompt.startswith('# 角色：動作開發者') else 'r'}{rnd}"
+        if now.is_dir():
+            shutil.copytree(now, Path.cwd(), dirs_exist_ok=True)
     if sc == 'par':                             # 同時跑多個工作：FAKE_TAMPER 指定的那一個會偷改驗收清單
         if name:
             (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')

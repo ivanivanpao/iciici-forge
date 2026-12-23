@@ -38,3 +38,41 @@ nt.links.new(t.outputs['Color'], nt.nodes['Principled BSDF'].inputs['Base Color'
 - 圖片一定要接到 `Principled BSDF` 的 `Base Color`。
 - 人類有提供圖片的話，一定要用它，不要自己重畫；沒有提供就用程式產生（用節點做花紋再烘焙，或直接寫 `image.pixels`）。
 - 自己寫 `image.pixels` 的圖片，寫完要 `image.pack()`。
+
+## rig 綁骨架
+- 骨頭數不能超過 `checks.max_bones`（沒寫是 80）。每個可見的點都要跟著至少一根骨頭，總權重是 1，最多 4 根。
+- 骨頭的頭放在關節上，父子關係跟著身體：臀部 → 脊椎 → 頭、手臂；臀部 → 腿。
+- 分段的身體（每個部位是分開的方塊）：一個部位只跟一根骨頭，權重 1，不會變形。
+```python
+data = bpy.data.armatures.new('Rig')
+rig = bpy.data.objects.new('Rig', data)
+bpy.context.scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode='EDIT')
+b = data.edit_bones.new('leg.L')
+b.head, b.tail = (0.1, 0, 0.85), (0.1, 0, 0)
+bpy.ops.object.mode_set(mode='OBJECT')
+man = bpy.data.objects['Man']
+man.vertex_groups.new(name='leg.L').add(range(40, 48), 1, 'REPLACE')      # 這 8 個點跟著左腿
+man.parent = rig
+man.modifiers.new('Armature', 'ARMATURE').object = rig
+```
+
+## anim 做動畫
+- 有骨架的：在 `rig.pose.bones[…]` 上加關鍵影格。骨頭的座標是它自己的：Y 沿著骨頭方向，X 是前後彎的軸。
+- 每個關鍵影格都把**全部**骨頭的旋轉和位置記下來，才不會殘留上一個動作的姿勢。
+- 沒有骨架的（門、風車、輪子）：直接轉動或移動物件。原點就是轉軸，不能移動原點。
+```python
+bpy.context.scene.render.fps = 30
+rig.animation_data_create()
+walk = bpy.data.actions.new('walk')
+rig.animation_data.action = walk                # 之後的 keyframe_insert 會寫進這個 action
+for frame in range(0, 31, 2):                   # 0～30 格是 1 秒；第 30 格跟第 0 格一樣，才能循環
+    for b in rig.pose.bones:
+        b.rotation_mode, b.rotation_euler, b.location = 'XYZ', (0, 0, 0), (0, 0, 0)
+    rig.pose.bones['leg.L'].rotation_euler.x = math.sin(frame / 30 * math.tau) * 0.5
+    for b in rig.pose.bones:
+        b.keyframe_insert('rotation_euler', frame=frame)
+        b.keyframe_insert('location', frame=frame)
+```
+- 走路時腿往前後擺，身體要跟著放低，腳才會踩在地上：放低的量大約是「腿長 ×（1 − cos 角度）」。

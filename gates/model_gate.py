@@ -74,11 +74,11 @@ def blender_cmd():
     return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / 'export_model.py'), '--']
 
 
-def export_glb(source, glb, log_file, spec):
+def export_glb(source, glb, log_file, spec, stage='full', shape=None):
     """用 Blender 檢查並匯出 .glb，回傳錯誤清單（空的代表成功）"""
     glb.unlink(missing_ok=True)
     try:
-        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb), str(Path(spec).resolve())], BLENDER_TIMEOUT, **NO_CONSOLE)
+        r = run_tree(blender_cmd() + [str(Path(source).resolve()), str(glb), str(Path(spec).resolve()), stage, *([str(Path(shape).resolve() / 'shape.blend')] if shape else [])], BLENDER_TIMEOUT, **NO_CONSOLE)
         log, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
@@ -94,14 +94,16 @@ def export_glb(source, glb, log_file, spec):
 # ---------- Godot 檢視器 ----------
 class Lab:
     """檢視器專案的一次性副本：每次用全新的，不會殘留上一個模型的匯入快取。用 with 開，結束自動刪掉"""
-    def __init__(self, glb):
-        self.glb = glb
+    def __init__(self, glb, shape=None):
+        self.glb, self.shape = glb, shape                    # shape：通過的外形，只審查動作時用來比對
 
     def __enter__(self):
         self.dir = own_temp('flow-lab-')
         shutil.copytree(HERE / 'godot_lab', self.dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot', 'incoming'))
         (self.dir / 'incoming').mkdir()
         shutil.copy(self.glb, self.dir / 'incoming' / 'model.glb')
+        if self.shape:
+            shutil.copy(self.shape, self.dir / 'incoming' / 'shape.glb')
         return self.dir
 
     def __exit__(self, *_):
@@ -141,6 +143,13 @@ def check_spec(st, spec):
     return bad, good
 
 
+def for_stage(spec, stage):
+    """只做外形的那一段：骨架、動畫還沒開始做，當成沒有勾"""
+    if stage != 'shape':
+        return spec
+    return {**spec, 'steps': {k: v for k, v in spec['steps'].items() if k not in MS.MOTION}, 'contract': {k: v for k, v in spec['contract'].items() if k != 'animations'}}
+
+
 def look_inside(spec, glb, out):
     """量 .glb 的內容，並把圖片和「有貼到模型的位置」交給檢視器去看圖片內容。沒有 steps 的舊規格不量，回傳 None"""
     steps = MS.steps_of(spec)
@@ -161,11 +170,11 @@ def look_inside(spec, glb, out):
     return m
 
 
-def check_steps(spec, m, inputs, pics):
-    """對照勾選的步驟檢查。m：look_inside() 量到的；inputs：你或素材提供的檔案；pics：檢視器看圖片量到的"""
+def check_steps(spec, m, inputs, lab, shape=None):
+    """對照勾選的步驟檢查。m：look_inside() 量到的；inputs：你或素材提供的檔案；lab：檢視器量到的；shape：(通過的外形, 這次的模型)"""
     if m is None:
         return [], []
-    steps, lim, f = MS.steps_of(spec), MS.limits(spec), m['facts']
+    steps, lim, f, st = MS.steps_of(spec), MS.limits(spec), m['facts'], lab['stats']
     bad, good = MS.unselected(steps, f), []
     if not bad:
         good.append('沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）')
@@ -176,7 +185,16 @@ def check_steps(spec, m, inputs, pics):
     if given and 'bake' not in steps:                            # 有勾烘焙的話，圖片可能是拿去烤進另一張圖
         bad.append(f"提供的圖片沒有用到：{'、'.join(given.values())}")
     parts = [MS.check_uv(lim, m['uv'])] if m['uv'] else []
-    parts += [MS.check_images(steps, lim, f, pics)] if f['images'] and m['uv'] else []
+    parts += [MS.check_images(steps, lim, f, lab.get('textures', {}))] if f['images'] and m['uv'] else []
+    if 'rig' in steps:
+        msg = [f"骨頭 {f['bones']} 根（上限 {lim['max_bones']}）"]
+        parts.append(([], msg) if f['bones'] <= lim['max_bones'] else (msg, []))
+    if 'anim' in steps:
+        ground = min(spec.get('ground_y', 0), st['bbox_min'][1])         # 靜止時就在地板下的模型（例如掛在下面的燈），從它自己的最低點算
+        parts += [MS.check_clips(spec, f), MS.check_motion(spec, max(st['size']), lab.get('clips', {}), ground)]
+    if shape:
+        old, new = map(GLB.look, shape)
+        parts.append(MS.check_same_shape({**lab['shape'], 'look': sorted(k for k in {*old, *new} if old.get(k) != new.get(k))}))
     return bad + [x for b, _ in parts for x in b], good + [x for _, g in parts for x in g]
 
 
@@ -184,6 +202,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
     ap.add_argument('--viewport', default='900x700'); ap.add_argument('--view', metavar='GLB')
+    ap.add_argument('--stage', choices=('full', 'shape', 'motion'), default='full', help='full 一次檢查全部；shape 只做外形，另存 shape.blend；motion 接著做動作')
+    ap.add_argument('--shape', metavar='資料夾', help='只做動作時：通過的外形放在哪裡（model.glb、shape.blend）')
     a = ap.parse_args()
     if a.view:
         errors = view(a.view, a.spec, a.viewport)
@@ -191,28 +211,32 @@ def main():
         return 1 if errors else 0
     if not a.source or not a.out:
         ap.error('要給 --source 和 --out（或用 --view 開檢視器）')
+    if (a.stage == 'motion') != bool(a.shape):
+        ap.error('--stage motion 要跟 --shape 一起用')
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)
-    spec = json.loads(Path(a.spec).read_text('utf-8'))
+    spec = for_stage(json.loads(Path(a.spec).read_text('utf-8')), a.stage)
+    shape = Path(a.shape).resolve() / 'model.glb' if a.shape else None
     res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
 
     if Path(a.source).suffix == '.py':
         res['violations'] = source_violations(a.source)          # 有違規就不執行，避免腳本真的去讀寫檔案或連網
     if not res['violations']:
-        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec)
+        res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec, a.stage, a.shape)
         if not res['errors']:
             inside = look_inside(spec, out / 'model.glb', out)
-            with Lab(out / 'model.glb') as lab:
+            with Lab(out / 'model.glb', shape) as lab:
+                (lab / 'spec.json').write_text(json.dumps(spec), 'utf-8')      # 只做外形時，跟原本的規格不一樣
                 imp = run_godot(lab, ['--import'], out / 'import.log')
                 res['errors'] += imp['errors']
                 if imp['ok']:
-                    g = run_godot(lab, ['--resolution', a.viewport, '--', f'--spec={Path(a.spec).resolve()}', f'--out={out}'], out / 'lab.log', r'LAB_OK', window=True)
+                    g = run_godot(lab, ['--resolution', a.viewport, '--', f'--spec={lab / "spec.json"}', f'--out={out}'], out / 'lab.log', r'LAB_OK', window=True)
                     res['errors'] += g['errors']
                     if g['ok']:
                         d = json.loads((out / 'lab.json').read_text('utf-8'))
                         res['stats'], res['shots'] = d['stats'], d['shots']
-                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, inside, MS.used_inputs(spec, Path(a.spec).parent), d.get('textures', {}))):
+                        for bad, good in (check_spec(d['stats'], spec), check_steps(spec, inside, MS.used_inputs(spec, Path(a.spec).parent), d, shape and (shape, out / 'model.glb'))):
                             res['failed_checks'] += bad; res['passed_checks'] += good
     res['ok'] = not res['errors'] and not res['failed_checks'] and not res['violations'] and res['stats'] is not None
     res['notes'] = NOTES

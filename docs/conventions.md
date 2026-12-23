@@ -29,7 +29,8 @@ game-dev-flow/                  ← 工具本身
 │   ├── export_gate.py          ← 匯出成執行檔，並開一次確認
 │   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案、或用 git 指令寫檔時，在執行之前就擋下
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
-│   ├── model-dev.md、reviewer-model-visual.md      ← 模型工坊用
+│   ├── model-dev.md、motion-dev.md、reviewer-model-visual.md      ← 模型工坊用
+│   ├── model-steps.md          ← 每個可選步驟的做法，只把有勾的附給模型開發者
 │   ├── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
 │   └── feedback.md             ← 把試玩意見整理成驗收條件
 ├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、game/（最小的 Godot 遊戲）
@@ -59,6 +60,7 @@ game-dev-flow/                  ← 工具本身
         │   │     checklist.md  ←   這個模型專屬的累積清單
         │   │     human-feedback.md  ← 你對這個模型的意見（第一次在介面編輯時才建立）
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
+        │   │     motion.py 或 motion.blend  ← 有勾骨架、動畫才有：第二段，AI 寫的腳本或你在 Blender 做的
         │   │     inputs/       ← （選用）你或素材提供的圖片，和 SOURCES.md（來源、作者、授權）
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
@@ -162,7 +164,7 @@ game-dev-flow/                  ← 工具本身
 | `rig` | 綁骨架 | |
 | `anim` | 做動畫 | 可以不綁骨架，例如會開的門 |
 
-**這些步驟正在分批加入，還沒做好的先不能勾**，工具會在開工前說明。
+**高模、拓撲還沒做好，先不能勾**，工具會在開工前說明。
 
 | 誰做 | 意思 |
 |---|---|
@@ -174,14 +176,57 @@ game-dev-flow/                  ← 工具本身
 - 搭配不起來的勾選，開工前就會停下，不會叫 AI。
 - **沒勾卻做了也不會過**：沒勾貼圖、烘焙卻有圖片，沒勾骨架卻有骨頭，沒勾動畫卻有動作。
 - 展 UV、烘焙、貼圖檢查：每個面都有 UV、沒有超出圖片範圍、沒有重疊、沒有拉長變形；圖片大小在上限內、不是空白、沒有漏烤的地方。有勾展 UV 時會多拍一張棋盤格（`uv-checker`）給審查者和你看。
+- 骨架、動畫檢查：見下面「會動的模型」。
 - 用 Blender 節點做的花紋（雜訊、波紋、漸層…）匯出後會不見，要先烘焙成圖片，沒烘焙會被擋。
 - **沒有 `steps` 的舊規格照原本的方式檢查**，通過和發布紀錄都還有效。替舊模型加上 `steps` 等於改規格，要重新過關、重新發布。
+
+### 會動的模型（骨架、動畫）
+
+勾了綁骨架或做動畫，製作會分成兩段：
+
+1. **外形**：跟平常一樣做到通過，然後固定下來。
+2. **動作**：接著寫 `motion.py`（AI）或等你做 `motion.blend`。動作沒過只重做動作，外形不重做、不重新審查。
+
+要有哪些動作寫在接合規格，**遊戲程式照它寫**，改了兩邊都要重新過關：
+
+```json
+"contract": {
+  "animations": {
+    "walk": { "loop": true, "seconds": [0.8, 1.2] },
+    "wave": { "loop": false, "seconds": [1.0, 2.0] }
+  }
+}
+```
+
+- 名稱用英文、數字、底線，開頭和結尾不能是 `loop`、`cycle`。要不要循環寫 `loop`，`seconds` 是最短和最長幾秒。
+- 每個動作的樣子寫在 `spec.md` 的 `## 動作` 這一節。**只改這一節，或只在 `human-feedback.md` 的 `## 動作` 寫意見，外形不用重做。**
+- 想先看外形再決定要不要做動作：在 spec.json 最外層加 `"pause_after_shape": true`。
+- `manual`（你做動作）：外形通過後，報告會寫要打開哪個 `shape.blend`，做完另存成 `models/<名稱>/motion.blend` 再跑一次。不能改形狀、材質和靜止時的位置。
+- 來源是 `source.blend` 的，骨架和動作都在同一個檔案裡，一次檢查。
+- 會走路的角色建議 `"collision": false`：模型裡的碰撞體不會跟著動，由遊戲照接合規格的尺寸做角色的碰撞。
+
+程式逐格量（每秒 30 格）的項目和容許值。不寫就照「模型最長的一邊 × 比例」；要改寫在 `checks.motion`，單位公尺，只有你能改：
+
+| 名稱 | 檢查什麼 | 比例 |
+|---|---|---|
+| `below_ground` | 最多可以低於地板多少 | 0.035 |
+| `loop_gap` | 循環的頭尾最多差多少（或平常一格的移動量） | 0.01 |
+| `jump` | 相鄰兩格最多移動多少 | 0.2 |
+| `outside` | 最遠可以超出靜止時的範圍多少 | 0.75 |
+
+```json
+"checks": { "max_bones": 80, "motion": { "below_ground": 0.05, "clips": { "dive": { "below_ground": 2 } } } }
+```
+
+另外也檢查：動作不多不少、長度和循環跟規格一致、真的有在動、每個點都有跟著骨頭、骨頭數上限、**靜止時的外形跟通過的外形完全相同**。每個動作會拍 6 個時間點拼成一張 `anim-<動作>.png`。
+
+程式量不出「手穿過身體」「動作不自然」，要靠審查者看連續圖，**最後請你在檢視器按數字鍵播放來看**。
 
 ## 遊戲的約定
 
 1. 主場景啟動完成時印 `BOOT_OK`，不能有任何 Godot 錯誤訊息。
 2. 所有隨機用固定種子的亂數，否則每輪截圖不同。
-3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
+3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。播動作用 `Models.play(節點, "walk")`，要等它播完寫 `await Models.play(節點, "wave").animation_finished`；用方塊代替時有同名、同長度的空動作。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
 5. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
 6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。

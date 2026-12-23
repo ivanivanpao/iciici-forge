@@ -1,6 +1,7 @@
 extends Node3D
 ## 模型檢視器：只有燈光、方格地板、座標軸、1.8 公尺人形和一個模型。
-## 自訂參數：--spec=<spec.json> --out=<輸出資料夾>。沒給 --out 就停在畫面上讓人看（左鍵拖曳旋轉、滾輪縮放）。
+## 自訂參數：--spec=<spec.json> --out=<輸出資料夾>。沒給 --out 就停在畫面上讓人看（左鍵拖曳旋轉、滾輪縮放、數字鍵播動作）。
+## 只審查動作時（incoming/ 裡另外有通過的外形 shape.glb）：不拍外形的角度，改成逐點比對外形有沒有變。
 
 var model: Node3D
 var camera := Camera3D.new()
@@ -9,6 +10,9 @@ var human := Node3D.new()
 var orbit := Vector2(0.8, 0.4)
 var orbit_dist := 5.0
 var interactive := false
+var player: AnimationPlayer        # 模型沒有動作就是 null
+var caption := Label.new()
+var home := {}                     # 每個零件靜止時的位置，播完動作要放回去
 var grid_cell := 1.0        # 地板每格幾公尺（給審查者看截圖時換算尺寸）
 
 func _ready() -> void:
@@ -26,15 +30,23 @@ func _ready() -> void:
 		return
 	model = packed.instantiate()
 	add_child(model)
+	for p: AnimationPlayer in model.find_children("*", "AnimationPlayer", true, false):
+		player = p
+		player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if args.has("out") else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	for n: Node3D in [model] + model.find_children("*", "Node3D", true, false):
+		home[n] = n.transform
 	_build_stage(float(spec.get("ground_y", 0.0)))
 	var st := _stats()
 	if not args.has("out"):
 		interactive = true
 		orbit_dist = maxf(_aabb().get_longest_axis_size() * 1.9, 0.5)
+		if player:
+			caption.text = "按數字鍵播放動作，0 停止\n" + "\n".join(Array(player.get_animation_list()).map(func(n: String) -> String: return "%d  %s" % [player.get_animation_list().find(n) + 1, n]))
 		return
 	var shots: Array = []
-	var views: Array = spec.get("views", [])
-	if spec.get("steps") is Dictionary and spec["steps"].has("uv"):
+	var shape_only: Dictionary = _same_shape()
+	var views: Array = spec.get("views", []) if shape_only.is_empty() else []
+	if shape_only.is_empty() and spec.get("steps") is Dictionary and spec["steps"].has("uv"):
 		views = views + [{"name": "uv-checker", "dir": [1, 0.6, 1], "dist": _aabb().size.length() * 1.5, "checker": true,
 			"describe": "檢查 UV 用：整個模型換成棋盤格，不是真正的顏色。格子應該接近正方形、大小差不多；拉長、歪斜、忽大忽小代表展得不好"}]
 	for v in views:
@@ -47,8 +59,13 @@ func _ready() -> void:
 		if get_viewport().get_texture().get_image().save_png(args["out"].path_join(file)) != OK:
 			push_error("截圖存檔失敗：" + file)
 		shots.append({"name": v["name"], "file": file, "describe": v.get("describe", "")})
+	_checker(false)
+	var clips := {}
+	for n in player.get_animation_list() if player else PackedStringArray():
+		clips[n] = _measure(n)
+		shots.append(await _sheet(n, args["out"]))
 	var f := FileAccess.open(args["out"].path_join("lab.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json"))}))
+	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json")), "clips": clips, "shape": shape_only}))
 	f.close()
 	print("LAB_OK shots=%d" % shots.size())
 	get_tree().quit()
@@ -60,6 +77,12 @@ func _process(_d: float) -> void:
 		camera.look_at_from_position(c + dir * orbit_dist, c)
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and player:
+		var n: int = e.keycode - KEY_0
+		if n == 0:
+			_rest()
+		elif n > 0 and n <= player.get_animation_list().size():
+			player.play(player.get_animation_list()[n - 1])
 	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		orbit += Vector2(e.relative.x, e.relative.y) * 0.01
 		orbit.y = clampf(orbit.y, -1.5, 1.5)
@@ -102,6 +125,155 @@ func _stats() -> Dictionary:
 		"triangles": tris, "meshes": _meshes().size(), "materials": mats.size(), "nan_meshes": nan_meshes, "grid_cell": grid_cell,
 		"collision_shapes": model.find_children("*", "CollisionShape3D", true, false).size(),
 	}
+
+## 每個頂點現在的位置（世界座標）。有骨架的照骨頭算；rest 是 true 就算骨架靜止時的位置
+func _points(root: Node3D, rest := false) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
+		var mats: Array[Transform3D] = []
+		if sk and m.skin:
+			for i in m.skin.get_bind_count():
+				var b := m.skin.get_bind_bone(i)
+				if b < 0:
+					b = sk.find_bone(m.skin.get_bind_name(i))
+				mats.append(sk.global_transform * (sk.get_bone_global_rest(b) if rest else sk.get_bone_global_pose(b)) * m.skin.get_bind_pose(i))
+		for s in m.mesh.get_surface_count():
+			var a := m.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			if mats.is_empty() or a[Mesh.ARRAY_BONES] == null:
+				out.append_array(m.global_transform * v)
+				continue
+			var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+			var n := bones.size() / v.size()
+			for i in v.size():
+				var p := Vector3.ZERO
+				for k in range(i * n, i * n + n):
+					if weights[k] > 0.0:
+						p += (mats[bones[k]] * v[i]) * weights[k]
+				out.append(p)
+	return out
+
+## 停止播放，每個零件和骨頭回到靜止時的位置
+func _rest() -> void:
+	player.stop()
+	for n: Node3D in home:
+		n.transform = home[n]
+	for sk: Skeleton3D in model.find_children("*", "Skeleton3D", true, false):
+		sk.reset_bone_poses()
+
+## 跟通過的外形逐點比對。沒有外形可以比（不是第二段）就回傳空的
+func _same_shape() -> Dictionary:
+	if not FileAccess.file_exists("res://incoming/shape.glb.import"):
+		return {}
+	var old := (load("res://incoming/shape.glb") as PackedScene).instantiate() as Node3D
+	add_child(old)
+	var a := _points(old)
+	var b := _points(model, true)
+	old.free()
+	var moved := absi(a.size() - b.size())
+	var most := 0.0
+	var same := moved == 0
+	for i in a.size() if same else 0:
+		var d := a[i].distance_to(b[i])
+		most = maxf(most, d)
+		moved += int(d > 0.001)
+	if moved == 0:
+		return {"moved": 0, "most": most}
+	# 點的順序不一樣（例如你在 Blender 重新存過）：改成找附近有沒有對應的點，兩邊都要找得到
+	moved = 0
+	most = 0.0
+	for pair: Array in [[a, b], [b, a]]:
+		var grid := {}
+		for p: Vector3 in pair[1]:
+			grid.get_or_add(Vector3i((p / 0.01).floor()), []).append(p)
+		for p: Vector3 in pair[0]:
+			var c := Vector3i((p / 0.01).floor())
+			var best := INF
+			for x in range(-1, 2):
+				for y in range(-1, 2):
+					for z in range(-1, 2):
+						for q: Vector3 in grid.get(c + Vector3i(x, y, z), []):
+							best = minf(best, p.distance_to(q))
+			if best > 0.001:
+				moved += 1
+				if best == INF:
+					for q: Vector3 in pair[1]:
+						best = minf(best, p.distance_to(q))
+				most = maxf(most, best)
+	return {"moved": moved, "most": most}
+
+## 逐格量一個動作（每秒 30 格）
+func _measure(clip: String) -> Dictionary:
+	var length := player.get_animation(clip).length
+	var frames := maxi(int(round(length * 30)), 1)
+	var box := _aabb()
+	var m := {"low": INF, "low_at": 0.0, "gap": 0.0, "jump": 0.0, "jump_at": 0.0, "outside": 0.0, "moved": 0.0}
+	var first: PackedVector3Array
+	var last: PackedVector3Array
+	player.play(clip)
+	for f in frames + 1:
+		var t := minf(length * f / frames, length - 0.0001)
+		player.seek(t, true)
+		var now := _points(model)
+		if f == 0:
+			first = now
+		var step := 0.0
+		for i in now.size():
+			var p := now[i]
+			if p.y < m["low"]:
+				m["low"] = p.y
+				m["low_at"] = t
+			m["outside"] = maxf(m["outside"], p.distance_to(p.clamp(box.position, box.end)))
+			m["moved"] = maxf(m["moved"], p.distance_to(first[i]))
+			if f > 0:
+				step = maxf(step, p.distance_to(last[i]))
+		if step > m["jump"]:
+			m["jump"] = step
+			m["jump_at"] = t
+		last = now
+	for i in first.size():
+		m["gap"] = maxf(m["gap"], first[i].distance_to(last[i]))
+	_rest()
+	return m
+
+## 一個動作拍 6 個時間點，拼成一張（3 欄 2 列，由左到右、由上到下）
+func _sheet(clip: String, out: String) -> Dictionary:
+	var length := player.get_animation(clip).length
+	var loops := player.get_animation(clip).loop_mode != Animation.LOOP_NONE
+	var area := AABB()
+	var times: Array[float] = []
+	for k in 6:
+		times.append(length * k / (6.0 if loops else 5.0))       # 循環的最後一格跟第一格一樣，不用重複拍
+	player.play(clip)
+	for t in times:
+		player.seek(minf(t, length - 0.0001), true)
+		var now := _points(model)
+		var b := AABB(now[0], Vector3.ZERO)
+		for p in now:
+			b = b.expand(p)
+		area = b if t == 0.0 else area.merge(b)
+	var c := area.get_center()
+	var size := get_viewport().get_visible_rect().size
+	var sheet := Image.create(int(size.x) / 2 * 3, int(size.y) / 2 * 2, false, Image.FORMAT_RGB8)
+	_set_view({"dir": [0.7, 0.3, 1], "target": [c.x, c.y, c.z], "dist": area.size.length() * 1.5, "axes": false, "human": false})
+	for k in 6:
+		player.seek(minf(times[k], length - 0.0001), true)
+		caption.text = "%s  %.2f s" % [clip, times[k]]
+		for i in 3:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.convert(Image.FORMAT_RGB8)
+		img.resize(int(size.x) / 2, int(size.y) / 2)
+		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(k % 3 * img.get_width(), k / 3 * img.get_height()))
+	caption.text = ""
+	_rest()
+	var file := "anim-%s.png" % clip
+	if sheet.save_png(out.path_join(file)) != OK:
+		push_error("截圖存檔失敗：" + file)
+	return {"name": "anim-" + clip, "file": file, "describe": "動作 %s（%.2f 秒，%s）的 6 個時間點，由左到右、由上到下，左上角寫著秒數。每一格的姿勢都要合理，連起來看得出是這個動作" % [clip, length, "循環" if loops else "播一次"]}
 
 ## 看圖片貼到模型上的部分：spread 是顏色的變化範圍（0 是整片同一色），missing 是沒有烤到（全黑或透明）的比例
 func _textures(path: String) -> Dictionary:
@@ -174,6 +346,12 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
 func _build_stage(ground_y: float) -> void:
 	add_child(camera)
 	camera.fov = 40
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	caption.position = Vector2(16, 10)
+	caption.add_theme_font_size_override("font_size", 28)
+	caption.add_theme_color_override("font_color", Color.BLACK)
+	layer.add_child(caption)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR

@@ -1,16 +1,23 @@
 """在 Blender 裡執行：把模型檢查後匯出成 .glb。AI 不能改這支。
 
-  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb> <spec.json>
+  blender --background --factory-startup --python-exit-code 1 --python export_model.py -- <來源> <輸出.glb> <spec.json> [<段落> [<外形的 shape.blend>]]
 
-來源是 .py（AI 寫的 build_model.py，要有 build()）或 .blend（人手動做的）。兩種走同一套檢查。
+來源是 .py（AI 寫的）或 .blend（人手動做的）。兩種走同一套檢查。
+段落：full（一次做完，沒寫就是這個）、shape（只做外形，另外存一份 shape.blend 給下一段用）、
+motion（來源是 .py 時，先打開外形的 shape.blend，再執行 motion.py 的 animate()）。
 結果最後一行印 MODEL_OK 或 MODEL_FAIL。
 """
 import json, runpy, sys, traceback
 from pathlib import Path
 import bpy
+from mathutils import Matrix
 
-src, out, spec_file = [Path(a).resolve() for a in sys.argv[sys.argv.index('--') + 1:][:3]]
-steps = json.loads(spec_file.read_text('utf-8')).get('steps')          # None：沒有 steps 的舊規格，照舊檢查
+args = sys.argv[sys.argv.index('--') + 1:]
+src, out, spec_file = [Path(a).resolve() for a in args[:3]]
+stage = args[3] if len(args) > 3 else 'full'
+spec = json.loads(spec_file.read_text('utf-8'))
+steps = spec.get('steps')                    # None：沒有 steps 的舊規格，照舊檢查
+clips = spec['contract'].get('animations') or {} if 'anim' in (steps or {}) and stage != 'shape' else {}
 
 # 帶得進 .glb 的材質節點。其他的（雜訊、波紋、漸層、凹凸…）只有 Blender 自己看得懂，匯出後會整個不見
 EXPORTABLE_NODES = {'OUTPUT_MATERIAL', 'BSDF_PRINCIPLED', 'EMISSION', 'BSDF_TRANSPARENT', 'MIX_SHADER', 'TEX_IMAGE', 'NORMAL_MAP', 'UVMAP', 'TEX_COORD', 'MAPPING',
@@ -23,6 +30,14 @@ def load_inputs():
         for f in sorted((spec_file.parent / 'inputs').iterdir()):
             if f.suffix.lower() in ('.png', '.jpg', '.jpeg'):
                 i = bpy.data.images.load(str(f)); i.name = f.name; i.pack()
+
+
+def is_collision(o):
+    return o.name.split('.')[0].endswith(('-colonly', '-convcolonly'))
+
+
+def armature_of(o):
+    return next((m.object for m in o.modifiers if m.type == 'ARMATURE' and m.object), None)
 
 
 def problems():
@@ -42,6 +57,17 @@ def problems():
             lost = lost_nodes(m)
             if lost:
                 bad.append(f"材質 {m.name}：節點花紋（{'、'.join(lost)}）匯出後會不見，要先烘焙成圖片，或改用單純的顏色")
+    if 'rig' in (steps or {}) and stage != 'shape':
+        for o in visible:
+            rig = armature_of(o)
+            if rig:
+                bones = {b.name for b in rig.data.bones if b.use_deform}
+                deform = {g.index for g in o.vertex_groups if g.name in bones}
+                loose = sum(not any(g.group in deform and g.weight > 0 for g in v.groups) for v in o.data.vertices)
+                if loose:
+                    bad.append(f'{o.name}：有 {loose} 個點沒有跟著任何骨頭（沒有權重），動起來會留在原地')
+            elif not (o.parent and o.parent.type == 'ARMATURE' and o.parent_type == 'BONE'):
+                bad.append(f'{o.name}：沒有綁到骨架（要有 Armature 修改器和權重，或把物件的父層設成某根骨頭）')
     return sorted(set(bad), key=bad.index)
 
 
@@ -59,27 +85,79 @@ def lost_nodes(m):
     return sorted({n.bl_label for n in [*seen.values(), *inside] if n.type not in EXPORTABLE_NODES})
 
 
-def is_collision(o):
-    return o.name.split('.')[0].endswith(('-colonly', '-convcolonly'))
+def settle_clips(rest):
+    """把每個動作整理成匯出程式一定看得到的樣子，並讓模型回到原本的姿勢。rest：做動作之前每個物件的位置。
+    循環的動作加上 -loop，Godot 匯入後會自動設成循環，並把 -loop 去掉"""
+    for a in list(bpy.data.actions):
+        base = a.name.removesuffix('-loop')
+        if base in clips:
+            a.name = base + ('-loop' if clips[base].get('loop') else '')
+    for o in bpy.context.scene.objects:
+        used = {(t.strips[0].action.name) for t in (o.animation_data.nla_tracks if o.animation_data else ()) if t.strips and t.strips[0].action}
+        for a in bpy.data.actions:
+            slot = next((s for s in a.slots if s.target_id_type == 'OBJECT' and (s.name_display == o.name or o in s.users())), None)
+            if slot and a.name not in used:
+                o.animation_data_create()
+                t = o.animation_data.nla_tracks.new(); t.name = a.name
+                t.strips.new(a.name, int(a.frame_range[0]), a).action_slot = slot
+        if o.animation_data:
+            for t in o.animation_data.nla_tracks:
+                t.mute = True                # 只是要讓匯出程式找得到，不要影響現在的姿勢
+            o.animation_data.action = None
+            if o.name in rest and rest[o.name][0] == o.parent:
+                o.matrix_basis = rest[o.name][1]
+        for b in o.pose.bones if o.type == 'ARMATURE' else ():
+            b.matrix_basis = Matrix()
+
+
+def places():
+    return {o.name: (o.parent, o.matrix_basis.copy()) for o in bpy.context.scene.objects}
+
+
+def describe():
+    """外形裡有哪些物件：給寫動作的人看的，它看不到 .blend 的內容。座標是 Blender 的"""
+    out = []
+    for o in bpy.context.scene.objects:
+        if o.type == 'MESH':
+            p = [o.matrix_world @ v.co for v in o.data.vertices]
+            out.append({'name': o.name, 'vertices': len(p), 'parent': o.parent.name if o.parent else None, 'origin': [round(x, 4) for x in o.matrix_world.translation],
+                        'min': [round(min(v[i] for v in p), 4) for i in range(3)], 'max': [round(max(v[i] for v in p), 4) for i in range(3)]})
+    return out
+
+
+def run_script(func):
+    ns = runpy.run_path(str(src), run_name='model')
+    if func not in ns:
+        raise RuntimeError(f'{src.name} 裡沒有 {func}()')
+    ns[func]()
 
 
 def main():
     if src.suffix == '.blend':
         bpy.ops.wm.open_mainfile(filepath=str(src), use_scripts=False)     # 不執行 .blend 內嵌的腳本
+        rest = places()
+    elif stage == 'motion':
+        bpy.ops.wm.open_mainfile(filepath=str(Path(args[4]).resolve()), use_scripts=False)
+        rest = places()
+        run_script('animate')
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)                   # 從空場景開始，結果才會每次一樣
         load_inputs()
-        ns = runpy.run_path(str(src), run_name='model')
-        if 'build' not in ns:
-            raise RuntimeError('build_model.py 裡沒有 build()')
-        ns['build']()
+        run_script('build')
+        rest = places()
+    if clips:
+        settle_clips(rest if src.suffix == '.py' else {})
     bpy.context.view_layer.update()
     bad = problems()
     if bad:
         print('MODEL_FAIL ' + '；'.join(bad), flush=True)
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True)
+    if stage == 'shape':
+        out.with_name('shape.json').write_text(json.dumps(describe(), ensure_ascii=False), 'utf-8')
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=str(out.with_name('shape.blend')), copy=True)
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True, export_anim_slide_to_zero=True)
     print(f'MODEL_OK {out.name}', flush=True)
     return 0
 

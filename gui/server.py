@@ -99,7 +99,7 @@ def shots_spec_path():
 
 
 MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md')
-MODEL_READONLY = ('build_model.py', 'reopen.md')
+MODEL_READONLY = ('build_model.py', 'motion.py', 'reopen.md')
 
 
 def resolve_file(rel, write=False):
@@ -289,16 +289,17 @@ def overview():
         st, rel = O.latest_model_run(name), O.released_info(name)
         r = None
         if rel:
-            rf, src = O.RELEASED / name / 'model.glb', O.source_file(d)
+            rf = O.RELEASED / name / 'model.glb'
             r = {'version': rel['version'], 'dry_run': bool(rel.get('dry_run')),
                  'tampered': not (rf.exists() and O.sha256(rf) == rel['sha256']),
-                 'newer': not (src.exists() and O.sha256(src) == rel.get('source_sha256'))}
+                 'newer': not O.sources_same(d, rel)}
+        mf = O.motion_file(d)
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
         models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
-                       'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
+                       'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
     proj = O.PROJECT
     sp = shots_spec_path()
     out.update({
@@ -571,6 +572,12 @@ SPEC_MD = """# 模型規格：{title}（{name}）
 png／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參考圖的哪些地方、哪些不用照做，例如：照 ref.png 的車頭形狀和紅色，輪子細節不用那麼多。）
 """
 
+SPEC_MD_MOTION = """
+## 動作
+【每個動作長什麼樣子、快慢、哪些零件在動；名稱要跟 spec.json 的 contract.animations 一樣。
+這一節（到下一個 ## 標題為止）只給做動作的那一段看，之後只改這裡，外形不用重做】
+"""
+
 SOURCES_MD = """# {title}用到的素材
 
 你自己做的檔案不用列。用到別人的素材，每個檔案寫一列；沒寫齊不能開工，匯出遊戲時會一起寫進 CREDITS.txt。
@@ -620,7 +627,9 @@ def new_model(b):
     if d.exists():
         raise ValueError(f'models/{name} 已經存在')
     d.mkdir(parents=True)
-    write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title))
+    write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title) + (SPEC_MD_MOTION if {'rig', 'anim'} & set(spec['steps']) else ''))
+    if 'anim' in spec['steps']:
+        spec['contract']['animations'] = {'【動作名稱，用英文，例如 walk】': {'loop': True, 'seconds': [0.8, 1.2]}}
     write_text(d / 'spec.json', json.dumps(spec, ensure_ascii=False, indent=2) + '\n')
     write_text(d / 'checklist.md', f'# {title}的專屬驗收清單（累積式）\n')
     if {'manual', 'asset'} & set(spec['steps'].values()):

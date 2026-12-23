@@ -1,0 +1,166 @@
+"""骨架、動畫、檢查動作：每一項故意做壞都要被擋，方塊人和門要能從製作走到遊戲裡播放。需要 GODOT、BLENDER、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化"""
+from common import *
+
+O = load_orch()
+import model_steps as MS
+FIX = REAL / 'tests' / 'fixtures' / 'models'
+def src(name, f): return (FIX / name / f).read_text('utf-8')
+def spec(name): return json.loads(src(name, 'spec.json'))
+
+
+MAN, DOOR = src('man', 'motion.py'), src('door', 'motion.py')
+def edit(text, *pairs):
+    for a, b in pairs:
+        assert text.count(a) == 1, a
+        text = text.replace(a, b)
+    return text
+
+
+# ---------- 規格：動作寫錯，開工前就說 ----------
+def why(anims, steps={'anim': 'script'}, **checks):
+    return '；'.join(MS.animation_problems({'steps': steps, 'contract': {'animations': anims}, 'checks': checks}))
+
+
+ok = {'loop': True, 'seconds': [1, 2]}
+check('規則：動作的名稱、循環、秒數寫錯會說明', not why({'walk': ok}) and '就要在 contract.animations' in why({}) and '只能用英文' in why({'走路': ok}) and '結尾不能是 loop' in why({'walk_loop': ok})
+      and '要寫成' in why({'walk': {'loop': True, 'seconds': [2, 1]}}) and '沒有勾「做動畫」' in why({'walk': ok}, {}))
+check('規則：動作容許值寫錯會說明', not why({'dive': ok}, motion={'jump': 1, 'clips': {'dive': {'below_ground': 2}}}) and '沒有這個動作' in why({'dive': ok}, motion={'clips': {'run': {}}})
+      and '沒有「speed」' in why({'dive': ok}, motion={'speed': 1}))
+
+# ---------- 關卡：先做好外形，再用各種動作接上去 ----------
+shapes = {n: gate_model(n, src(n, 'build_model.py'), spec(n), (), '--stage', 'shape') for n in ('man', 'door')}
+check('外形那一段：不用有骨架和動作就能過，並留下 shape.blend', all(r.get('ok') and (o / 'shape.blend').exists() for r, o in shapes.values()), [r for r, _ in shapes.values()])
+
+
+def motion(k, model, py, more={}):
+    s = spec(model); s.update(more)
+    return gate_model(k, py, s, (), '--stage', 'motion', '--shape', shapes[model][1], source='motion.py')
+
+
+STILL = "b['arm.R'].rotation_euler.z = -2.2 * min(1, f / 8, (40 - f) / 8)\n    b['arm.R'].rotation_euler.x = .25 * math.sin(f * .6)"
+CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文字, 模型, 腳本, 蓋掉規格的欄位)
+    'm-ok': ('方塊人的動作通過', True, '', 'man', MAN),
+    'd-ok': ('門沒有骨架也能做動作，通過', True, '', 'door', DOOR),
+    'less': ('少一個動作被擋', False, '少了這些動作：wave', 'man', edit(MAN, ("    clip(rig, 'wave', range(0, 41, 2), wave)\n", ''))),
+    'more': ('多一個規格沒有的動作被擋', False, '多了規格沒有的動作：jump', 'man', MAN + "    clip(rig, 'jump', range(0, 31, 2), walk)\n"),
+    'long': ('動作長度不對被擋', False, '動作 walk：2.00 秒', 'man', edit(MAN, ("range(0, 31, 2), walk", 'range(0, 61, 2), walk'))),
+    'seam': ('循環頭尾接不起來被擋', False, '循環的頭尾差', 'man', edit(MAN, ("range(0, 31, 2), walk", 'range(0, 24, 1), walk'), ('f / 30', 'f / 28'))),
+    'floor': ('腳穿到地板下被擋', False, '動作 walk：最低點 -0.', 'man', edit(MAN, ('-.85 * (1 - math.cos(s))', '-.85 * (1 - math.cos(s)) - .15'))),
+    'jump': ('突然跳動被擋', False, '相鄰兩格最多移動', 'man', edit(MAN, ("b['spine'].rotation_euler.x = math.sin(f / 60 * math.tau) * .03", "b['hips'].location.z = .8 if 30 <= f < 36 else 0"), ('range(0, 61, 5)', 'range(0, 61, 1)'))),
+    'still': ('根本沒有在動被擋', False, '幾乎沒有在動', 'man', edit(MAN, (STILL, 'pass'))),
+    'loose': ('有點沒有權重被擋', False, '有 4 個點沒有跟著任何骨頭', 'man', edit(MAN, ('range(i * 8, i * 8 + 8)', 'range(i * 8, i * 8 + (8 if i else 4))'))),
+    'moved': ('綁骨架時偷改外形被擋', False, '個點的位置跟通過的外形不同', 'man', edit(MAN, ("    rig = rig_up(bpy.data.objects['Man'])\n", "    rig = rig_up(bpy.data.objects['Man'])\n    bpy.data.meshes['Man'].vertices[20].co.z += .03\n"))),
+    'paint': ('做動作時改材質被擋', False, '外觀變了', 'man', MAN + "    bpy.data.materials['shirt'].node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0, 1, 0, 1)\n"),
+    'bones': ('骨頭太多被擋', False, '骨頭 7 根（上限 5）', 'man', MAN, {'checks': {'max_bones': 5}}),
+    'free': ('人類放寬某個動作的地板限制：通過', True, '', 'man', edit(MAN, ('-.85 * (1 - math.cos(s))', '-.85 * (1 - math.cos(s)) - .15')), {'checks': {'motion': {'clips': {'walk': {'below_ground': .5}}}}}),
+}
+done = gate_cases(CASES, motion)
+res, out_ = done['m-ok']
+check('關卡：每個動作有一張連續圖，不重拍外形的角度', [s['file'] for s in res.get('shots', [])] == ['anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and all((out_ / s['file']).stat().st_size > 20000 for s in res['shots']), res)
+import glb as GLB
+check('關卡：循環的動作由工具加上 -loop，Godot 才會自動循環', set(GLB.facts(out_ / 'model.glb')['clips']) == {'idle-loop', 'walk-loop', 'wave'})
+
+# ---------- 兩段流程：動作沒過只重做動作 ----------
+dev = TMP / 'dev'
+def dev_files(**rounds):
+    """假開發者每一輪要寫的檔案：r1 是外形第 1 輪，m1、m2 是動作第 1、2 輪"""
+    shutil.rmtree(dev, ignore_errors=True)
+    for r, (f, text) in rounds.items():
+        (dev / r).mkdir(parents=True); (dev / r / f).write_text(text, 'utf-8')
+
+
+md = add_model('man', src('man', 'spec.json'), None, '# 方塊人\n紅衣服\n\n## 動作\n走路要輕快\n')
+dev_files(r1=('build_model.py', src('man', 'build_model.py')), m1=('motion.py', CASES['floor'][4]), m2=('motion.py', MAN))
+clear_calls()
+rc, out = orch('model', 'man', '--rounds', '3', scenario='files', FAKE_DEV=str(dev))
+st, ws = last_run('model-man-')
+calls = fake_calls(); roles = ['審查' if c['tools'] == 'Read' else '動作' if c['prompt'].startswith('# 角色：動作開發者') else '外形' for c in calls]
+check('兩段：外形過了接著做動作；動作沒過只重做動作，外形沒有重新審查', st['state'] == 'approved' and roles == ['外形', '審查', '動作', '動作', '審查'] and [h['stage'] for h in st['history']] == ['shape', 'motion', 'motion'], (st, roles, out[-1500:]))
+check('兩段：動作開發者拿到外形的物件清單、做法和上一輪量到的數字', '| Man | 56 |' in calls[2]['prompt'] and 'keyframe_insert' in calls[2]['prompt'] and '動作 walk：最低點 -0.' in calls[3]['prompt']
+      and '骨架和動作是下一段的事' in calls[0]['prompt'], calls[2]['prompt'][-1500:])
+check('兩段：審查者看動作時只拿到連續圖，並知道不要挑外形', [f for f in calls[4]['files'] if f.endswith('.png')] == ['anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and '只審查動作' in calls[4]['shots_md'], calls[4]['files'])
+rep = (ws / 'REPORT.md').read_text('utf-8')
+check('兩段：報告分得出外形和動作', '| 1 | 外形 |' in rep and '| 3 | 動作 |' in rep, rep)
+
+# 全部過了，只改動作的說明：外形沿用
+(md / 'human-feedback.md').write_text('## 動作\n走路再快一點\n', 'utf-8')
+dev_files(m1=('motion.py', MAN + '    # 快一點\n'))
+clear_calls()
+rc, out = orch('model', 'man', scenario='files', FAKE_DEV=str(dev))
+st, _ = last_run('model-man-'); calls = fake_calls()
+check('只寫動作的意見：外形沿用上次通過的，只叫動作開發者和一次審查', st['state'] == 'approved' and st.get('shape_reused') and len(calls) == 2 and '走路再快一點' in calls[0]['prompt'], (st, len(calls), out[-800:]))
+rc, out = orch('release', 'man')
+info = json.loads((PJ / 'models' / '_released' / 'man' / 'release.json').read_text('utf-8')) if rc == 0 else {}
+check('方塊人：發布成功，紀錄裡有動作的來源檔', info.get('motion_source') == 'motion.py' and info.get('motion_sha256'), out[-400:])
+rc, out = orch('status')
+check('方塊人：status 沒有說工坊版本比較新', re.search(r'man\s+script\s+最近一次工坊迴圈：approved\s+發布：v1\n', out), out[-300:])
+old = (md / 'motion.py').read_text('utf-8')
+(md / 'motion.py').write_text(old + '\n', 'utf-8')
+rc, out = orch('release', 'man')
+check('通過之後 motion.py 又改過：不能發布', rc != 0 and 'motion.py' in out, out[-300:])
+(md / 'motion.py').write_text(old, 'utf-8')
+
+# 先停下來看外形；動作由你在 Blender 做
+ds = spec('door'); ds['pause_after_shape'] = True
+dd = add_model('door', json.dumps(ds, ensure_ascii=False), src('door', 'build_model.py'), '# 門')
+clear_calls()
+rc, out = orch('model', 'door', scenario='ok')
+st, ws = last_run('model-door-')
+check('規格設定先停：外形通過後停下來，還沒做動作', st['state'] == 'shape_ok' and len(fake_calls()) == 2 and '外形不會重做' in (ws / 'REPORT.md').read_text('utf-8'), (st, out[-400:]))
+ds['steps'] = {'anim': 'manual'}; ds.pop('pause_after_shape')
+(dd / 'spec.json').write_text(json.dumps(ds, ensure_ascii=False), 'utf-8')
+clear_calls()
+rc, out = orch('model', 'door', scenario='ok')
+st, ws = last_run('model-door-'); rep = (ws / 'REPORT.md').read_text('utf-8')
+check('動作由你做：外形沿用、沒有叫 AI，並說要打開哪個檔案、存成什麼', st['state'] == 'need_motion' and not fake_calls() and 'shape/shape.blend' in rep and 'motion.blend' in rep and 'open、close' in rep, (st, rep))
+(TMP / 'door_motion.py').write_text(DOOR, 'utf-8')
+code = ("import bpy,runpy;bpy.ops.wm.open_mainfile(filepath=%r);runpy.run_path(%r)['animate']();"
+        "[(setattr(o.animation_data,'action',None),setattr(o,'rotation_euler',(0,0,0))) for o in bpy.data.objects if o.animation_data];"
+        "[a.__setattr__('use_fake_user',True) for a in bpy.data.actions];bpy.ops.wm.save_as_mainfile(filepath=%r)") % (str(ws / 'shape' / 'shape.blend'), str(TMP / 'door_motion.py'), str(dd / 'motion.blend'))
+subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', '--python-expr', code], capture_output=True, stdin=subprocess.DEVNULL)
+clear_calls()
+rc, out = orch('model', 'door', scenario='ok')
+st, _ = last_run('model-door-')
+check('動作由你做：放好 motion.blend 就檢查並審查動作，沒有叫模型 AI', st['state'] == 'approved' and [c['tools'] for c in fake_calls()] == ['Read'], (st, out[-1500:]))
+rc, out = orch('release', 'door')
+check('門：發布成功', rc == 0, out[-400:])
+
+# ---------- 遊戲：先用方塊的假動作寫程式，再換真模型 ----------
+make_game(GAME)
+scene = GAME / 'main.tscn'
+scene.write_text(scene.read_text('utf-8').replace('model_name = "tower"', 'model_name = "man"')
+                 + '\n[node name="Door" type="Node3D" parent="."]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 0)\nscript = ExtResource("2")\nmodel_name = "door"\n', 'utf-8')
+(GAME / 'acceptance' / 'press_key.gd').write_text('''extends RefCounted
+
+func run(t) -> void:
+	var man: Node3D = t.scene().get_node("Tower")
+	var p := Models.play(man, "walk")
+	t.check(p != null and p.current_animation == "walk", "沒有在播走路")
+	t.check(p != null and p.get_animation("walk").loop_mode == Animation.LOOP_LINEAR and p.get_animation("wave").loop_mode == Animation.LOOP_NONE, "循環設定不對")
+	Models.play(man, "wave")
+	Models.play(t.scene().get_node("Door"), "open")
+	await t.frames(20)
+	t.check(p.current_animation == "wave", "揮手太早結束")
+	await t.frames(90)
+	t.check(not p.is_playing(), "揮手應該播完了")
+''', 'utf-8')
+old_api = (REAL / 'templates' / 'game' / 'core' / 'models.gd').read_text('utf-8')
+stripped = old_api[:old_api.index('## 播放模型的動作')] + old_api[old_api.index('func _placeholder'):old_api.index('	if c.get("animations"')] + '	return root\n'
+(GAME / 'core' / 'models.gd').write_text(stripped, 'utf-8', newline='\n')
+commit_all('方塊人和門')
+set_cfg(uses_models=['man', 'door'])
+O.set_project('t')
+check('舊專案的 core/models.gd 跟以前工具放的一樣：可以直接換新；被改過就說明，不覆蓋', O.game_problems('code') == [] and (
+      (GAME / 'core' / 'models.gd').write_text(stripped + '# 我改的\n', 'utf-8', newline='\n') and any('play()' in p for p in O.game_problems('code'))), O.game_problems('code'))
+g('checkout', '--', '.')
+shutil.move(PJ / 'models' / '_released', TMP / 'released')          # 模型還沒發布，也能先寫程式
+rc, out = orch('code', '--rounds', '1', scenario='game_ok')
+code_st, _ = last_run('code-')
+check('模型還沒發布：用到動作的程式，用方塊的假動作也能通過', code_st['state'] == 'approved', out[-1500:])
+rm(PJ / 'models' / '_released'); shutil.move(TMP / 'released', PJ / 'models' / '_released')          # 工具會自動補一個空的發布區
+g('merge', code_st['branch'])
+check('舊專案的 core/models.gd 在 AI 的分支上更新，合併後就有 play()', 'func play(' in (GAME / 'core' / 'models.gd').read_text('utf-8'))
+rc, out = orch('run', '--rounds', '1', scenario='ok')
+run_st = last_run('')[0] if rc == 0 else {'state': out}
+check('組合：真的方塊人和門在遊戲裡播放動作，通過', run_st['state'] == 'approved', out[-2000:])
+finish()

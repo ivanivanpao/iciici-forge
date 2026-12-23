@@ -483,6 +483,7 @@ const HELP = {
   'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
   'SOURCES.md': '用到別人的素材時，每個檔案一列：來源、作者、授權。沒寫齊不能開工；匯出遊戲時會寫進 CREDITS.txt。',
   'build_model.py': '在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。',
+  'motion.py': '綁骨架、做動作的程式。外形通過後由 AI 負責，介面上只能看不能改。',
   'reopen.md': '遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。',
   'shots.json': '遊戲的截圖清單：每張跑完哪個情境後拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
   'flow.config.json': '流程設定的原始檔。一般用「設定」分頁改就好。',
@@ -554,7 +555,7 @@ function goTab(t) { document.querySelector(`#nav button[data-tab="${t}"]`).click
 // ---------- 總覽 ----------
 function runText(run) {
   if (!run) return '<span class="muted">未跑過</span>';
-  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 source.blend', running: '進行中（或中途被停止）'};
+  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 .blend', shape_ok: '外形通過，等你看過再做動作', need_motion: '外形通過，等你做動作', running: '進行中（或中途被停止）'};
   const cls = run.state === 'approved' ? 'ok' : (run.state === 'running' ? 'muted' : 'bad');
   return `<span class="tag ${cls}">${names[run.state] || run.state}</span>` + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') + ` <span class="muted">${run.rounds} 輪</span>`;
 }
@@ -692,7 +693,8 @@ function pickModel(name) {
   renderModelHead();
   const files = [{label: 'spec.md 規格', path: `models/${name}/spec.md`}, {label: 'spec.json 檢查條件', path: `models/${name}/spec.json`},
     {label: 'checklist.md 專屬清單', path: `models/${name}/checklist.md`}, {label: 'human-feedback.md 你的意見', path: `models/${name}/human-feedback.md`},
-    ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}])];
+    ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}]),
+    ...(m && m.motion && m.motion.file === 'motion.py' ? [{label: 'motion.py 動作（AI 寫的，唯讀）', path: `models/${name}/motion.py`}] : [])];
   if (m && m.inputs) files.push({label: 'inputs/SOURCES.md 素材來源', path: `models/${name}/inputs/SOURCES.md`});
   if (m && m.reopen) files.push({label: 'reopen.md 退件內容（唯讀）', path: `models/${name}/reopen.md`});
   files.forEach(f => f.onSave = loadOverview);
@@ -703,6 +705,7 @@ function renderModelHead() {
   $('m-head').innerHTML = `<div class="card">
     <div class="card-head"><h2>${esc(m.name)}</h2>${m.in_uses ? '<span class="tag">遊戲用到</span>' : ''}</div>
     <dl class="kv"><dt>來源檔</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? '你在 Blender 做，工具只檢查' : 'AI 寫的建模腳本'} ${m.has_source ? '' : '<span class="tag warn">還沒有這個檔案</span>'}</dd>
+      ${m.motion ? `<dt>動作的檔案</dt><dd><code>${esc(m.motion.file)}</code> ${m.motion.file === 'motion.py' ? '外形通過後，AI 接著寫' : '外形通過後，你在 Blender 做（要打開哪個檔案，寫在製作紀錄裡）'} ${m.motion.exists ? '' : '<span class="tag">還沒有</span>'}</dd>` : ''}
       <dt>步驟</dt><dd>${m.steps === null ? '<span class="help">沒有設定（舊規格，照原本的方式檢查）</span>' : Object.entries(m.steps).map(([k, w]) => `<span class="tag">${esc(OV.steps.names[k] || k)}：${esc(OV.steps.who[w] || w)}</span>`).join(' ') || '只做粗模'}</dd>
       <dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
       <dt>發布</dt><dd>${relText(m.released)}</dd></dl>
@@ -732,12 +735,12 @@ function renderModelHead() {
       <p class="help" style="margin-top:10px">模型開發者與視覺審查者每一輪都會看這些圖。要參考哪些地方、哪些不用照做，寫在 spec.md；跟 spec.md 衝突時以 spec.md 為準。</p>`
     : `<p class="help">沒有參考圖。要給 AI 看的話，把圖片放進 <code>models/${esc(m.name)}/</code>，檔名用 ref 開頭（例如 ref.png、ref-side.jpg；png／jpg／webp，最多 4 張、每張 5MB 以內），再重新整理這個頁面。</p>`}</div>
     <div class="card"><h3>不滿意？</h3>
-    <p class="help">把意見寫進下方「human-feedback.md」再做一次；會一再出現的錯，存成永久規則：</p>
+    <p class="help">把意見寫進下方「human-feedback.md」再做一次${m.motion ? '（只跟動作有關的寫在 <code>## 動作</code> 標題下面，外形就不會重做）' : ''}；會一再出現的錯，存成永久規則：</p>
     <div class="row"><input type="text" id="m-check" style="flex:1;min-width:240px" placeholder="例如：刀口要與握柄平行，不是垂直">
       <button class="b" onclick="addCheck(CUR_MODEL,'m-check')">加入這個模型的清單</button></div></div>`;
 }
 // ---------- 模型排隊 ----------
-const Q_NAMES = {waiting: '還沒輪到', running: '進行中', approved: '通過', max_rounds: '沒過', stalled: '卡住', needs_fix: '等你修改', error: '出錯', not_ready: '還不能開始', removed: '已移除',
+const Q_NAMES = {waiting: '還沒輪到', running: '進行中', approved: '通過', max_rounds: '沒過', stalled: '卡住', needs_fix: '等你修改', shape_ok: '外形通過', need_motion: '等你做動作', error: '出錯', not_ready: '還不能開始', removed: '已移除',
   not_started: '沒做', stopped: '被停止'};
 let Q_ORDER = [];                          // 勾選的順序就是做的順序
 function renderQueue() {

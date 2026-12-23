@@ -38,7 +38,7 @@
 ```
 
 下面這些由 `checks/arch_check.py` 自動檢查，違反就不通過：
-- 只有 core/models.gd 能寫出 assets/models/；場景用 ModelSlot，程式用 Models.create("名稱")
+- 只有 core/models.gd 能寫出 assets/models/；場景用 ModelSlot，程式用 Models.create("名稱")；播動作用 Models.play(節點, "動作")
 - core/ 不能引用 entities/、systems/、ui/；entities/ 不能引用 systems/、ui/；systems/ 不能引用 ui/（反過來通知請用 signal）
 - 腳本之間不能有循環引用（A preload B，B 又 preload A）
 - Autoload 只能有 Models、Sounds 和 TestDriver

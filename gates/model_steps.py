@@ -3,15 +3,19 @@
   "steps": {"uv": "script", "texture": "asset"}      步驟: 誰做
 沒有 steps 的舊規格照舊檢查；{} 代表只做粗模，不能有貼圖、骨架、動作。
 """
+import re
 from pathlib import Path
 
 STEPS = {'high': '高模', 'retopo': '拓撲', 'uv': '展 UV', 'bake': '烘焙', 'texture': '貼圖', 'rig': '綁骨架', 'anim': '做動畫'}
 WHO = {'script': 'AI 寫腳本', 'manual': '你做', 'asset': '現成素材'}
-READY = ('uv', 'bake', 'texture')                                   # 已經做好、可以勾的步驟
+READY = ('uv', 'bake', 'texture', 'rig', 'anim')                                   # 已經做好、可以勾的步驟
 MOTION = ('rig', 'anim')                     # 第二段「動作」的步驟；其他都屬於第一段「外形」
 PRESETS = {'prop': ('道具', ()), 'pattern': ('有花紋', ('uv', 'bake', 'texture')), 'moving': ('會動', ('rig', 'anim')), 'all': ('全部', tuple(STEPS))}
 # 檢查的上限，寫在 spec.json 的 checks，沒寫就用這裡的；只有你能改
-LIMITS = {'max_texture': 1024, 'max_uv_overlap': 0.05, 'max_uv_stretch': 0.1, 'max_bake_missing': 0.01, 'uv_tiling': False}
+LIMITS = {'max_bones': 80, 'max_texture': 1024, 'max_uv_overlap': 0.05, 'max_uv_stretch': 0.1, 'max_bake_missing': 0.01, 'uv_tiling': False}
+# 動作的容許值，寫在 checks.motion，單位公尺；沒寫就照模型最長的一邊乘上這裡的比例。個別動作寫在 checks.motion.clips.<動作>
+MOTION_LIMITS = {'below_ground': (0.035, '低於地板'), 'loop_gap': (0.01, '循環的頭尾差'), 'jump': (0.2, '相鄰兩格的移動'), 'outside': (0.75, '超出靜止時的範圍')}
+CLIP_RE = re.compile(r'[A-Za-z][A-Za-z0-9_]*$')
 IMAGE_EXTS = ('.png', '.jpg', '.jpeg')       # inputs/ 裡可以放的圖片
 SOURCES_MD = 'SOURCES.md'
 SOURCES_HEAD = '| 檔案 | 來源（網址或怎麼來的） | 作者 | 授權 |\n|---|---|---|---|\n'
@@ -106,7 +110,7 @@ def input_problems(spec, d):
     if not manual and s.get('texture') in ('manual', 'asset'):
         pics = [p.name for p in used_inputs(spec, d) if p.suffix.lower() in IMAGE_EXTS]
         if not pics:
-            bad.append(f"「貼圖」由{WHO[s['texture']]}：請先把圖片（{'、'.join(IMAGE_EXTS)}）放進 inputs/")
+            bad.append(f"「貼圖」選了「{WHO[s['texture']]}」：請先把圖片（{'、'.join(IMAGE_EXTS)}）放進 inputs/")
         need += pics if s['texture'] == 'asset' else []
     rows = asset_rows(d)
     if manual and 'asset' in s.values() and not rows:
@@ -125,6 +129,47 @@ GLB_IMPORT = f'[remap]\n\nimporter="scene"\nimporter_version=1\ntype="PackedScen
 
 
 # ---------- 對照 .glb 的內容 ----------
+def animations(spec):
+    """要有哪些動作 {名稱: {loop, seconds}}：寫在接合規格裡，遊戲程式也照它"""
+    return (spec.get('contract') or {}).get('animations') or {} if 'anim' in (steps_of(spec) or {}) else {}
+
+
+def motion_limits(spec, clip, size):
+    """這個動作的容許值（公尺）。size：模型最長的一邊"""
+    m = (spec.get('checks') or {}).get('motion') or {}
+    own = {**m, **((m.get('clips') or {}).get(clip) or {})}
+    return {k: own.get(k, ratio * size) for k, (ratio, _) in MOTION_LIMITS.items()}
+
+
+def animation_problems(spec):
+    """接合規格的 animations 和 checks.motion 寫錯的地方"""
+    s, c = steps_of(spec), spec.get('contract')
+    a = c.get('animations') if isinstance(c, dict) else None
+    if s is None:
+        return []
+    if 'anim' not in s:
+        return ['contract.animations 有寫動作，但沒有勾「做動畫」'] if a else []
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not isinstance(a, dict) or not a:
+        return ['勾了「做動畫」就要在 contract.animations 寫有哪些動作，例如 {"walk": {"loop": true, "seconds": [0.8, 1.2]}}']
+    bad = []
+    for n, v in a.items():
+        if not CLIP_RE.match(n):
+            bad.append(f'contract.animations 的動作名稱「{n}」只能用英文字母、數字、底線，開頭要是字母')
+        elif re.match('loop|cycle', n, re.I) or re.search('(loop|cycle)$', n, re.I):
+            bad.append(f'contract.animations.{n}：名稱開頭或結尾不能是 loop、cycle（Godot 會自動當成循環），要不要循環寫在 loop')
+        t = v.get('seconds') if isinstance(v, dict) else None
+        if not isinstance(v, dict) or not isinstance(v.get('loop'), bool) or not (isinstance(t, list) and len(t) == 2 and all(map(num, t)) and 0 < t[0] <= t[1] <= 60):
+            bad.append(f'contract.animations.{n} 要寫成 {{"loop": true 或 false, "seconds": [最短, 最長]}}，秒數在 0 到 60 之間')
+    m = (spec.get('checks') or {}).get('motion', {})
+    if not isinstance(m, dict) or not isinstance(m.get('clips', {}), dict):
+        return bad + ['checks.motion 要是物件，例如 {"below_ground": 0.05, "clips": {"dive": {"below_ground": 2}}}']
+    for where, d in (('checks.motion', m), *((f'checks.motion.clips.{n}', d) for n, d in m.get('clips', {}).items())):
+        bad += [f'{where}.{k} 要是不小於 0 的數字（公尺）' for k in MOTION_LIMITS if isinstance(d, dict) and k in d and not (num(d[k]) and d[k] >= 0)]
+        bad += [f"{where} 沒有「{k}」，可以用的是 {'、'.join(MOTION_LIMITS)}" for k in d if k not in MOTION_LIMITS and k != 'clips'] if isinstance(d, dict) else [f'{where} 要是物件']
+    return bad + [f'checks.motion.clips.{n}：contract.animations 沒有這個動作' for n in m.get('clips', {}) if n not in a]
+
+
 def unselected(steps, facts):
     """沒勾的步驟卻出現在模型裡的東西。facts：glb.facts() 量到的內容"""
     if steps is None:
@@ -146,6 +191,8 @@ def missing(steps, facts):
         bad.append('勾了「烘焙」，模型裡卻沒有任何圖片')
     if 'texture' in steps and not facts['colored']:
         bad.append('勾了「貼圖」，卻沒有任何材質用圖片當顏色')
+    if 'rig' in steps and not facts['bones']:
+        bad.append('勾了「綁骨架」，模型裡卻沒有骨頭')
     return bad
 
 
@@ -175,3 +222,44 @@ def check_uv(lim, r):
         put(r['overlap'] <= lim['max_uv_overlap'], f"重疊 {r['overlap']:.1%}（上限 {lim['max_uv_overlap']:.0%}）")
     put(r['stretch'] <= lim['max_uv_stretch'], f"拉長變形超過 3 倍的面佔 {r['stretch']:.1%}（上限 {lim['max_uv_stretch']:.0%}）")
     return bad, good
+
+
+def check_clips(spec, facts):
+    """動作的名稱、長度、要不要循環跟接合規格一致，不多也不少"""
+    want, bad, good = animations(spec), [], []
+    have = {n.removesuffix('-loop'): (sec, n.endswith('-loop')) for n, sec in facts['clips'].items()}
+    miss, extra = [n for n in want if n not in have], [n for n in have if n not in want]
+    if miss:
+        bad.append(f"少了這些動作：{'、'.join(miss)}（有的是：{'、'.join(have) or '沒有任何動作'}）")
+    if extra:
+        bad.append(f"多了規格沒有的動作：{'、'.join(extra)}")
+    for n in want:
+        if n in have:
+            (sec, loop), (lo, hi) = have[n], want[n]['seconds']
+            (good if lo - 0.02 <= sec <= hi + 0.02 and loop == want[n]['loop'] else bad).append(
+                f"動作 {n}：{sec:.2f} 秒{'、循環' if loop else ''}（要求 {lo} ~ {hi} 秒{'、循環' if want[n]['loop'] else '、不循環'}）")
+    return bad, good
+
+
+def check_motion(spec, size, clips, ground):
+    """逐格量到的動作。clips：檢視器量的 {動作: {low, low_at, gap, jump, jump_at, outside, moved, stretch}}；size：模型最長的一邊；ground：地板或模型最低點"""
+    bad, good = [], []
+    for n, m in clips.items():
+        lim = motion_limits(spec, n, size)
+        put = lambda ok, msg: (good if ok else bad).append(f'動作 {n}：{msg}')
+        put(m['moved'] >= 0.002 * size, f"動的幅度最大 {m['moved']:.3f} 公尺" + ('，幾乎沒有在動' if m['moved'] < 0.002 * size else ''))
+        put(ground - m['low'] <= lim['below_ground'], f"最低點 {m['low']:.3f}，在第 {m['low_at']:.2f} 秒（最多可以低於 {ground:g} 公尺的地板 {lim['below_ground']:.3f} 公尺）")
+        if animations(spec).get(n, {}).get('loop'):
+            put(m['gap'] <= max(lim['loop_gap'], m['jump'] if m['jump'] <= lim['jump'] else 0), f"循環的頭尾差 {m['gap']:.3f} 公尺（上限 {lim['loop_gap']:.3f}，或平常一格的移動量）")
+        put(m['jump'] <= lim['jump'], f"相鄰兩格最多移動 {m['jump']:.3f} 公尺，在第 {m['jump_at']:.2f} 秒（上限 {lim['jump']:.3f}）")
+        put(m['outside'] <= lim['outside'], f"最遠超出靜止時的範圍 {m['outside']:.3f} 公尺（上限 {lim['outside']:.3f}）")
+    return bad, good
+
+
+def check_same_shape(r):
+    """做動作前後，外形一點都不能變。r：{moved: 位置不同的點數, most: 最多差幾公尺, look: [外觀不同的網格]}"""
+    if r['moved']:
+        return [f"做動作之後外形變了：有 {r['moved']} 個點的位置跟通過的外形不同，最多差 {r['most']:.3f} 公尺。靜止時的姿勢、位置要跟外形一樣"], []
+    if r['look']:
+        return [f"做動作之後外觀變了（材質、UV 或圖片）：{'、'.join(r['look'])}"], []
+    return [], ['靜止時的外形、材質跟通過的外形完全相同']
