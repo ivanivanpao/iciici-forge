@@ -146,6 +146,12 @@ try:
     check('S1 介面開檢視器：視窗開著時工作還在跑，沒有錯誤', j_['running'] and '檢視器已開啟' in j_['lines'][-1], j_['lines'][-5:])
     check('S1 檢視器開著時不能發布，訊息說得出原因', api('/api/cmd', {'cmd': 'release', 'name': 'handmade'})[0] == 400)
     api('/api/job/stop', {})
+    left = lambda: list((TMP / 'temp').glob('flow-lab-*/project.godot'))
+    def closed():                              # 檢視器還開著的話，它的暫存資料夾刪不掉
+        for f in left():
+            shutil.rmtree(f.parent, ignore_errors=True)
+        return not left()
+    check('S1 按停止：檢視器視窗也關掉', wait_for(closed, 10) if os.name == 'nt' else True)
     code_, ov_ = api('/api/overview')
     check('#16 介面總覽帶出目前專案與專案清單', code_ == 200 and ov_['project'] == 't' and ov_['projects'] == ['t'], ov_ and ov_.get('projects'))
     code_, r_ = api('/api/project/new', {'name': 't2', 'game': 'g2'})

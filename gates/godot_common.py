@@ -140,6 +140,14 @@ class Leash:
         self.job = None
 
 
+def leash_self():
+    """把自己也綁進去：自己一結束（包括出錯、被強制結束），從現在起開的所有程式都會被系統結束，連 keep=True 的視窗也是。
+    只給自動測試用，測試開的檢視器才不會留在你的畫面上"""
+    class Me:
+        _handle, pid, poll = -1, os.getpid(), staticmethod(lambda: None)        # -1：Windows 用來代表「自己這個程式」
+    Leash(Me)                                # 故意不放手：程式結束時系統會自動放
+
+
 def no_keyboard(leash, stop, sec=30):
     """截圖、測試時的遊戲視窗不接收真的鍵盤和滑鼠：你剛好在打字，才不會被當成玩家操作而誤判沒過。
     用 Windows 把視窗設成「停用」（EnableWindow），畫面照常畫；測試程式自己送出的模擬按鍵不經過視窗，照常有效。

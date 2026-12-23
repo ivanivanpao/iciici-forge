@@ -188,6 +188,9 @@ for keep in (True, False):
         subprocess.run(['taskkill', '/F', '/PID', BEAT.read_text().split()[0]], capture_output=True)
         check('（測試自己收掉那個視窗）', not beating())
 
+BEAT.unlink(missing_ok=True); p = subprocess.Popen([PY, '-c', code.replace('G.run_tree', 'G.leash_self(); G.run_tree') % True]); up = wait_for(BEAT.exists); only(p); p.wait(30); time.sleep(1)
+check('自動測試開的視窗（leash_self）：測試中斷就一起關掉，不會留在畫面上', up and not beating())
+
 rc, out = orch('model', 'nope')
 check('S2 鎖：工作出錯結束也會放掉鎖', rc != 0 and not LOCK.exists(), out)
 finish()

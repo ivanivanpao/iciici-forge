@@ -12,7 +12,8 @@ TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'    # 範例塔：真的
 FIXTURE_GAME = REAL / 'tests' / 'fixtures' / 'game'         # 按空白鍵計數、中間放一座塔的小遊戲（疊在遊戲範本上）
 PY = sys.executable
 sys.path.insert(0, str(REAL / 'gates'))
-from godot_common import drop_temp, own_temp
+from godot_common import drop_temp, leash_self, own_temp
+leash_self()                                                # 測試開的程式（包括檢視器視窗）跟著測試一起結束，測試失敗、中斷也一樣
 _tmp = own_temp('flow-test-', keep=True); TMP = _tmp.resolve()  # 這次測試的暫存資料夾。沒過會留著，一天後的下一次測試或工作會自動清掉
 (TMP / 'temp').mkdir()                                      # 工具自己的暫存檔也放在這次測試的資料夾裡：同時跑的幾組測試才不會看到彼此的檔案
 tempfile.tempdir = os.environ['TEMP'] = os.environ['TMP'] = str(TMP / 'temp')

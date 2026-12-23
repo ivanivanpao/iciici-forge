@@ -1170,7 +1170,8 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
             {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs', 'commands')} | {'hint': guard.get('hint', '')}))
     t0 = time.time()
     try:
-        r = run_tree(cmd, timeout, prompt, cwd=cwd, text=True, encoding='utf-8', errors='replace', env=env)
+        # 給它自己的隱藏主控台：claude.cmd 裡有中文路徑，Windows 照主控台的編碼讀；共用的主控台被別的程式改掉編碼，就會變成「找不到路徑」
+        r = run_tree(cmd, timeout, prompt, cwd=cwd, text=True, encoding='utf-8', errors='replace', env=env, **NO_CONSOLE)
     except subprocess.TimeoutExpired:
         add_usage(slot, None, time.time() - t0)
         return f'（{role} 逾時 {timeout} 秒，沒有輸出）\n'

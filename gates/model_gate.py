@@ -140,8 +140,8 @@ def view(glb, spec, viewport):
         imp = run_godot(lab, ['--import'], lab / 'import.log')
         if not imp['ok']:
             return imp['errors']
-        r = subprocess.run([godot_bin(), '--path', str(lab), '--resolution', viewport, '--', f'--spec={Path(spec).resolve()}'],
-                           capture_output=True, stdin=subprocess.DEVNULL, **NO_CONSOLE)
+        # 視窗跟著這支程式：協調器結束時不關（它用 keep 開這支），但你按「停止」把這支結束掉時，視窗一定會跟著關，不會變成沒人管的視窗
+        r = run_tree([godot_bin(), '--path', str(lab), '--resolution', viewport, '--', f'--spec={Path(spec).resolve()}'], **NO_CONSOLE)
         return [] if r.returncode == 0 else [f'檢視器結束時回傳碼 {r.returncode}：' + (r.stdout + r.stderr).decode('utf-8', 'replace')[-800:]]
 
 

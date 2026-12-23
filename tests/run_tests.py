@@ -14,7 +14,8 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'gates'))
-from godot_common import clean_temps
+from godot_common import clean_temps, leash_self
+leash_self()                                        # 你中途關掉它，正在跑的測試和它們開的視窗也一起結束
 clean_temps()                                       # 超過一天的測試副本（測試沒過時留下的）
 
 
