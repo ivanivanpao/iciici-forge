@@ -11,6 +11,7 @@ func _initialize() -> void:
 		if a.begins_with("--shots="):
 			folder = a.trim_prefix("--shots=")
 	lab = load("res://lab.tscn").instantiate()
+	lab.settings_file = folder.path_join("show.cfg")       # 不要動到你自己調的亮度
 	root.add_child(lab)
 	await _shot("open")
 	_key(KEY_RIGHT)
@@ -25,6 +26,23 @@ func _initialize() -> void:
 	_key(KEY_TAB)
 	_drag(MOUSE_BUTTON_MASK_LEFT, Vector2(40, 20))
 	await _shot("back")
+	for i in 5:
+		_key(KEY_DOWN)
+	await _shot("dark")
+	_key(KEY_TAB)
+	_key(KEY_UP)
+	await _shot("check2")
+	lab.queue_free()                                       # 關掉再開：要記得上次的亮度
+	await process_frame
+	lab = load("res://lab.tscn").instantiate()
+	lab.settings_file = folder.path_join("show.cfg")
+	root.add_child(lab)
+	await _shot("again")
+	for i in 30:
+		_key(KEY_UP)
+	await _shot("bright")
+	_key(KEY_R)
+	await _shot("reset")
 	FileAccess.open(folder.path_join("probe.json"), FileAccess.WRITE).store_string(JSON.stringify(log))
 	print("PROBE_OK")
 	quit()
@@ -49,4 +67,4 @@ func _shot(n: String) -> void:
 	root.get_texture().get_image().save_png(folder.path_join(n + ".png"))
 	var unshown := lab.find_children("*", "Label3D", true, false).filter(func(l: Label3D) -> bool: return not l.is_visible_in_tree())
 	log.append({"name": n, "axes": lab.axes.is_visible_in_tree(), "labels_hidden": unshown.size(), "human": lab.human.is_visible_in_tree(), "grid": lab.check_stage.is_visible_in_tree(),
-		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "caption": lab.caption.text})
+		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "brightness": lab.brightness, "caption": lab.caption.text})

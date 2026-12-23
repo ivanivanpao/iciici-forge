@@ -5,6 +5,7 @@ extends Node3D
 ## 只審查動作時（incoming/ 裡另外有通過的外形 shape.glb）：不拍外形的角度，改成逐點比對外形有沒有變。
 
 const GROUND := Color(0.36, 0.45, 0.33)        # 展示畫面的地面
+const SUN_ANGLE := Vector2(1.95, 0.75)         # 展示畫面一開始陽光從哪裡來：水平角、高度角
 
 var model: Node3D
 var camera := Camera3D.new()
@@ -17,7 +18,9 @@ var check_stage := Node3D.new()    # 檢查畫面的燈光和方格地板
 var show_stage: Node3D             # 展示畫面的太陽和地面；只有給人看時才建
 var show_env: Environment
 var sun: DirectionalLight3D
-var sun_angle := Vector2(1.95, 0.75)        # 陽光從哪裡來：水平角、高度角
+var sun_angle := SUN_ANGLE
+var brightness := 1.0              # 展示畫面的亮度，1 跟新遊戲的預設畫面一樣
+var settings_file := "user://show.cfg"      # 記住你調的亮度。在 Godot 自己的使用者資料夾，不在專案裡
 var player: AnimationPlayer        # 模型沒有動作就是 null
 var caption := Label.new()
 var edges: Array[Vector2i] = []
@@ -53,6 +56,9 @@ func _ready() -> void:
 		interactive = true
 		orbit_dist = maxf(_aabb().get_longest_axis_size() * 2.8, 0.5)
 		_build_show(float(spec.get("ground_y", 0.0)))
+		var saved := ConfigFile.new()
+		saved.load(settings_file)                   # 還沒有這個檔案、讀不懂，都是用 100%
+		_set_brightness(float(saved.get_value("show", "brightness", 1.0)))
 		_show(true)
 		return
 	var shots: Array = []
@@ -103,6 +109,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		_show(not show_stage.visible)
 	if e is InputEventKey and e.pressed and e.keycode in [KEY_LEFT, KEY_RIGHT]:
 		_turn_sun(Vector2(-0.1 if e.keycode == KEY_LEFT else 0.1, 0))
+	if e is InputEventKey and e.pressed and show_stage.visible and e.keycode in [KEY_UP, KEY_DOWN, KEY_R]:
+		if e.keycode == KEY_R:
+			sun_angle = SUN_ANGLE
+			_turn_sun(Vector2.ZERO)
+		_set_brightness(1.0 if e.keycode == KEY_R else brightness + (0.1 if e.keycode == KEY_UP else -0.1))
+		var save := ConfigFile.new()
+		save.set_value("show", "brightness", brightness)
+		save.save(settings_file)
+		_show(true)
 	if e is InputEventKey and e.pressed and player:
 		var n: int = e.keycode - KEY_0
 		if n == 0:
@@ -522,7 +537,6 @@ func _build_show(ground_y: float) -> void:
 	ground.position.y = minf(ground_y, b.position.y) - b.get_longest_axis_size() * 0.001      # 低一點點，模型的底面才不會跟地面閃爍；中心在原點的模型不會有一半埋在地下
 	show_stage.add_child(ground)
 	sun = DirectionalLight3D.new()
-	sun.light_energy = 0.85
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.05
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -536,7 +550,6 @@ func _build_show(ground_y: float) -> void:
 	show_env.sky.sky_material = sky
 	show_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	show_env.ambient_light_color = Color(0.85, 0.88, 0.95)
-	show_env.ambient_light_energy = 0.45
 	show_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	_turn_sun(Vector2.ZERO)
 
@@ -552,6 +565,13 @@ func _turn_sun(by: Vector2) -> void:
 	sky.ground_horizon_color = Color(far, 1.0)
 	sky.ground_bottom_color = Color(far, 1.0)
 
+## 展示畫面的亮度：陽光、環境光、天空一起變。30% 到 200%
+func _set_brightness(value: float) -> void:
+	brightness = clampf(snappedf(value, 0.1), 0.3, 2.0)
+	sun.light_energy = 0.85 * brightness
+	show_env.ambient_light_energy = 0.45 * brightness
+	show_env.background_energy_multiplier = brightness
+
 ## 切換展示畫面和檢查畫面
 func _show(on: bool) -> void:
 	show_stage.visible = on
@@ -560,10 +580,13 @@ func _show(on: bool) -> void:
 	human.visible = not on
 	camera.environment = show_env if on else null      # 相機自己的環境會蓋過檢查畫面的灰背景
 	get_viewport().msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_DISABLED
-	var lines := ["展示畫面（Tab：切到檢查畫面）", "左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光"] if on else ["檢查畫面（Tab：切到展示畫面）", "左鍵拖曳：旋轉　滾輪：縮放"]
+	var lines := ["展示畫面（Tab：切到檢查畫面）", "左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光", "↑ ↓：亮度（現在 %d%%）　R：陽光和亮度還原" % roundi(brightness * 100)] if on else ["檢查畫面（Tab：切到展示畫面）", "左鍵拖曳：旋轉　滾輪：縮放"]
 	if player:
 		lines.append("數字鍵：播放動作　0：停止")
 		for i in player.get_animation_list().size():
 			lines.append("%d  %s" % [i + 1, player.get_animation_list()[i]])
 	caption.text = "\n".join(lines)
 	caption.add_theme_font_size_override("font_size", 18)
+	caption.add_theme_color_override("font_color", Color.WHITE if on else Color.BLACK)        # 展示畫面會變亮變暗：白字加黑邊才都看得清楚
+	caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	caption.add_theme_constant_override("outline_size", 5 if on else 0)
