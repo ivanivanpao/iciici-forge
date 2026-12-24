@@ -3,7 +3,7 @@
   "steps": {"uv": "script", "texture": "asset"}      步驟: 誰做
 沒有 steps 的舊規格照舊檢查；{} 代表只做粗模，不能有貼圖、骨架、動作。
 """
-import base64, re
+import base64, json, re
 from pathlib import Path
 
 STEPS = {'high': '高模', 'retopo': '拓撲', 'uv': '展 UV', 'bake': '烘焙', 'texture': '貼圖', 'rig': '綁骨架', 'anim': '做動畫'}
@@ -77,6 +77,34 @@ def limit_problems(spec):
         if not ok:
             bad.append(f'checks.{k} 要是{" true 或 false" if isinstance(LIMITS[k], bool) else "不小於 0 的數字"}，收到 {v!r}')
     return bad
+
+
+VIEW_POINTS = {'dir': '從哪個方向看', 'target': '鏡頭看向哪一點', 'up': '畫面上方是哪個方向'}
+
+
+def view_problems(spec):
+    """截圖角度（views）寫錯或還沒填的地方。不先說的話，檢視器會直接出錯，看不出是哪一格"""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    views, bad = spec.get('views') or [], []
+    if not isinstance(views, list) or not all(isinstance(v, dict) and isinstance(v.get('name'), str) and v['name'] for v in views):
+        return ['views 要是清單，每一個角度寫成 {"name": "1-iso", "dir": [1, 0.6, 1], "describe": "應該看到什麼"}']
+    for v in views:
+        for k, what in VIEW_POINTS.items():
+            p, where = v.get(k), f"截圖角度「{v['name']}」的 {k}（{what}）"
+            if p is None and k != 'dir':
+                continue
+            hole = next(((i, x) for i, x in enumerate(p) if isinstance(x, str) and '【' in x), None) if isinstance(p, list) else None
+            if hole:
+                bad.append(f'{where}第 {hole[0] + 1} 格還沒填，現在是範本的「{hole[1]}」。請換成數字，單位公尺' + (eye_hint(spec) if '眼睛' in hole[1] else ''))
+            elif not (isinstance(p, list) and len(p) == 3 and all(map(num, p))) or k != 'target' and not any(p):
+                bad.append(f"{where}要是 3 個數字 [x, y, z]{'' if k == 'target' else '，不能都是 0'}，收到 {json.dumps(p, ensure_ascii=False)}")
+    return bad
+
+
+def eye_hint(spec):
+    """眼睛大約多高：人的眼睛在身高的 93% 左右。只給參考，由你填"""
+    top = ((spec.get('contract') or {}).get('bbox_max') or [None] * 3)[1:2]
+    return f'。這個模型高 {top[0]:g} 公尺，一般人的話大約填 {top[0] * .93:.2f}' if top and isinstance(top[0], (int, float)) and top[0] > 0 else ''
 
 
 # ---------- 你或素材提供的檔案：models/<名稱>/inputs/ ----------

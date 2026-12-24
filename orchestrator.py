@@ -47,7 +47,7 @@ if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
 import find_model as FM
 from model_steps import (GLB_IMPORT, HIGH_FILE, HIGH_TIMES, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, limits as step_limits, set_asset_rows,
-                         step_problems, steps_of, used_inputs)
+                         step_problems, steps_of, used_inputs, view_problems)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -1678,8 +1678,8 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
         raise Unavailable('\n'.join(tool_problems()))
     problems = [f'models/{name}/spec.json：{e}' for e in spec_problems(d)]
     with contextlib.suppress(ValueError, AttributeError):   # JSON 寫錯的話上面已經說明了
-        if not json.loads(read(d / 'spec.json')).get('views'):
-            problems.append(f'models/{name}/spec.json：{NO_VIEWS}')
+        spec = json.loads(read(d / 'spec.json'))
+        problems += [f'models/{name}/spec.json：{e}' for e in (view_problems(spec) if spec.get('views') else [NO_VIEWS])]
     if manual and not source_file(d).exists():
         problems.append(f'還沒有 models/{name}/{source_file(d).name}：請在 Blender 做好模型，存成這個檔名')
     if not problems:

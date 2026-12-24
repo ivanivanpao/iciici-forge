@@ -131,7 +131,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 | `ground_y` | 檢視器的地板高度，不寫是 0 |
 | `checks` | 選填：`max_triangles`、`max_materials`、`max_meshes` |
 | `checks` 的步驟上限 | 選填，不寫就用括號裡的：`max_texture` 圖片邊長（1024）、`max_uv_overlap` UV 重疊比例（0.05）、`max_uv_stretch` 變形的面佔多少（0.1）、`max_bake_missing` 沒烤到的比例（0.01）、`uv_tiling` 花紋刻意重複貼（false；設成 true 就不檢查超出範圍和重疊） |
-| `views` | 截圖角度清單，**至少要有一個**。空的會在開工前擋下，因為沒有截圖就沒有東西可以審查 |
+| `views` | 截圖角度清單，**至少要有一個**。空的會在開工前擋下，因為沒有截圖就沒有東西可以審查。`dir`、`target`、`up` 還是範本的【】，或不是 3 個數字，也會在開工前說是哪一個角度的第幾格 |
 | `views[].dir` | 從哪個方向看。選填 `up`（畫面上方）、`target`（看向哪一點）、`dist`（距離，公尺）、`axes`／`human`（false 就不顯示座標軸／人形。人形站在 -x 那一側，從 -x 看時會擋住模型，預設角度已經關掉） |
 | `views[].describe` | 這張圖應該看到什麼（給視覺審查者對照） |
 

@@ -254,9 +254,10 @@ def main():
     home = Path(a.home or Path(a.spec).parent).resolve()
     res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
 
-    if Path(a.source).suffix == '.py':
+    res['errors'] = MS.view_problems(spec)
+    if not res['errors'] and Path(a.source).suffix == '.py':
         res['violations'] = source_violations(a.source)          # 有違規就不執行，避免腳本真的去讀寫檔案或連網
-    if not res['violations']:
+    if not res['errors'] and not res['violations']:
         res['errors'] = export_glb(a.source, out / 'model.glb', out / 'blender.log', a.spec, a.stage, a.shape, home)
         high = None
         if not res['errors'] and 'high' in (MS.steps_of(spec) or {}) and a.stage != 'motion':
