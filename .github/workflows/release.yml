@@ -1,0 +1,56 @@
+# 發布新版：推上 v 開頭的標籤（例如 v0.2.0）就會在一台全新的 Windows 上試裝、跑測試，都過了才建立「草稿」發布。
+# 草稿別人看不到，也不會收到更新；到 GitHub 的 Releases 頁看過、按 Publish 才算發布。步驟見 docs/install.md
+# 只想試裝、不發布：推上 try- 開頭的標籤（例如 try-1）
+name: 發布
+on:
+  push:
+    tags: ['v*', 'try-*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 做安裝檔
+        run: |
+          $v = (Get-Content release.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -like 'v*' -and $env:GITHUB_REF_NAME -ne "v$v") { throw "標籤是 $env:GITHUB_REF_NAME，release.json 寫的是 $v" }
+          New-Item -ItemType Directory out | Out-Null
+          git -c core.autocrlf=false archive --format=zip --prefix=iciici-forge/ -o "out/iciici-forge-$v.zip" HEAD
+          if ($LASTEXITCODE) { throw 'git archive 失敗' }
+          Copy-Item install.bat, install.ps1 out
+          "VERSION=$v" >> $env:GITHUB_ENV
+          "DIR=$env:RUNNER_TEMP\試裝 forge" >> $env:GITHUB_ENV
+      - name: 照使用者的方式安裝
+        run: |
+          cmd /c "out\install.bat -Zip `"$PWD\out\iciici-forge-$env:VERSION.zip`" -Dir `"$env:DIR`" -Yes < NUL"
+          if ($LASTEXITCODE) { throw "安裝失敗（$LASTEXITCODE）" }
+      - name: 裝好的程式跑得起來
+        run: |
+          Set-Location -LiteralPath $env:DIR
+          & .venv\Scripts\python.exe -c "import orchestrator as O, os, shutil, subprocess; [subprocess.run([os.environ[v], '--version'], check=True) for v in ('GODOT', 'BLENDER')]; print(O.gut_source(), shutil.which('claude'))"
+          if ($LASTEXITCODE) { throw '有程式跑不起來' }
+          & .venv\Scripts\python.exe orchestrator.py new-project try
+          if ($LASTEXITCODE) { throw '建不了專案' }
+      - name: 測試安裝、更新和退回
+        run: |
+          & "$env:DIR\.venv\Scripts\python.exe" tests/run_tests.py update projects
+          if ($LASTEXITCODE) { throw '測試沒過' }
+      - name: 建立草稿發布
+        if: startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -c "import re; s = open('CHANGELOG.md', encoding='utf-8').read(); m = re.search(r'(?ms)^## ' + re.escape('$env:VERSION') + r'\b[^\n]*\n(.*?)(?=^## |\Z)', s); assert m and m[1].strip(), 'CHANGELOG.md 沒有這一版的說明'; open('out/notes.md', 'w', encoding='utf-8').write(m[1].strip())"
+          if ($LASTEXITCODE) { throw '沒有更新說明' }
+          gh release create "v$env:VERSION" --draft --verify-tag --title "iciici Forge v$env:VERSION" --notes-file out/notes.md "out/iciici-forge-$env:VERSION.zip" out/install.bat out/install.ps1
+          if ($LASTEXITCODE) { throw '建立草稿失敗' }

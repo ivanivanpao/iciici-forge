@@ -5,7 +5,7 @@
 
 每個 test_*.py 各建一份工具副本，用「假的 claude」代替真的 Claude：不消耗訂閱額度，也不動你真正的專案。
 同時跑幾組由環境變數 JOBS 決定（預設 3）。沒過的項目會印出來；有失敗的那一組會保留副本並印出位置。
-需要：.venv、git、環境變數 GODOT、BLENDER、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化
+需要：.venv、git、Godot、Blender、GUT（一鍵安裝裝好的，或環境變數 GODOT、BLENDER、GUT_DIR）。會跳出 Godot 視窗截圖，不要最小化
 """
 import os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -13,7 +13,9 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / 'gates'))
+sys.path[:0] = [str(HERE.parent / 'gates'), str(HERE.parent)]
+import update
+update.use_installed()                              # 用一鍵安裝裝的 Godot、Blender、GUT（有的話），不用自己設環境變數
 from godot_common import clean_temps, leash_self
 leash_self()                                        # 你中途關掉它，正在跑的測試和它們開的視窗也一起結束
 clean_temps()                                       # 超過一天的測試副本（測試沒過時留下的）

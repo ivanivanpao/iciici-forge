@@ -119,6 +119,12 @@
 
 `sound list` 看清單和狀態（舊專案先問過再 `sound setup`）→ 在 `sounds/sounds.json` 的 `sounds` 陣列加一筆，例如 `{"name": "jump", "kind": "sfx", "when": "跳起來的時候"}`（`kind` 是 `sfx` 或 `music`）→ `sound synth <名稱> --recipe jump --seed 3` 合成，或請使用者放音檔並填來源和授權 → `sound check <名稱>` → 使用者聽過 → `sound release <名稱>`。
 
+### 更新工具
+
+1. `.venv/Scripts/python.exe update.py check`：看有沒有新版、改了什麼，不用問。說「用 git 下載的」就改用 `git pull`，也要先問。
+2. 使用者說要更新，請他點介面左下角的版本，按「下載新版」再按「換成新版」。他要你做的話：`update.py prepare`（沒有工作在跑才行），再請他關掉介面，執行 `update.py apply`，它會另外開一個視窗，做完才能再打開介面。
+3. 新版不好用：`update.py rollback` 回到上一版，先問。專案不會動。
+
 ### 組合和匯出
 
 1. 用到的模型和音效都發布、程式也收下之後，問過再跑 `run`。
@@ -151,7 +157,7 @@
 | `blocked_on_model` | 組合時發現模型有問題，已自動撤回發布 | 缺陷在 `models/<名稱>/reopen.md`。重做模型 → 看過 → 發布 → 再 `run` |
 | `error` | 出錯停止 | 看報告的錯誤訊息；沒登入或額度用完就告訴使用者，不要一直重試 |
 | 「還不能開始」 | 開工條件不符，還沒叫 AI | 照列出的原因逐項處理 |
-| 找不到 Godot、Blender、GUT | 環境變數 `GODOT`、`BLENDER`、`GUT_DIR` 沒設定 | 看 [README 的安裝](README.md#安裝)；剛設定完要重開終端機和 Claude Code |
+| 找不到 Godot、Blender、GUT | 環境變數 `GODOT`、`BLENDER`、`GUT_DIR` 沒設定 | 一鍵安裝的請使用者再執行一次 `install.bat` 修復；自己裝的看 [README 的安裝](README.md#安裝)，剛設定完要重開終端機和 Claude Code |
 
 把意見交給下一輪的 AI：模型寫在 `models/<名稱>/human-feedback.md`（只改動作就寫在 `## 動作` 標題下），遊戲寫在專案的 `human-feedback.md`。寫看得出來的事實，例如「刀口要跟握柄平行」，不要寫「好看一點」。以後每次都要檢查的規則，問過使用者再用 `add-check "規則" --model <名稱>`（遊戲的規則不加 `--model`）。
 
@@ -161,11 +167,12 @@
 
 ## 要改工具本身的時候
 
-使用者要你改 `orchestrator.py`、`gates/`、`gui/`、`agents/`、`templates/`，才是改工具，跟做遊戲是兩回事。做遊戲時不要順手改這些。改完跑相關的測試：`.venv/Scripts/python.exe tests/run_tests.py <組名>`（不花額度），不要為了通過而刪測試或放寬檢查。新增或改了指令，這份也要一起更新。
+使用者要你改 `orchestrator.py`、`update.py`、`gates/`、`gui/`、`agents/`、`templates/`，才是改工具，跟做遊戲是兩回事。做遊戲時不要順手改這些。改完跑相關的測試：`.venv/Scripts/python.exe tests/run_tests.py <組名>`（不花額度），不要為了通過而刪測試或放寬檢查。新增或改了指令，這份也要一起更新。
 
 ## 更多說明
 
 - [docs/usage.md](docs/usage.md)：每個指令的完整用法
+- [docs/install.md](docs/install.md)：安裝、更新、退回舊版、發布新版
 - [docs/conventions.md](docs/conventions.md)：資料夾、`spec.json`、`shots.json`、情境的寫法
 - [docs/rules.md](docs/rules.md)：誰能改什麼、什麼時候會停
 - [docs/workflow.md](docs/workflow.md)：流程圖和名詞

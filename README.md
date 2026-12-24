@@ -58,7 +58,19 @@
 
 ## 快速開始
 
-### 需要
+### 一鍵安裝
+
+到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它，照畫面做就好。它會把工具和需要的程式（Python、Git、Godot、Blender、GUT、Claude Code）都裝好，不需要系統管理員權限，也不影響你原本裝的版本。你要準備的只有 Claude 的付費帳號。
+
+會裝什麼、放在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。裝好就跳到[開始用](#開始用)。
+
+> 還沒有發布第一版之前，Releases 頁是空的，請先照下面的方式自己安裝。
+
+### 自己安裝
+
+想改工具的程式，或想自己管理版本，就用 git 下載，再照下面做。
+
+#### 需要
 
 - Python（測試環境是 3.10）、Git
 - [Claude Code](https://claude.com/claude-code)（終端機打 `claude --version` 有反應），用你的訂閱登入
@@ -66,7 +78,7 @@
 - [Blender](https://www.blender.org/download/) 5.3
 - [GUT](https://github.com/bitwes/Gut) 9.7.1（Godot 的單元測試套件，MIT 授權）：下載 [v9.7.1](https://github.com/bitwes/Gut/releases/tag/v9.7.1) 的原始碼壓縮檔並解壓縮
 
-### 安裝
+#### 安裝
 
 在專案根目錄執行（只做一次）：
 
@@ -135,12 +147,16 @@ projects/game-example/
 
 ### 更新
 
+一鍵安裝的：介面左下角的版本旁邊出現「有新版」時，點它照著做。你的專案、模型和設定不會動，更新失敗會自動改回來，也可以自己回到上一版。做法見 [docs/install.md](docs/install.md#更新)。
+
+用 git 下載的：
+
 ```
 git pull
 .venv/Scripts/python.exe -m pip install -r requirements.txt   # 套件有更新時才會動到
 ```
 
-只會更新工具本身，`projects/` 裡的東西都不會被動到。工具新增的設定項目，你的設定檔裡沒有也會自動用預設值。想客製 AI 角色指令，放進專案的 `agents.local/`（見 [docs/conventions.md](docs/conventions.md)），不要直接改 `agents/`，否則更新時會衝突。
+只會更新工具本身，`projects/` 裡的東西都不會被動到。工具新增的設定項目，你的設定檔裡沒有也會自動用預設值。想客製 AI 角色指令，放進專案的 `agents.local/`（見 [docs/conventions.md](docs/conventions.md)），不要直接改 `agents/`，否則更新時會衝突（一鍵安裝的會被換掉，原本的另存一份）。
 
 ## 文件
 
@@ -148,6 +164,8 @@ git pull
 |---|---|
 | [docs/workflow.md](docs/workflow.md) | 為什麼分兩段、完整流程圖、名詞解釋 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI 看的操作說明：要做什麼、下哪個指令、沒過怎麼辦、哪些要先問你 |
+| [docs/install.md](docs/install.md) | 一鍵安裝、更新、退回舊版、移除；怎麼發布新版 |
+| [CHANGELOG.md](CHANGELOG.md) | 每一版改了什麼 |
 | [docs/usage.md](docs/usage.md) | 介面與所有指令的用法：做模型、發布、做遊戲、退件、跑測試 |
 | [docs/rules.md](docs/rules.md) | 各角色能看能改什麼、保護機制、停止規則 |
 | [docs/characters.md](docs/characters.md) | 做角色：三種風格的做法、寫實的人怎麼產生、試過的方法 |

@@ -3,7 +3,8 @@ from common import *
 
 # ---------- #16 剛 clone 下來：只有工具本身，還沒有任何專案 ----------
 fresh = TMP / 'fresh'; fresh.mkdir()
-shutil.copy(REAL / 'orchestrator.py', fresh / 'orchestrator.py')
+for f in ('orchestrator.py', 'update.py', 'release.json'):
+    shutil.copy(REAL / f, fresh / f)
 for d_ in ('templates', 'gates', 'agents'):
     shutil.copytree(REAL / d_, fresh / d_)
 

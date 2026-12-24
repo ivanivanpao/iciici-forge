@@ -267,6 +267,13 @@ class App:
             self.asking = True
             threading.Thread(target=self.ask_close, daemon=True).start()
 
+    def quit(self):
+        """更新時由 server.py 呼叫：網頁已經問過了，直接關"""
+        from System import Action
+        self.server.stop_all()
+        self.ok = True
+        self.form.BeginInvoke(Action(self.form.Close))
+
     def ask_close(self):
         from System import Action
         try:
@@ -378,16 +385,24 @@ def main():
         return
     DATA.mkdir(parents=True, exist_ok=True)
     ctypes.OleDLL('shell32').SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(APP_ID))
+    sys.path[:0] = [str(ROOT / 'gui'), str(ROOT)]
+    import update
+    state, text = update.startup()
+    if state:                                # 正在更新，或上次更新中斷了：這時檔案可能新舊混在一起，不能開
+        if state == 'broken':
+            update.launch('repair', 'app')
+        return ask(text, 0x40)
     why = missing()
     if not why:
-        sys.path.insert(0, str(ROOT / 'gui'))
         import server
         srv, url = server.open_server(a.port)
         print(f'iciici Forge 介面已啟動：{url}', flush=True)
         server.show_project()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
-            why = App(server, url, single).run()
+            app = App(server, url, single)
+            server.CLOSE = app.quit
+            why = app.run()
         finally:
             server.stop_all()
             srv.shutdown(); srv.server_close()

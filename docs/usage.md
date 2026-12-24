@@ -1,10 +1,10 @@
 # 使用說明
 
-安裝步驟在 [README 的「安裝」](../README.md#安裝)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**。
+安裝步驟在 [README 的「安裝」](../README.md#安裝)，更新和退回舊版在 [install.md](install.md#更新)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**。
 
 安裝的補充說明：
-- 做模型要用 Godot 與 Blender，做遊戲要用 Godot，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
-- 新增專案會從 `GUT_DIR` 指的資料夾複製 GUT（單元測試套件）進遊戲，版本要是 9.7.1。
+- 做模型要用 Godot 與 Blender，做遊戲要用 Godot。一鍵安裝的會自動找到；自己裝的，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
+- 新增專案會從一鍵安裝裝好的、或 `GUT_DIR` 指的資料夾複製 GUT（單元測試套件）進遊戲，版本要是 9.7.1。
 
 ## 圖形化介面（不想打指令就用這個）
 
@@ -27,7 +27,7 @@
 
 | 分頁 | 能做什麼 |
 |---|---|
-| 總覽 | 模型、程式、組合三邊的狀態，「下一步」該做什麼（會提醒哪些檔案還有【】沒填、哪一版還沒試玩）；試玩，並決定要不要收下這一版。左下角「環境」顯示 Godot、Blender、GUT、Claude Code 找不找得到 |
+| 總覽 | 模型、程式、組合三邊的狀態，「下一步」該做什麼（會提醒哪些檔案還有【】沒填、哪一版還沒試玩）；試玩，並決定要不要收下這一版。左下角「環境」顯示 Godot、Blender、GUT、Claude Code 找不找得到，下面是工具的版本，點它可以更新或回到上一版 |
 | ① 模型 | 新增模型（選 AI 寫腳本，或自己在 Blender 做）；找現成的模型；匯入模型；編輯 spec.md／spec.json／checklist.md／human-feedback.md；選參考圖和素材圖片、填素材的來源和授權；做模型（可乾跑）；排隊做多個模型；開檢視器；發布／撤回；加規則 |
 | ② 程式 | 看程式能不能開始、過了沒；編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式（可乾跑）；只跑檢查；加規則 |
 | ③ 組合 | 看能不能組合、還缺什麼；組合（可乾跑）；用真模型只跑檢查；匯出執行檔 |
@@ -392,7 +392,7 @@ python orchestrator.py export
 
 ## 8. 改了工具之後：跑自動測試
 
-改了 `orchestrator.py`、`gates/`、`gui/` 之後，跑一次確認之前修好的行為沒被改壞：
+改了 `orchestrator.py`、`update.py`、`gates/`、`gui/` 之後，跑一次確認之前修好的行為沒被改壞：
 
 ```
 .venv/Scripts/python.exe tests/run_tests.py              # 全部

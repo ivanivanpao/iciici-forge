@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'gates')]
 from godot_common import Leash
+import update
 
 TOKEN = secrets.token_urlsafe(24)
 START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
@@ -943,6 +944,56 @@ def run_files(run_id):
     return {'id': run_id, 'files': files}
 
 
+# ---------- 更新工具 ----------
+UPD = {'running': False, 'log': [], 'error': ''}                # 正在下載和準備新版：做到哪、哪裡失敗
+CLOSE = None                                                   # 關掉介面的函式：獨立視窗和瀏覽器版各自填
+
+
+def update_info():
+    return {**update.status(), 'job': {**UPD, 'log': UPD['log'][-40:]}}
+
+
+def update_prepare():
+    """在背景下載並準備新版。這段時間拿著工作鎖，不能開始別的工作"""
+    def work():
+        try:
+            update.prepare(say=UPD['log'].append)
+        except Exception as e:
+            UPD['error'] = str(e)
+        UPD['running'] = False
+    with LOCK:
+        if UPD['running']:
+            return
+        if job_running():
+            raise RuntimeError('有工作正在跑，等它結束再更新')
+        UPD.update(running=True, log=[], error='')
+    threading.Thread(target=work, daemon=True).start()
+
+
+def do_update(b):
+    do = b.get('do')
+    if do == 'check':
+        update.check()
+    elif do == 'auto':
+        update.save(update.STATE, {**(update.load(update.STATE) or {}), 'auto': bool(b.get('on'))})
+    elif do == 'prepare':
+        update_prepare()
+    elif do == 'seen':                       # 更新的結果看過了
+        update.RESULT.unlink(missing_ok=True)
+    elif do in ('apply', 'rollback'):        # 要換掉正在用的檔案：開另一個視窗做，這邊先回應網頁，再把自己關掉
+        st = update.status()
+        if UPD['running'] or running_jobs():
+            raise RuntimeError('有工作或試玩視窗還開著，等它結束再更新')
+        if not (st['ready'] if do == 'apply' else st['back']):
+            raise ValueError('還沒有準備好的新版' if do == 'apply' else '沒有上一版可以回去')
+        update.launch(do, 'app' if b.get('app') else 'browser')
+        threading.Timer(0.5, CLOSE).start()
+        return {'closing': True}
+    else:
+        raise ValueError('不支援的動作')
+    return update_info()
+
+
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -1034,6 +1085,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/find':                    # 最近一次找模型的結果
                 pdir()
                 return self._send(200, {'found': orch().find_latest()})
+            if u.path == '/api/update':
+                return self._send(200, update_info())
             if u.path == '/api/runs':
                 return self._send(200, list_runs())
             if u.path == '/api/run':
@@ -1124,6 +1177,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/cmd':
                 return self._send(200, do_cmd(b))
+            if u.path == '/api/update':
+                return self._send(200, do_update(b))
             if u.path == '/api/playtest/draft':          # 意見草稿：隨時可以存，不用等工作結束
                 text = b.get('text')
                 if not isinstance(text, str) or len(text) > 20000:
@@ -1201,7 +1256,8 @@ def open_server(first=8765):
 
 
 def show_project():
-    """啟動時印出目前專案，順便補上專案缺的檔案"""
+    """啟動時印出目前專案，順便補上專案缺的檔案；在背景看有沒有新版（一天最多一次）"""
+    threading.Thread(target=update.auto_check, daemon=True).start()
     try:
         O = orch()                                # 切到目前專案時，會從 templates/ 補上專案缺的檔案
         if not O.current_project():
@@ -1219,11 +1275,18 @@ def main():
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
     a = ap.parse_args()
+    state, text = update.startup()
+    if state:
+        if state == 'broken':
+            update.launch('repair', 'browser')
+        sys.exit(text)
     try:
         srv, url = open_server(a.port)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f'iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
+    global CLOSE
+    CLOSE = srv.shutdown
     show_project()
     if not a.no_browser:
         webbrowser.open(url)

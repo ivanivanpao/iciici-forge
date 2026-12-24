@@ -2,7 +2,7 @@
 
 ## 資料夾
 
-分成兩部分：**工具本身**（在版控裡，`git pull` 更新）和**你的專案**（`projects/`，不在版控裡，更新不會動到）。
+分成兩部分：**工具本身**（在版控裡，由介面的「工具版本」或 `git pull` 更新）和**你的專案**（`projects/`，不在版控裡，更新不會動到）。
 
 ```
 iciici-forge/                   ← 工具本身（較早下載的，資料夾叫 game-dev-flow）
@@ -10,6 +10,12 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── CLAUDE.md                   ← 給 AI 看的操作說明：在這個資料夾開 Claude Code 會自動讀到；協調器叫的 AI 不讀
 ├── docs/                       ← 說明文件
 ├── orchestrator.py             ← 協調器（所有指令的入口）
+├── install.bat、install.ps1    ← 一鍵安裝；已經裝好的再執行一次就是修復
+├── update.py                   ← 安裝、更新、退回舊版（見 install.md）；也讓工具找得到一鍵安裝裝的 Godot、Blender、GUT、Git
+├── release.json                ← 工具的版本、從哪裡更新、需要哪些程式的哪個版本
+├── CHANGELOG.md                ← 每一版改了什麼，介面會顯示
+├── .github/workflows/release.yml ← 發布：在全新的 Windows 上試裝、測試，過了才建草稿
+├── .update/                    ← 更新用的：備份的上一版、你改過的檔案（kept/）。不在版控裡
 ├── gui.bat                     ← 雙擊用瀏覽器開圖形化介面（獨立視窗用桌面捷徑開，見 usage.md）
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
 ├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、app.py 獨立視窗、brand/ logo、圖示和啟動動畫）

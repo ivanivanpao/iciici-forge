@@ -315,7 +315,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>設定</button>
     <button data-tab="advanced"><svg class="i" viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M8 10l2 2-2 2M12 14h4"/></svg>進階</button>
   </nav>
-  <div class="side-foot"><div class="nav-label">環境</div><div id="env"></div></div>
+  <div class="side-foot"><div class="nav-label">環境</div><div id="env"></div><button class="b ghost" id="upd-btn" onclick="openUpdate()" style="margin-top:8px" title="看有沒有新版"></button></div>
 </aside>
 
 <main>
@@ -554,6 +554,11 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   <p class="help">一個遊戲一個專案。位置不填就建在 <code>projects/專案名稱/</code>；要放在別的地方就填完整路徑，資料夾要是空的或還不存在。會建立：設定、TASK.md、prompt.md、human-feedback.md、驗收清單、models/，
     以及 Godot 遊戲資料夾（含 GUT，並執行 git init）。建好後會切換到這個專案。</p>
   <div class="row"><button class="b p" onclick="newProject()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
+</dialog>
+<dialog id="dlg-upd" style="width:min(640px,92vw)">
+  <h2>工具版本</h2>
+  <div id="u-body"></div>
+  <div class="row"><span id="u-go"></span><button class="b" onclick="this.closest('dialog').close()">關閉</button></div>
 </dialog>
 <dialog id="zoom" onclick="this.close()"><img id="zoom-img" alt=""></dialog>
 
@@ -1577,8 +1582,45 @@ themeLabel();
 function saveIntro(on) { try { localStorage.setItem('gdf-intro', on ? 'on' : 'off'); } catch (e) { alert('這個瀏覽器不能記住設定（可能是無痕模式）'); } }
 try { $('intro-on').checked = localStorage.getItem('gdf-intro') !== 'off'; } catch (e) { $('intro-on').checked = true; }
 
+// ---------- 更新工具 ----------
+let UPD = null, updTimer = 0;
+async function loadUpdate(body) {
+  clearTimeout(updTimer);
+  try { UPD = await api('/api/update', body); } catch (e) { if (body) alert(e.message); return; }
+  $('upd-btn').innerHTML = `v${esc(UPD.version)}` + (UPD.newer ? ` <span class="tag warn">有新版 v${esc(UPD.newer.version)}</span>` : '');
+  renderUpdate();
+  if (UPD.job.running) updTimer = setTimeout(loadUpdate, 1000);
+}
+function renderUpdate() {
+  const u = UPD, n = u.newer, ready = n && u.ready === n.version && !u.job.running, res = u.result;
+  let h = `<dl class="kv"><dt>現在</dt><dd>v${esc(u.version)}</dd><dt>最新</dt><dd>${u.git ? '這一份是用 git 下載的，請用 <code>git pull</code> 更新' :
+    n ? `<b>v${esc(n.version)}</b>` : u.error ? `<span class="bad">${esc(u.error)}</span>` : u.checked ? '已經是最新版' : '還沒檢查過'}
+    ${u.checked && !u.git ? `<span class="muted">（${new Date(u.checked * 1000).toLocaleString()} 檢查）</span>` : ''}</dd></dl>`;
+  if (res) h = `<div class="notice ${res.ok ? '' : 'bad'}" style="white-space:pre-wrap">${esc((res.ok ? '' : '更新沒有成功，工具還是原本的版本。\n') + res.text)}${res.kept ? '\n' + esc('你改過的工具檔案另存在 ' + res.kept) : ''}</div>` + h;
+  if (n) h += `<h3>v${esc(n.version)} 改了什麼</h3><div class="md" style="max-height:34vh;overflow:auto">${md(n.notes || '（沒有寫）')}</div>
+    <p class="help">只換工具自己的檔案，你的專案、模型和設定不會動。先下載並準備好，這時還能看介面，但不能開始工作；準備好之後，按「換成新版」會關掉介面再自動打開。沒換成功會自動改回現在這一版。</p>`;
+  if (u.job.running || u.job.error) h += `<pre style="max-height:20vh;overflow:auto">${esc(u.job.log.join('\n'))}</pre>` + (u.job.error ? `<div class="notice bad" style="white-space:pre-wrap">${esc(u.job.error)}</div>` : '');
+  if (!u.git) h += `<p><label><input type="checkbox" ${u.auto ? 'checked' : ''} onchange="loadUpdate({do: 'auto', on: this.checked})"> 每天自動看一次有沒有新版（只查，不會自己更新）</label></p>`;
+  $('u-body').innerHTML = h;
+  $('u-go').innerHTML = u.git ? '' : u.job.running ? '<span class="muted">正在準備…</span>' :
+    (ready ? '<button class="b p" onclick="applyUpdate(\'apply\')">換成新版</button> ' : n ? '<button class="b p" onclick="loadUpdate({do: \'prepare\'})">下載新版</button> ' : '') +
+    '<button class="b" onclick="loadUpdate({do: \'check\'})">檢查新版</button>' + (u.back ? ` <button class="b" onclick="applyUpdate('rollback')">回到 v${esc(u.back)}</button>` : '');
+}
+async function openUpdate() {
+  await loadUpdate();
+  if (UPD && !$('dlg-upd').open) $('dlg-upd').showModal();
+  if (UPD && UPD.result) api('/api/update', {do: 'seen'}).catch(() => {});
+}
+async function applyUpdate(what) {
+  if (unsaved()) return alert('有還沒存的修改，請先存檔。');
+  if (!confirm(what === 'apply' ? `換成 v${UPD.newer.version}？\n\n介面會關掉，另外開一個視窗更新，做完會自動打開。` : `回到 v${UPD.back}？\n\n介面會關掉，做完會自動打開。你的專案不會動。`)) return;
+  try { await api('/api/update', {do: what, app: document.documentElement.classList.contains('app')}); } catch (e) { return alert(e.message); }
+  $('dlg-upd').innerHTML = '<h2>正在更新</h2><p>請看另外開的視窗。做完會自動打開介面，這一頁可以關掉。</p>';
+}
+
 loadOverview().then(() => { buildGameEditor(); buildAdvanced(); });
 pollJob();
+loadUpdate().then(() => { if (UPD && UPD.result) openUpdate(); else if (UPD && !UPD.git && UPD.auto) setTimeout(() => $('dlg-upd').open || loadUpdate(), 15000); });      // 啟動時在背景查，等它查完再看一次
 </script>
 </body>
 </html>

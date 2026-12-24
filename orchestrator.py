@@ -44,6 +44,8 @@ import argparse, contextlib, datetime, difflib, hashlib, json, os, platform, re,
 from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
+import update
+update.use_installed()                              # 用安裝程式裝的 Godot、Blender、GUT（有的話）；要在用到環境變數之前
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
 import find_model as FM
 from model_steps import (GLB_IMPORT, HIGH_FILE, HIGH_TIMES, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, limits as step_limits, set_asset_rows,

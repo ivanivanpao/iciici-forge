@@ -1,0 +1,2 @@
+# 舊的 Windows 指令檔要用 Windows 的換行，從 GitHub 下載後才跑得起來
+install.bat text eol=crlf
