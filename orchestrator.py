@@ -2903,6 +2903,8 @@ def cmd_import(args):
         r = json.loads(read(out / 'model.json'))
         if re.search(r'\b(NC|ND)\b|non.?commercial|no.?deriv', info['license'], re.I):
             r['notes'].append(f"授權寫的是 {info['license']}：NC 不能用在賺錢的遊戲，ND 不能修改（轉檔、減面都可能算修改）。建議換一個 CC0 或 CC BY 的")
+        if QAL_RE.search(info['license']):
+            r['notes'].append(FM.QAL_NOTE)
         who = 'manual' if mine else 'asset'
         if ai:                                               # 碰撞外形由 AI 做，這裡只寫要不要
             r['collision'] = not args.no_collision and not r['bones']
@@ -3246,11 +3248,15 @@ def sound_setup():
     return 0
 
 
+QAL_RE = re.compile(r'\bQAL\b|Quaternius Asset License', re.I)
+
+
 def license_credit(text):
-    """CC BY 除了作者和來源，還要附上授權條款的網址、說明改過什麼。其他授權不用，回傳空的"""
+    """CC BY 除了作者和來源，還要附上授權條款的網址、說明改過什麼；QAL 附上條款和限制。其他授權不用，回傳空的"""
+    qal = f'\n  授權條款：{FM.QAL_URL}\n  限制：可以放在遊戲裡，模型檔不能單獨轉賣或轉送' if QAL_RE.search(text) else ''
     by = re.findall(r'CC[ -]?BY((?:-(?:SA|NC|ND))*)(?:[ -]?(\d\.\d))?', text, re.I)
     urls = dict.fromkeys(f'https://creativecommons.org/licenses/by{more.lower()}/{ver}/' for more, ver in by if ver)
-    return (f"\n  授權條款：{'、'.join(urls)}" if urls else '') + ('\n  修改：轉成遊戲用的格式，大小、位置、面數或貼圖可能也調整過' if by else '')
+    return (f"\n  授權條款：{'、'.join(urls)}" if urls else '') + ('\n  修改：轉成遊戲用的格式，大小、位置、面數或貼圖可能也調整過' if by else '') + qal
 
 
 def credits_text(game):

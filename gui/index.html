@@ -504,7 +504,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     最多 <input type="number" id="fd-faces" min="20" step="100" style="width:100px" placeholder="不限"> 個面</div>
   <div class="row" style="margin-top:8px"><button class="b p" id="fd-ai" onclick="findModel(true)">請 AI 找（會用到額度）</button><button class="b" id="fd-plain" onclick="findModel(false)">直接搜尋（不用 AI，寫英文比較準）</button>
     <button class="b" onclick="this.closest('dialog').close()">關閉</button><span class="muted" id="fd-msg"></span></div>
-  <p class="help">會查 Poly Haven、Sketchfab、Quaternius，只列 CC0 和 CC BY 的。授權、作者、面數是程式從網站查的，查不到就寫不確定。挑一個匯入之後，一樣要通過檢查、你看過並發布。</p>
+  <p class="help">會查 Poly Haven、Sketchfab、Quaternius，只列 CC0、CC BY 和 Quaternius 的 QAL。授權、作者、面數是程式從網站查的，查不到就寫不確定。挑一個匯入之後，一樣要通過檢查、你看過並發布。</p>
   <div id="fd-list"></div>
 </dialog>
 <dialog id="dlg-imp">
@@ -1099,7 +1099,7 @@ async function loadFind() {
 function renderFind() {
   if (!FD) { $('fd-list').innerHTML = ''; return; }
   const cards = FD.items.map((c, i) => `<figure>${c.preview ? `<img src="${wsUrl(FD.run + '/previews/' + c.preview)}" alt="${esc(c.name)}" onclick="zoom(this.src)">` : '<div class="muted" style="padding:50px 0;text-align:center">沒有預覽圖</div>'}
-    <figcaption><b>${esc(c.name)}</b><br><span class="tag ok">${esc(c.license)}</span> <span class="tag">${FD_SITES[c.site]}</span><br>作者：${esc(c.author || '不確定')}<br>
+    <figcaption><b>${esc(c.name)}</b><br><span class="tag ${c.license.startsWith('QAL') ? 'warn' : 'ok'}">${esc(c.license)}</span> <span class="tag">${FD_SITES[c.site]}</span><br>作者：${esc(c.author || '不確定')}<br>
     ${Object.entries(c.facts).map(([k, v]) => esc(k + '：' + v)).join('，')}${c.why ? `<br>${esc(c.why)}` : ''}${c.warns.map(w => `<div class="notice">${esc(w)}</div>`).join('')}
     <div class="row" style="margin-top:8px"><button class="b p" data-n="${i}" onclick="pickFound(+this.dataset.n)">匯入這個</button>${findLink(c.url, '看網頁')}</div>
     ${c.auto ? '' : '<span class="muted">要自己到網頁下載</span>'}</figcaption></figure>`).join('');

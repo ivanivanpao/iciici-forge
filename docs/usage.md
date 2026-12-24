@@ -125,10 +125,11 @@ python orchestrator.py status
 |---|---|---|
 | [Poly Haven](https://polyhaven.com) | 公開 API，全部 CC0 | 按匯入就自動下載（1k 貼圖） |
 | [Sketchfab](https://sketchfab.com) | 公開 API，只列 CC0 和 CC BY | 要登入，自己下載 |
-| [Quaternius](https://quaternius.com) | 讀素材包清單和每一包的授權，只列 CC0；一次是一整包 | 自己下載，解開後選一個模型檔 |
+| [Quaternius](https://quaternius.com) | 讀素材包清單和每一包的授權，只列 CC0 和 QAL；一次是一整包 | 自己下載，解開後選一個模型檔 |
 | [Kenney](https://kenney.nl)、[Fab](https://www.fab.com) | 網站不准程式讀取，只給搜尋連結 | 自己看、自己下載 |
 
-- 授權由程式照網站的資料核對，不是 AI 說的。NC（不能商用）、ND（不能修改）、Sketchfab 的商店授權、Quaternius 的 QAL、作者標明不准給 AI 用的，都不列，並說明略過幾個。
+- 授權由程式照網站的資料核對，不是 AI 說的。NC（不能商用）、ND（不能修改）、Sketchfab 的商店授權、作者標明不准給 AI 用的，都不列，並說明略過幾個。
+- **QAL** 是 Quaternius 自己的授權（[條文](https://quaternius.com/license.html)）：可商用、可修改、不用標作者，但**不能單獨轉賣或公開模型檔**，免費送、改過的也不行。候選、匯入視窗和匯入結果都會提醒，製作名單會附條款網址。遊戲專案如果公開（例如公開的 GitHub），別人就能下載模型檔，可能算轉送，這種專案請改用 CC0 的。只核對過 v1.0，網站換了新版就先不列，並說明原因。
 - 名稱或標籤像知名作品的會提醒「授權可疑」：上傳的人標 CC0，不代表他有權利授權。名單列不完，沒提醒不等於安全。
 - 工具不會替你登入，也不會繞過下載限制。AI 沒有任何工具，不能上網，也碰不到你的檔案。
 - 會連到上面前三個網站，送出去的只有關鍵字和工具名稱（iciici-forge）。
@@ -142,7 +143,7 @@ python orchestrator.py import barrel "D:/下載/barrel.glb" --found 2   # 自己
 
 **匯入做好的模型**：網路上下載的、Tripo 或 Meshy 做的、自己在別的軟體做的，按「匯入模型」選檔案（`.glb`、`.gltf`、`.fbx`、`.obj`、`.blend`），不用先開 Blender。旁邊有另外的貼圖、`.mtl`、`.bin` 就一起選。
 
-1. 填代號、來源、作者、授權（自己做的勾「我自己做的」）。會寫進 `inputs/SOURCES.md`，匯出遊戲時列進 `CREDITS.txt`；CC BY 的會多附授權條款的網址，並註明改過。
+1. 填代號、來源、作者、授權（自己做的勾「我自己做的」）。會寫進 `inputs/SOURCES.md`，匯出遊戲時列進 `CREDITS.txt`；CC BY 的會多附授權條款的網址，並註明改過；QAL 的會附條款網址和限制。
 2. 填實際大小。網路上的模型單位常常不對，差 100 倍很常見；不填就照檔案原本的大小。
 3. 工具用 Blender 在背景轉檔，不用 AI：底部放到地板並置中、套用縮放、沒有材質的補灰色、太大的貼圖縮到上限、加一個簡單的碰撞外形，存成 `source.blend`。`spec.json` 的大小、碰撞、步驟、動作照量到的填。
 4. 看輸出列的提醒（面數超過上限、缺貼圖、動作改了名稱…），把 `spec.md`、`spec.json` 剩下的【】填好，按「檢查模型」。之後跟自己做的模型一樣：你看過、發布，遊戲才能用。

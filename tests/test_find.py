@@ -53,7 +53,7 @@ def web(url, limit=0, timeout=0):
 real_fetch, FM.fetch = FM.fetch, web
 WEB.update({'https://api.sketchfab.com/v3/search': js({'results': SF}), 'https://api.polyhaven.com/search': js({'results': [{'slug': 'barrel_01', 'score': 0.7}, {'slug': 'far', 'score': 0.36}, {'slug': '../x', 'score': 0.9}]}),
             'https://api.polyhaven.com/assets': js(PH), 'https://quaternius.com/': (pack('props', 'Medieval Props', 'barrelcratesword') + pack('new', 'Barrel Kit', 'x') + pack('odd', 'Barrels', 'x') + pack('cars', 'Cars', 'vehicle')).encode(),
-            'https://quaternius.com/packs/props.html': page('CC0', 'xmark-solid').encode(), 'https://quaternius.com/packs/new.html': page('QAL', 'check-solid').encode(), 'https://quaternius.com/packs/odd.html': page('', 'none').encode(),
+            'https://quaternius.com/packs/props.html': page('CC0', 'xmark-solid').encode(), 'https://quaternius.com/packs/new.html': page('QAL', 'check-solid').encode(), 'https://quaternius.com/packs/odd.html': page('', 'none').encode(), 'https://quaternius.com/license.html': b'<h1>Quaternius Asset License (QAL) <b>v1.0</b></h1>',
             'https://media.sketchfab.com/': b'\xff\xd8\xff' + b'0' * 20, 'https://cdn.polyhaven.com/': b'<html>not a picture', 'https://quaternius.com/assets/': png1x1()})
 
 # ---------- 程式核對授權 ----------
@@ -65,8 +65,17 @@ check('網站的文字和網址先整理過：會弄壞表格的字、不是那�
 check('知名作品提醒授權可疑；AI 做的會標出來；普通的沒有提醒', '授權可疑' in name['Barrel of Pikachu']['warns'][0] and 'AI 做的' in name['Robot Barrel']['warns'][0] and name['Low Poly Barrel']['warns'] == [], [c['warns'] for c in got])
 check('知名作品：一般的字不會誤判', FM.famous('Marble halogen lamp', ['legolas-free', 'sonicwall'], '') == [] and FM.famous('Hero', ['starwars'], '') and FM.famous('Hero', [], 'my fan art of X'))
 check('Poly Haven：不相關的（分數低）不列，標成可以自動下載', name['Barrel 01']['auto'] and name['Barrel 01']['license'] == 'CC0' and 'Far' not in name)
-check('Quaternius：每一包的授權分開核對，QAL 和查不到的不列；知道有沒有動作', name['Medieval Props']['pack'] == 7 and name['Medieval Props']['moves'] is False and name['Medieval Props']['formats'] == ['FBX', 'glTF'] and 'Cars' not in name
-      and gone['quaternius'] == {'授權是 QAL，不是 CC0 或 CC BY': 1, '查不到授權': 1}, gone)
+check('Quaternius：每一包的授權分開核對，CC0 和 QAL 都列，查不到的不列；知道有沒有動作', name['Medieval Props']['pack'] == 7 and name['Medieval Props']['moves'] is False and name['Medieval Props']['formats'] == ['FBX', 'glTF'] and 'Cars' not in name
+      and gone['quaternius'] == {'查不到授權': 1}, gone)
+kit = name['Barrel Kit']
+check('QAL：授權照實寫，提醒可商用、不能單獨轉賣或公開模型檔、公開的 GitHub；CC0 的沒有這個提醒', kit['license'] == 'QAL v1.0' and all(x in kit['warns'][0] for x in ('可商用', '不能單獨轉賣或公開模型檔', 'GitHub')) and name['Medieval Props']['license'] == 'CC0' and name['Medieval Props']['warns'] == [], kit)
+ok_terms, res = WEB['https://quaternius.com/license.html'], {}
+for k, t in {'換版': b'Quaternius Asset License (QAL) v1.1', '十版': b'(QAL) v1.01', '沒有條文': b'<h1>404</h1>'}.items():
+    WEB['https://quaternius.com/license.html'] = t; g_, s_, f_ = FM.search(['barrel']); res[k] = 'Barrel Kit' not in [c['name'] for c in g_] and 'Medieval Props' in [c['name'] for c in g_] and any('v1.0 不同' in w for w in s_['quaternius']) and not f_
+WEB['https://quaternius.com/license.html'] = ok_terms; WEB['https://quaternius.com/packs/new.html'] = page('CC BY-NC', 'x').encode()
+g_, s_, _ = FM.search(['barrel']); res['其他授權'] = 'Barrel Kit' not in [c['name'] for c in g_] and '授權是 CC BY-NC，不是 CC0 或 QAL' in s_['quaternius']
+WEB['https://quaternius.com/packs/new.html'] = page('QAL', 'check-solid').encode()
+check('QAL 的條文換了版本或看不到，就不列；Quaternius 的其他授權照舊不列', all(res.values()) and len(res) == 4, res)
 got, _, _ = FM.search(['barrel'], 1000)
 check('有寫最多幾個面：超過的不列，查不到面數的留著', {'Huge Barrel', 'Barrel 01'} & {c['name'] for c in got} == set() and 'Robot Barrel' in [c['name'] for c in got])
 check('不碰不准程式讀取的網站，只給連結', not any('kenney' in u or 'fab.com/s' in u.replace('sketchfab', '') for u in asked) and [x['site'] for x in FM.links('a b&c')] == ['Kenney', 'Fab'] and 'a%20b%26c' in FM.links('a b&c')[0]['url'])
@@ -77,7 +86,7 @@ for u in ('http://api.polyhaven.com/x', 'https://evil.example/x', 'https://api.p
 check('只連名單裡的網站，轉址也一樣', bad == [] and FM.SameSites().redirect_request.__func__ is not urllib.request.HTTPRedirectHandler.redirect_request, bad)
 WEB['https://api.sketchfab.com/v3/search'] = ValueError('連不上 api.sketchfab.com'); WEB['https://quaternius.com/packs/props.html'] = b'changed'
 got, _, failed = FM.search(['barrel'])
-check('一個網站壞了，其他的照樣找', failed == {'sketchfab': '連不上 api.sketchfab.com'} and [c['name'] for c in got] == ['Barrel 01'], (failed, got))
+check('一個網站壞了，其他的照樣找', failed == {'sketchfab': '連不上 api.sketchfab.com'} and [c['name'] for c in got] == ['Barrel 01', 'Barrel Kit'], (failed, got))
 WEB['https://api.sketchfab.com/v3/search'] = js({'results': ['x']})
 check('網站的格式變了：說明原因，不會當掉', '格式變了' in FM.search(['barrel'])[2]['sketchfab'])
 WEB['https://api.sketchfab.com/v3/search'] = js({'results': SF}); WEB['https://quaternius.com/packs/props.html'] = page('CC0', 'xmark-solid').encode()
@@ -137,6 +146,8 @@ rc, out = run('import', 'low', SRC / 'b.gltf', '--found', f"{st['run']}:{num('Lo
 check('匯入找到的：自己下載的檔案也能帶入來源和授權', rc == 0 and O.asset_rows(d2)['b.gltf']['license'] == 'CC BY 4.0' and '小-明' == O.asset_rows(d2)['b.gltf']['author'], out[-500:])
 d3 = add('nc'); rc, out = run('import', 'nc', SRC / 'b.gltf', '--source', 'x', '--author', 'y', '--license', 'CC BY-NC 4.0')
 check('匯入 NC、ND 授權：提醒不能用在賺錢的遊戲', rc == 0 and 'NC 不能' in out and 'NC 不能' not in run('import', 'nc', SRC / 'b.gltf', '--source', 'x', '--author', 'y', '--license', 'CC BY 4.0', '--replace')[1], out[-500:])
+d5 = add('kit'); rc, out = run('import', 'kit', SRC / 'b.gltf', '--found', num('Barrel Kit')); rows = O.asset_rows(d5)
+check('匯入 QAL 的：來源紀錄寫 QAL，匯入後提醒不能公開模型檔', rc == 0 and rows['b.gltf'] == {'source': '「Barrel Kit」https://quaternius.com/packs/new.html', 'author': 'Quaternius', 'license': 'QAL v1.0'} and '不能單獨轉賣或公開模型檔' in out, (out[-700:], rows))
 d4, why = add('bad'), {}
 for k, ch in {'md5': lambda g: g.update(md5='0' * 32), '資料夾外': lambda g: g['include'].update({'../../x.png': entry('b.gltf', main_)}), '程式': lambda g: g['include'].update({'run.exe': entry('b.gltf', main_)}), '別的網站': lambda g: g.update(url='https://evil.example/b.gltf'), '太大': lambda g: g.update(size=10 ** 10)}.items():
     f2 = json.loads(json.dumps(files)); ch(f2['gltf']['1k']['gltf']); WEB['https://api.polyhaven.com/files/barrel_01'] = js(f2)
@@ -150,6 +161,9 @@ rel_ = PJ / 'models' / '_released' / 'low'; rel_.mkdir(parents=True); (rel_ / 'r
 was, O.CFG['uses_models'] = O.CFG['uses_models'], ['low']
 txt = O.credits_text(GAME); O.CFG['uses_models'] = was; rm(rel_)
 check('CREDITS.txt 列出 CC BY 模型的作品名稱、作者、來源、授權條款', all(x in txt for x in ('「Low Poly Barrel」https://sketchfab.com/3d-models/', '作者：小-明', '授權：CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/')), txt[:600])
+
+txt = O.license_credit(O.asset_rows(d5)['b.gltf']['license'])
+check('QAL 的製作名單附條款網址和限制', 'https://quaternius.com/license.html' in txt and '不能單獨轉賣或轉送' in txt and '修改' not in txt and all(x in O.license_credit('CC BY 4.0、QAL v1.0') for x in ('/licenses/by/4.0/', 'license.html')), txt)
 
 # ---------- 介面 ----------
 sys.path.insert(0, str(SB / 'gui')); import server as S
@@ -172,7 +186,7 @@ const perrs = []; addEventListener('error', e => perrs.push(e.message)); addEven
   r.text = $('fd-list').innerText; r.count = figs.length; r.links = [...document.querySelectorAll('#fd-list a')].map(a => [a.href, a.target, a.rel]); r.evil = !!document.querySelector('#fd-list img[src=x]');
   await wait(() => [...document.querySelectorAll('#fd-list img')].every(i => i.complete)); r.pics = document.querySelectorAll('#fd-list img').length;
   const pick = n => { pickFound(FD.items.findIndex(c => c.name === n)); const o = {}; for (const k of ['name', 'source', 'author', 'license']) o[k] = $('i-' + k).value; o.pick = $('i-pick').disabled; o.note = $('i-found').innerText; o.open = $('dlg-imp').open; $('dlg-imp').close(); return o; };
-  r.auto = pick('Barrel 01'); r.hand = pick('Low Poly Barrel'); openImport(); r.plain = [$('i-found').hidden, $('i-pick').disabled, $('i-source').value]; r.errors = perrs;
+  r.auto = pick('Barrel 01'); r.hand = pick('Low Poly Barrel'); r.kit = pick('Barrel Kit'); r.tag = [...document.querySelectorAll('#fd-list .tag.warn')].map(t => t.innerText); openImport(); r.plain = [$('i-found').hidden, $('i-pick').disabled, $('i-source').value]; r.errors = perrs;
   $('probe').textContent = JSON.stringify(r);
 })();
 </script></body>'''), 'utf-8')
@@ -182,10 +196,11 @@ try:
     dom = page_dom(f'http://127.0.0.1:{port}/')
     import html as html_
     m_ = re.search(r'<pre id="probe">(.+?)</pre>', dom, re.S); r = json.loads(html_.unescape(m_[1])) if m_ else {}
-    check('介面：打得開上次的結果，沒有錯誤；每個都有授權、面數、連結', r and r['errors'] == [] and r['count'] == len(st['items']) and '約 390' in r['text'] and '不確定' in r['text'] and '授權可疑' in r['text'] and 'QAL' in r['text'], r or dom[-1500:])
+    check('介面：打得開上次的結果，沒有錯誤；每個都有授權、面數、連結', r and r['errors'] == [] and r['count'] == len(st['items']) and '約 390' in r['text'] and '不確定' in r['text'] and '授權可疑' in r['text'] and '查不到授權' in r['text'], r or dom[-1500:])
     check('介面：網站的文字不會變成網頁的程式碼；連結都在新視窗開，不帶介面的資料', r.get('evil') is False and '<img src=x' in r['text'] and all(h.startswith('https://') and t == '_blank' and 'noopener' in q for h, t, q in r['links']), r.get('links'))
     check('介面：挑了之後匯入視窗自動填好；可以自動下載的不用選檔，其他的說明去哪裡下載', r['auto']['open'] and r['auto']['pick'] is True and r['auto']['name'] == 'Barrel-01' and r['auto']['license'] == 'CC0' and r['hand']['pick'] is False and r['hand']['license'] == 'CC BY 4.0'
           and '下載' in r['hand']['note'] and '「Low Poly Barrel」https://' in r['hand']['source'], (r.get('auto'), r.get('hand')))
+    check('介面：QAL 的卡片用不同顏色標出來，卡片和匯入視窗都有提醒', r.get('tag') == ['QAL v1.0'] and '不能單獨轉賣或公開模型檔' in r['text'] and r['kit']['license'] == 'QAL v1.0' and '不能單獨轉賣或公開模型檔' in r['kit']['note'] and 'GitHub' in r['kit']['note'], (r.get('tag'), r.get('kit')))
     check('介面：之後平常按「匯入模型」，不會留著上次挑的', r['plain'] == [True, False, ''], r.get('plain'))
 finally:
     kill(srv)

@@ -3,7 +3,7 @@
 每個網站做得到什麼（2026-12-24 查的，規定變了要改這裡）：
   Poly Haven  有公開 API，全部 CC0。條款要求帶上程式的名稱，並讓使用者看得出資料來自 Poly Haven。模型檔也能從 API 下載
   Sketchfab   有公開 API，搜尋不用登入；每個模型的授權、面數、標籤都查得到。下載要登入，由使用者自己來
-  Quaternius  沒有 API，首頁就是全部素材包的清單，授權寫在每一包的頁面。不是每一包都是 CC0，有些是 QAL
+  Quaternius  沒有 API，首頁就是全部素材包的清單，授權寫在每一包的頁面。不是每一包都是 CC0，有些是 QAL（見下面的 QAL）
   Kenney      robots.txt 不准 AI 程式讀取，所以只給搜尋連結
   Fab         服務條款禁止自動抓取，所以只給搜尋連結
 
@@ -19,6 +19,11 @@ AGENT = 'iciici-forge/1.0 (Blender and Godot game asset tool)'       # Poly Have
 HOSTS = {'api.polyhaven.com', 'cdn.polyhaven.com', 'dl.polyhaven.org', 'api.sketchfab.com', 'media.sketchfab.com', 'quaternius.com'}      # 只連這幾個
 SITES = {'polyhaven': 'Poly Haven', 'sketchfab': 'Sketchfab', 'quaternius': 'Quaternius'}
 SF_LICENSES = {'CC0 Public Domain': 'CC0', 'CC Attribution': 'CC BY 4.0'}         # Sketchfab 寫的 → 我們收的；其他的（NC、ND、SA、商店授權）都不收
+# Quaternius 自己的授權。條文 v1.0（2026-08-28 版）：可商用、可修改、不用標作者；素材本身不能轉賣或轉送，免費的、改過的也不行。
+# 只核對過這一版；網站換了新版就先不列，看過新的條文再改這裡
+QAL, QAL_URL = 'QAL v1.0', 'https://quaternius.com/license.html'
+QAL_NOTE = ('QAL 授權：可商用、可修改，不用標作者，但不能單獨轉賣或公開模型檔，改過的也一樣。'
+            '遊戲專案如果公開（例如公開的 GitHub），別人就能下載模型檔，可能算轉送，這種專案請改用 CC0 的')
 PH_SLUG = re.compile(r'[A-Za-z0-9_-]{1,80}')
 NO_AI = {'noai', 'no-ai'}                                                         # 作者標明不准給 AI 用
 BY_AI = {'createdwithai', 'created-with-ai', 'ai-generated', 'aigenerated'}
@@ -158,7 +163,7 @@ def find_polyhaven(queries, faces):
 
 
 def find_quaternius(queries, faces):
-    base, out, gone = 'https://quaternius.com', [], {}
+    base, out, gone, terms = 'https://quaternius.com', [], {}, None
     words = {w.rstrip('s') for q in queries for w in re.findall(r'[a-z]{3,}', q.lower())} - FILLER
     strip = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'(?s)<!--.*?-->|<[^>]+>', ' ', s))).strip()
     packs = []
@@ -177,11 +182,15 @@ def find_quaternius(queries, faces):
         info = {strip(p.split('<div class="text-right')[0]): p for p in re.split(r'<div class="infoitem">', page)[1:]}
         value = lambda k: strip(re.split(r'<div class="text-right[^>]*>', info.get(k, ''), 1)[-1].split('</div>')[0]) if '<div class="text-right' in info.get(k, '') else ''
         lic, n = value('License'), value('Models')
-        if lic != 'CC0':
-            skip(gone, f'授權是 {clean(lic, 30)}，不是 CC0 或 CC BY' if lic else '查不到授權'); continue
+        if lic == 'QAL':
+            terms = fetch(QAL_URL).decode('utf-8', 'replace') if terms is None else terms
+            if not re.search(r'\(QAL\)\s*v1\.0(?![\d.])', strip(terms)):
+                skip(gone, f'QAL 的條文跟核對過的 v1.0 不同，請自己看 {QAL_URL}'); continue
+        elif lic != 'CC0':
+            skip(gone, f'授權是 {clean(lic, 30)}，不是 CC0 或 QAL' if lic else '查不到授權'); continue
         anim = info.get('Animated', '')
         moves = True if 'check-solid' in anim else False if 'xmark' in anim else None
-        out.append(candidate('quaternius', link, title, author='Quaternius', license='CC0', url=base + link, moves=moves, rig=True if moves or 'rigged' in ' '.join(tags).lower() else None, tags=tags,
+        out.append(candidate('quaternius', link, title, author='Quaternius', license=QAL if lic == 'QAL' else 'CC0', warns=[QAL_NOTE] if lic == 'QAL' else [], url=base + link, moves=moves, rig=True if moves or 'rigged' in ' '.join(tags).lower() else None, tags=tags,
                              pack=int(n) if n.isdigit() else 0, formats=[strip(f) for f in re.findall(r'<div class="text-right tags">(.*?)</div>', info.get('Formats', ''))], thumb=base + pic if pic else None))
     return out, gone
 
