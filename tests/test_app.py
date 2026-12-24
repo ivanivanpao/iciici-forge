@@ -159,6 +159,19 @@ try:
     a.js("setTimeout(() => { alert('完成'); window.R = 'after'; }, 10); 1"); text = dialog(a.pid, 2)
     check('網頁的提示視窗也是', text == '完成' and until(lambda: a.js("window.R === 'after'"), 5), text)
 
+    # ---------- 沒有 Windows 的標題列 ----------
+    def top_gap():                                           # 內容離視窗上緣多遠：有標題列時是它的高度
+        q = w.POINT(0, 0); u.ClientToScreen(w.HWND(main), ctypes.byref(q)); return q.y - rect(main)[1]
+    size = rect(main)
+    check('一般大小：沒有標題列，頂列有縮小、放大、關閉三個按鈕', top_gap() == 0 and a.js("[...document.querySelectorAll('#win button')].filter(b => b.offsetWidth).length") == 3, top_gap())
+    a.js("document.querySelectorAll('#win button')[1].click()")
+    check('按放大：放到最大，內容貼齊螢幕上緣', until(lambda: u.IsZoomed(w.HWND(main)), 5) and rect(main)[1] + top_gap() == 0 and until(lambda: a.js("document.documentElement.classList.contains('max')"), 5), (rect(main), top_gap()))
+    a.js("document.querySelectorAll('#win button')[1].click()")
+    check('再按一次：還原成原本的大小，不會多一截', until(lambda: not u.IsZoomed(w.HWND(main)), 5) and until(lambda: rect(main) == size, 3), (rect(main), size))
+    a.js("document.querySelectorAll('#win button')[0].click()")
+    check('按縮小：縮到最小', until(lambda: u.IsIconic(w.HWND(main)), 5))
+    u.ShowWindow(w.HWND(main), 9); until(lambda: rect(main) == size, 3)
+
     # ---------- 同時用瀏覽器版 ----------
     s = subprocess.Popen([PY, str(SB / 'gui' / 'server.py'), '--no-browser', '--port', '8860'], cwd=SB, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', env=APP_ENV)
     line = s.stdout.readline(); subprocess.run(['taskkill', '/T', '/F', '/PID', str(s.pid)], capture_output=True)
@@ -167,7 +180,7 @@ try:
     # ---------- 關閉前先問 ----------
     a.js("toggleTheme(); document.documentElement.dataset.theme")
     a.js("SND_DIRTY = true")
-    a.close(); text = dialog(a.pid, 2)
+    a.js("document.querySelectorAll('#win button')[2].click()"); text = dialog(a.pid, 2)      # 用介面自己的關閉按鈕，一樣要先問
     check('有還沒存的修改：關閉前先問，按取消就不關', '還沒存' in text and '工作正在跑' not in text and windows(a.pid) and a.js('1') == 1, text)
     a.js("SND_DIRTY = false")
     before = mcl.read_bytes()

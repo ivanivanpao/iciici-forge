@@ -101,6 +101,52 @@ def set_place(hwnd, d):
     u.SetWindowPlacement(hwnd, ctypes.byref(p))
 
 
+# ---------- 拿掉 Windows 的標題列 ----------
+Proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM, ctypes.c_size_t, ctypes.c_size_t)
+com = ctypes.WinDLL('comctl32')
+com.SetWindowSubclass.argtypes = [w.HWND, Proc, ctypes.c_size_t, ctypes.c_size_t]
+com.RemoveWindowSubclass.argtypes = [w.HWND, Proc, ctypes.c_size_t]
+com.DefSubclassProc.restype, com.DefSubclassProc.argtypes = ctypes.c_ssize_t, [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+u.SetWindowPos.argtypes = [w.HWND, w.HWND] + [ctypes.c_int] * 4 + [w.UINT]
+u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+u.IsZoomed.argtypes = u.GetDpiForWindow.argtypes = [w.HWND]
+
+
+class Bare:
+    """標題列的位置也交給網頁畫。視窗的種類不變，只在 Windows 問「內容要放哪裡」時把上面那條也算進去，
+    所以貼邊、放到最大、陰影、工作列右鍵選單和左右下三邊改大小都還是 Windows 在做"""
+    def __init__(self, form, hwnd):
+        import clr
+        from System.Reflection import BindingFlags
+        from System.Windows.Forms import BoundsSpecified, Form
+        self.form, self.hwnd, self.on = form, hwnd, True
+        self.keep, self.none = clr.GetClrType(Form).GetField('restoredWindowBoundsSpecified', BindingFlags.NonPublic | BindingFlags.Instance), getattr(BoundsSpecified, 'None')
+        self.proc = Proc(self.handle)        # 要留著，不然會被回收，Windows 呼叫時就當掉
+        com.SetWindowSubclass(hwnd, self.proc, 1, 0)
+        self.refresh()
+
+    def handle(self, hwnd, msg, wp, lp, *_):
+        if msg == 0x83 and wp and self.on:   # WM_NCCALCSIZE
+            r = ctypes.cast(lp, ctypes.POINTER(w.RECT))[0]
+            top = r.top
+            com.DefSubclassProc(hwnd, msg, wp, lp)
+            dpi = u.GetDpiForWindow(hwnd)    # 放到最大時，視窗上緣會超出螢幕一個邊框，要補回來
+            r.top = top + (u.GetSystemMetricsForDpi(33, dpi) + u.GetSystemMetricsForDpi(92, dpi) if u.IsZoomed(hwnd) else 0)
+            return 0
+        if msg == 0x5 and wp == 0 and self.keep:      # WM_SIZE，變回一般大小。.NET 會照「有標題列」重算大小，每次多出一條標題列的高度；清掉它記的值，就照 Windows 還原的大小
+            self.keep.SetValue(self.form, self.none)
+        if msg == 0x82:                      # WM_NCDESTROY：視窗沒了
+            com.RemoveWindowSubclass(hwnd, self.proc, 1)
+        return com.DefSubclassProc(hwnd, msg, wp, lp)
+
+    def refresh(self):
+        u.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, 0x37)          # 位置大小不變，只請 Windows 重算邊框
+
+    def set(self, on):
+        if self.on != on:
+            self.on = on; self.refresh()
+
+
 # ---------- 視窗 ----------
 class App:
     def __init__(self, server, url, single):
@@ -110,9 +156,10 @@ class App:
         self.failed = None                   # WebView2 啟動失敗的原因
         self.place = saved_place()
         webview.settings['ALLOW_DOWNLOADS'] = True
-        self.win = webview.create_window(TITLE, url, width=1360, height=860, min_size=(900, 600), maximized=bool(self.place and self.place['max']),
+        self.win = webview.create_window(TITLE, url + '#app', width=1360, height=860, min_size=(900, 600), maximized=bool(self.place and self.place['max']),
                                          background_color='#1b1c21', text_select=True, zoomable=True)
         self.win.events.before_show += self.prepare
+        self.win.expose(self.window_do)
 
     def run(self):
         import webview
@@ -129,7 +176,9 @@ class App:
         if self.place:
             form.StartPosition = FormStartPosition.Manual
             set_place(self.hwnd, self.place)
+        self.bare = Bare(form, self.hwnd)
         form.FormClosing += self.closing
+        form.Resize += self.resized
         form.webview.CoreWebView2InitializationCompleted += self.ready
 
     def ready(self, _, args):
@@ -138,11 +187,37 @@ class App:
             self.ok = True
             return self.form.Close()
         core = self.form.webview.CoreWebView2
+        core.Settings.IsNonClientRegionSupportEnabled = True          # 網頁標成 app-region: drag 的地方可以拖曳視窗
+        core.NavigationCompleted += self.loaded
+        core.ProcessFailed += self.crashed
         core.Settings.AreBrowserAcceleratorKeysEnabled = True         # Ctrl+F 找字、F5 重新整理
         core.Settings.AreDefaultContextMenusEnabled = True            # 右鍵選單，只留文字用得到的
         core.ContextMenuRequested += self.menu
         core.Settings.AreDefaultScriptDialogsEnabled = False          # 網頁的提示和確認改用 Windows 的訊息視窗，標題才不會寫「127.0.0.1 說」
         core.ScriptDialogOpening += self.dialog
+
+    def window_do(self, what):
+        """網頁右上角的按鈕和視窗上緣。照 Windows 標題列按鈕的方式送出，關閉時一樣會先問"""
+        code = {'min': 0xF020, 'max': 0xF120 if u.IsZoomed(self.hwnd) else 0xF030, 'close': 0xF060, 'top': 0xF003}.get(what)
+        if code:
+            if what == 'top':
+                from System import Action
+                self.form.BeginInvoke(Action(u.ReleaseCapture))
+            u.PostMessageW(self.hwnd, 0x112, code, 0)
+
+    def resized(self, *_):
+        core = self.form.webview.CoreWebView2
+        if core and not u.IsIconic(self.hwnd):
+            core.ExecuteScriptAsync(f"typeof winMax === 'function' && winMax({'true' if u.IsZoomed(self.hwnd) else 'false'})")
+
+    def loaded(self, _, args):
+        self.bare.set(args.IsSuccess)        # 網頁載入失敗就沒有按鈕可按，把 Windows 的標題列放回來
+        self.resized()
+
+    def crashed(self, *_):
+        print('網頁當掉了，重新載入', flush=True)
+        self.bare.set(False)
+        self.form.webview.CoreWebView2.Reload()
 
     def menu(self, _, args):
         items = args.MenuItems

@@ -40,6 +40,17 @@ header{grid-area:top;display:flex;align-items:center;gap:10px;padding:8px 14px;b
 .proj{display:flex;align-items:center;gap:7px;padding-left:14px;border-left:1px solid var(--line);color:var(--muted);font-size:13px}
 .proj select{min-width:150px}
 
+/* 獨立視窗（gui/app.py）：沒有 Windows 的標題列，由頂列代替。拖頂列移動視窗，雙擊放到最大或還原；右上角是縮小、放大、關閉 */
+#win,#win-top{display:none}
+.app header{app-region:drag;padding-right:150px}
+.app header :is(button,select,label,a){app-region:no-drag}
+.app #win{display:flex;position:fixed;top:0;right:0;z-index:1001;app-region:no-drag}
+#win button{width:46px;height:36px;border:0;padding:0;background:transparent;color:var(--text);display:grid;place-items:center;cursor:default}
+#win button:hover{background:var(--hover)}#win button:last-child:hover{background:#c42b1c;color:#fff}
+#win svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}
+.app:has(#intro) #win button{color:#e2e5e9}.app:has(#intro) #win button:not(:last-child):hover{background:#323843}      /* 啟動動畫的底色固定是深色 */
+.app:not(.max) #win-top{display:block;position:fixed;inset:0 0 auto;height:5px;z-index:1002;cursor:ns-resize;app-region:no-drag}      /* 視窗上緣，拖它改高度 */
+
 /* 啟動動畫：底色跟影片的背景一樣，影片四周再淡出，看不出邊框 */
 #intro{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow:hidden;background:#1b1c21;cursor:pointer;transition:opacity .6s}
 #intro.out{opacity:0;pointer-events:none}
@@ -237,6 +248,7 @@ dialog .row{margin-top:14px}
 <script>
 // 在畫面出現前套用上次選的配色，避免先閃一下深色再變淺色
 try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+if (location.hash === '#app') document.documentElement.classList.add('app');      // 在獨立視窗裡：gui/app.py 開的網址後面有 #app
 </script>
 </head>
 <body>
@@ -263,6 +275,19 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
   el.hidden = false; v.src = '/brand/intro.mp4';
   v.play().catch(() => { v.muted = true; v.play().catch(close); });      // 瀏覽器擋下有聲音的自動播放，就改成靜音播
 })();
+</script>
+<div id="win-top" onmousedown="if (event.button === 0) win('top')"></div>
+<div id="win">
+  <button onclick="win('min')" title="縮到最小" aria-label="縮到最小"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+  <button onclick="win('max')" title="放到最大或還原" aria-label="放到最大或還原"><svg viewBox="0 0 10 10"><path id="win-max" d="M.5.5h9v9h-9z"/></svg></button>
+  <button onclick="win('close')" title="關閉" aria-label="關閉"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+</div>
+<script>
+const win = what => window.pywebview && pywebview.api.window_do(what);
+function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼叫
+  document.documentElement.classList.toggle('max', on);
+  document.getElementById('win-max').setAttribute('d', on ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z');
+}
 </script>
 <header>
   <div class="brand">
