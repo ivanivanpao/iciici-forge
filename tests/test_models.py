@@ -40,6 +40,7 @@ mr = json.loads(calls[0]['rules']) if calls and calls[0]['rules'] else {}
 check('#12 模型開發者有掛改檔守門員，只准改 build_model.py',
       'guard.py' in (calls[0]['hook'] or '') and [Path(p).resolve() for p in mr.get('allow_files', [])] == [(PJ / 'models' / 'box' / 'build_model.py').resolve()]
       and not mr.get('allow_dirs'), calls)
+check('工具的 CLAUDE.md：做模型的 AI 也略過', calls and all([Path(x) for x in c['excludes']] == [SB / 'CLAUDE.md'] for c in calls), [c['excludes'] for c in calls])
 REF_SECTION = '# 參考圖\n這個資料夾裡有人類提供的參考圖：'     # 協調器插進開發者提示詞的段落開頭（角色說明裡也有「# 參考圖」字樣，不能只比對標題）
 check('#13 沒有參考圖 → 開發者的提示詞沒有參考圖段落', calls and REF_SECTION not in calls[0]['prompt'], calls[0]['prompt'][-600:] if calls else calls)
 

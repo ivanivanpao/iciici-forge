@@ -96,6 +96,8 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 2. 在「① 模型」按「新增模型」，填完規格後按「開始做模型」；要做好幾個就勾選後「開始排隊」。檢查時會跳出 Godot 視窗截圖，不要最小化。
 3. 模型還在做也可以先到「② 程式」寫遊戲，兩邊都過關後到「③ 組合」。左下角的「環境」有紅色的話，滑鼠移上去看缺什麼。
 
+也可以用講的：在這個資料夾開 Claude Code，說「幫我做一個斧頭的模型」「斧頭為什麼沒過」，它會照 [CLAUDE.md](CLAUDE.md) 操作這套工具，重要的決定會先問你。
+
 也可以用指令：
 
 ```
@@ -138,6 +140,7 @@ git pull
 | 文件 | 內容 |
 |---|---|
 | [docs/workflow.md](docs/workflow.md) | 為什麼分兩段、完整流程圖、名詞解釋 |
+| [CLAUDE.md](CLAUDE.md) | 給 AI 看的操作說明：要做什麼、下哪個指令、沒過怎麼辦、哪些要先問你 |
 | [docs/usage.md](docs/usage.md) | 介面與所有指令的用法：做模型、發布、做遊戲、退件、跑測試 |
 | [docs/rules.md](docs/rules.md) | 各角色能看能改什麼、保護機制、停止規則 |
 | [docs/conventions.md](docs/conventions.md) | 資料夾結構、模型與遊戲的約定、鏡頭清單 shots.json 格式 |

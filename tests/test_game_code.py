@@ -36,6 +36,7 @@ check('#12 遊戲開發者有掛改檔守門員：可改遊戲資料夾；鏡頭
       all(same(r['allow_dirs'][0], GAME) and all(any(same(x, GAME / f) for x in r['deny_files']) for f in ('shots.json', 'core/test_driver.gd', 'core/models.gd'))
           and all(any(same(x, GAME / d) for x in r['deny_dirs']) for d in ('acceptance', 'addons/gut', 'assets/models')) for r in grules), grules)
 check('#12 審查者沒有掛守門員', revc and all(c['hook'] is None and c['rules'] is None for c in revc), revc)
+check('工具的 CLAUDE.md：開發者和審查者都略過（那是給操作工具的 AI 看的）', all([Path(x) for x in c['excludes']] == [SB / 'CLAUDE.md'] for c in calls), [c['excludes'] for c in calls])
 check('#12 暫存的 --settings 設定檔用完就刪掉', guard_tmp() == guard_tmp_before, guard_tmp() - guard_tmp_before)
 check('S2 開發者拿到接合規格、自我檢查指令；沒有開放 npm、node', 'bbox_max' in devc[0]['prompt'] and any('game_gate.py' in a for a in devc[0]['allowed'])
       and not any('npm' in a or 'node' in a for a in devc[0]['allowed']), devc[0]['allowed'])

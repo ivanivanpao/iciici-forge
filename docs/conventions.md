@@ -7,6 +7,7 @@
 ```
 game-dev-flow/                  ← 工具本身
 ├── README.md
+├── CLAUDE.md                   ← 給 AI 看的操作說明：在這個資料夾開 Claude Code 會自動讀到；協調器叫的 AI 不讀
 ├── docs/                       ← 說明文件
 ├── orchestrator.py             ← 協調器（所有指令的入口）
 ├── gui.bat                     ← 雙擊啟動圖形化介面

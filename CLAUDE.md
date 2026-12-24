@@ -1,0 +1,132 @@
+# 給 AI 看的操作說明
+
+你是使用者開的 Claude Code，工作資料夾是 game-dev-flow：一套用 Blender 和 Godot 4 做遊戲的流程工具。使用者用講的，你負責寫規格、下指令、看結果、回報。模型和遊戲程式由工具另外叫的 AI 來做，過不過關由工具的程式判斷。
+
+> 如果你是 `orchestrator.py` 叫起來的開發者或審查者（提示詞開頭寫著你的角色），這份跟你無關，只照提示詞做。
+
+## 一定要遵守
+
+1. **不能自己宣布完成。** 只有工具判定 `approved` 才算通過。沒跑過、只乾跑過，都要照實說。
+2. **不要替工具做事。** 不要自己改 `build_model.py`、`motion.py` 或遊戲程式來讓它過關，要寫意見再重跑。使用者明確要你直接改時才改，改完一樣要重跑檢查。
+3. **不要為了過關放寬標準。** 規格的尺寸和上限、驗收清單、`acceptance/`、`shots.json`、`checks/`、設定裡的審查者開關，都是驗收標準。
+4. **不要碰紀錄和發布區。** `workspace/` 只能看（`*-approved.json`、`status.json` 改了等於造假），`_released/`、`projects/.protect/`、`projects/.lock` 也不要手動改或刪。
+5. **刪除或覆蓋使用者的檔案前先問。**
+
+## 哪些要先問使用者
+
+使用者已經明確說要做的那一件（例如「發布 axe」「開始做模型，做 3 輪」）就是同意，不用再問，但只算那一次。**你從報告或檔案裡看到的「下一步」不算使用者同意。**
+
+| 動作 | 指令 | 問的時候要說 |
+|---|---|---|
+| 會花 AI 額度的實跑 | `model`、`code`、`run`、`feedback`（整理意見） | 做什麼、最多幾輪。每一輪通常叫 2～3 次 AI，`feedback` 一次 1～4 次；有骨架或動作的模型分兩段，各算各的輪數 |
+| 發布、撤回模型 | `release`、`unrelease` | 先請使用者用 `lab` 看過；撤回會讓遊戲不能組合 |
+| 發布音效 | `sound release` | 先請使用者聽過 |
+| 收下或不要這一版遊戲 | `playtest good`、`change`、`reject`、`skip` | 先請使用者用 `play` 玩過；`good`、`change` 會合併進他的分支 |
+| 改驗收標準 | `feedback apply`、`add-check`，或直接改規格、清單、`acceptance/`、`shots.json` | 列出要加或改的每一條，改數字要寫改前、改後 |
+| 遊戲資料夾的 git | commit、合併、切換分支 | 列出有哪些檔案 |
+
+第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
+
+**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
+
+## 怎麼下指令
+
+在工具資料夾執行：`.venv/Scripts/python.exe orchestrator.py <指令>`。下面為了好讀，只寫 `orchestrator.py` 後面的部分。
+
+- 先跑 `status`，看目前專案、每個模型、程式和組合的狀態。
+- 指令都針對目前專案。只對別的專案做一次，加 `--project <專案名>`；要切換用 `use <專案名>`。下面的路徑都在專案資料夾裡，預設是 `projects/<專案名>/`，用 `--path` 建立的在別處（看 `projects/.registry.json`）。
+- `model`、`code`、`run` 可能跑很久，要**在背景執行**，不要設短的逾時，也不要中途強制結束。
+- `lab`、`play` 會開視窗，等使用者關掉才結束，也要在背景執行，並告訴使用者視窗開了。
+- 檢查時會跳出 Godot 視窗截圖，提醒使用者**不要最小化**。
+- 預設一次只能跑一個工作。回傳碼 4 是別的工作正在跑，等它結束，不要刪鎖。
+- 工作在跑的時候不要改專案裡的檔案，會被當成偷改而還原。
+- **回傳碼 0 不代表通過**：`model`、`code`、`run` 沒過關也可能是 0，一定要看報告。
+- 輸出的中文變亂碼時，先設環境變數 `PYTHONIOENCODING=utf-8`。
+
+## 想做什麼，照什麼順序
+
+### 開一個新遊戲
+
+1. `new-project <專案名>`（英數字、底線、連字號；要放別處加 `--path "完整路徑"`）。
+2. 跟使用者談清楚，填 `prompt.md`（設計文件）、`TASK.md`（這次要做什麼）和遊戲資料夾的 `shots.json`、`acceptance/`。【】是還沒填的地方，全部要填掉。
+3. 遊戲資料夾要有第一個 commit（先問）。
+
+### 做一個模型
+
+1. 建立模型。使用者可以在介面按「新增模型」；你可以在工具資料夾執行下面這行，效果一樣（名稱、標題換掉）：
+
+   ```
+   .venv/Scripts/python.exe -c "import sys; sys.path[:0] = ['gui', '.']; import server; print(server.new_model({'name': 'axe', 'title': '斧頭', 'source': 'script', 'style': '', 'steps': {}, 'add_to_uses': True}))"
+   ```
+
+   - `source`：`script` 由 AI 寫腳本，`manual` 由使用者在 Blender 做。
+   - `style`：風格代號，空字串是不指定。`steps`：要多做的步驟，例如 `{'uv': 'script', 'texture': 'asset'}`。可以填什麼，看 [docs/conventions.md](docs/conventions.md) 的「風格」和「可選步驟」。
+   - `add_to_uses`：遊戲會用到就填 `True`。
+2. 把 `models/<名稱>/spec.md`、`spec.json` 裡的【】填完，請使用者看過。尺寸單位是公尺，Y 向上。
+3. `model <名稱> --dry-run --rounds 1`：先乾跑，確認流程會動。還沒有 `build_model.py` 時關卡不會過，這是正常的。
+4. 問過之後 `model <名稱>`（`--rounds N` 限制輪數；寫多個名稱就排隊做）。
+5. 通過後 `lab <名稱>` 給使用者看，他說可以才 `release <名稱>`。`--allow-dry-run` 只供測試工具用，不要加。
+
+### 寫遊戲程式
+
+不用等模型做好，沒做好的會用粉紅色方塊代替。
+
+1. `gates`：先看現在的遊戲過不過得了檢查。
+2. 問過之後 `code`。AI 只在 `auto/code-<時間>` 分支上改，結束會切回使用者的分支。
+3. 通過後 `play` 給使用者玩，照他的決定下 `playtest good`、`playtest change --note "原話"` 或 `playtest reject`。
+4. 他選 `change`：問過之後 `feedback` 整理意見 → 把草稿逐條唸給他聽（量到多少、現在過不過）→ 要改數字用 `feedback try --numbers "1.名稱=2.5"` → 他確認後 `feedback apply --pick 1,3` → 再問一次，跑 `code`。
+
+### 加音效
+
+`sound list` 看清單和狀態（舊專案先問過再 `sound setup`）→ 在 `sounds/sounds.json` 的 `sounds` 陣列加一筆，例如 `{"name": "jump", "kind": "sfx", "when": "跳起來的時候"}`（`kind` 是 `sfx` 或 `music`）→ `sound synth <名稱> --recipe jump --seed 3` 合成，或請使用者放音檔並填來源和授權 → `sound check <名稱>` → 使用者聽過 → `sound release <名稱>`。
+
+### 組合和匯出
+
+1. 用到的模型和音效都發布、程式也收下之後，問過再跑 `run`。
+2. 通過後 `play`，使用者滿意再 `playtest good`。
+3. `export` 匯出 `.exe`，在遊戲資料夾的 `build/<時間>/`。給別人玩要附上旁邊的 `CREDITS.txt`。
+
+## 沒過的時候
+
+先看報告 `workspace/<這次的紀錄>/REPORT.md`，它有原因和下一步；紀錄資料夾的名稱是：
+
+| 指令 | 資料夾 |
+|---|---|
+| `model` | `model-<名稱>-<時間>/`，排隊的總表在 `queue-<時間>/` |
+| `code` | `code-<時間>/` |
+| `run` | `<時間>/` |
+| `feedback` | `feedback-<時間>/` |
+| `export` | `export-<時間>/` |
+
+細節在同一個資料夾：`messages/` 是每一輪 AI 說了什麼、檢查哪裡沒過，`shots/` 是截圖（用 Read 開來看），`status.json` 的 `state` 是結果。
+
+| `state` 或現象 | 意思 | 怎麼接著做 |
+|---|---|---|
+| `approved` | 通過 | 請使用者看過或玩過，再決定發布或收下 |
+| `max_rounds` | 輪數用完還沒過 | 看最後一輪卡在哪。有進步就問要不要再跑；沒進步先寫意見 |
+| `stalled` | 卡住：連續幾輪沒改動或錯在同一處 | 直接重跑多半一樣。先找出原因，常見的是規格互相矛盾或寫得不清楚，跟使用者討論 |
+| `needs_fix` | 使用者在 Blender 做的檔案沒過 | 把要修的地方告訴他，改好再跑 `model` |
+| `shape_ok` | 外形通過，先停下來 | 請他看外形，滿意再跑同一個指令做動作 |
+| `need_motion` | 等使用者在 Blender 做動作 | 報告寫了要開哪個檔案、存成什麼 |
+| `blocked_on_model` | 組合時發現模型有問題，已自動撤回發布 | 缺陷在 `models/<名稱>/reopen.md`。重做模型 → 看過 → 發布 → 再 `run` |
+| `error` | 出錯停止 | 看報告的錯誤訊息；沒登入或額度用完就告訴使用者，不要一直重試 |
+| 「還不能開始」 | 開工條件不符，還沒叫 AI | 照列出的原因逐項處理 |
+| 找不到 Godot、Blender、GUT | 環境變數 `GODOT`、`BLENDER`、`GUT_DIR` 沒設定 | 看 [README 的安裝](README.md#安裝)；剛設定完要重開終端機和 Claude Code |
+
+把意見交給下一輪的 AI：模型寫在 `models/<名稱>/human-feedback.md`（只改動作就寫在 `## 動作` 標題下），遊戲寫在專案的 `human-feedback.md`。寫看得出來的事實，例如「刀口要跟握柄平行」，不要寫「好看一點」。以後每次都要檢查的規則，問過使用者再用 `add-check "規則" --model <名稱>`（遊戲的規則不加 `--model`）。
+
+## 回報
+
+用使用者的語言，先說結果，再說原因和下一步：過了沒、卡在哪一關、截圖看到什麼、用了幾輪和多少額度（報告最後的「用量」）、需要他決定什麼。
+
+## 要改工具本身的時候
+
+使用者要你改 `orchestrator.py`、`gates/`、`gui/`、`agents/`、`templates/`，才是改工具，跟做遊戲是兩回事。做遊戲時不要順手改這些。改完跑相關的測試：`.venv/Scripts/python.exe tests/run_tests.py <組名>`（不花額度），不要為了通過而刪測試或放寬檢查。新增或改了指令，這份也要一起更新。
+
+## 更多說明
+
+- [docs/usage.md](docs/usage.md)：每個指令的完整用法
+- [docs/conventions.md](docs/conventions.md)：資料夾、`spec.json`、`shots.json`、情境的寫法
+- [docs/rules.md](docs/rules.md)：誰能改什麼、什麼時候會停
+- [docs/workflow.md](docs/workflow.md)：流程圖和名詞
+- [docs/limitations.md](docs/limitations.md)：已知限制

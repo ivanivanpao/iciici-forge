@@ -1072,14 +1072,18 @@ def agent_model(slot):
     return (CFG.get('models') or {}).get(slot) or CFG.get('model')
 
 
-def guard_settings():
-    """產生給 --settings 用的暫存設定檔：開發者每次要用改檔工具或執行指令之前，先執行 gates/guard.py 檢查可不可以。
-    規則不寫在這裡，由 run_agent 放進環境變數 FLOW_GUARD_RULES，所以每個角色都能共用同一種設定。
+def agent_settings(guard):
+    """產生給 --settings 用的暫存設定檔。每個角色都有：略過工具資料夾的 CLAUDE.md。那一份是教 AI 怎麼操作這套工具的，但 Claude Code
+    會自動讀上層資料夾的 CLAUDE.md，在 projects/ 裡做模型、寫遊戲、審查的 AI 讀到了會搞錯自己的工作。遊戲自己的 CLAUDE.md 照讀。
+    guard（開發者才有）：每次要用改檔工具或執行指令之前，先執行 gates/guard.py 檢查可不可以。規則不寫在這裡，
+    由 run_agent 放進環境變數 FLOW_GUARD_RULES，所以每個角色都能共用同一種設定。
     路徑一律用正斜線；有空白才加引號（hook 指令會經過殼層 (shell)，引號越少越不容易出錯）"""
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
-    settings = {'hooks': {'PreToolUse': [{
-        'matcher': 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor',      # 會改檔的工具，和能執行指令的工具（git 可以寫檔）
-        'hooks': [{'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}}
+    settings = {'claudeMdExcludes': [(ROOT / 'CLAUDE.md').as_posix()]}
+    if guard:
+        settings['hooks'] = {'PreToolUse': [{
+            'matcher': 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor',      # 會改檔的工具，和能執行指令的工具（git 可以寫檔）
+            'hooks': [{'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}
     for old in Path(tempfile.gettempdir()).glob('flow-guard-*.json'):          # 之前被強制停止時沒刪掉的（留一天，免得刪到別的工作正在用的）
         with contextlib.suppress(OSError):
             if time.time() - old.stat().st_mtime > 86400:
@@ -1175,10 +1179,9 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         cmd += ['--model', agent_model(slot)]
     if CFG.get('max_budget_usd_per_call'):
         cmd += ['--max-budget-usd', str(CFG['max_budget_usd_per_call'])]        # 單次呼叫的花費上限
-    env, settings = tool_env(), None
+    env, settings = tool_env(), agent_settings(guard)
+    cmd += ['--settings', str(settings)]                                        # 載入額外設定：略過工具的 CLAUDE.md，開發者另外掛上改檔守門員
     if guard:
-        settings = guard_settings()
-        cmd += ['--settings', str(settings)]                                    # 載入額外設定：掛上改檔守門員
         env = dict(env, FLOW_GUARD_RULES=json.dumps(                            # 守門員從這個環境變數讀規則
             {k: [str(p) for p in guard.get(k, [])] for k in ('allow_files', 'allow_dirs', 'deny_files', 'deny_dirs', 'commands')} | {'hint': guard.get('hint', '')}))
     t0 = time.time()
@@ -1189,8 +1192,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         add_usage(slot, None, time.time() - t0)
         return f'（{role} 逾時 {timeout} 秒，沒有輸出）\n'
     finally:
-        if settings:
-            settings.unlink(missing_ok=True)
+        settings.unlink(missing_ok=True)
     text, d, failed = read_agent(r.stdout or '')
     if d or not (r.returncode or failed):
         add_usage(slot, d, time.time() - t0)

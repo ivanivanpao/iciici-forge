@@ -25,6 +25,17 @@
 
 關閉介面：在 `gui.bat`（或 `gui.ps1`）開出的視窗按 Ctrl+C。
 
+## 用講的：請 Claude Code 幫你操作
+
+在工具資料夾開 Claude Code（終端機執行 `claude`，或用桌面版開這個資料夾），直接說你要什麼，例如：
+
+- 「現在做到哪了？」
+- 「幫我加一個斧頭的模型，低面數風格」
+- 「斧頭為什麼沒過？」
+- 「開遊戲給我玩」
+
+它會自動讀 [CLAUDE.md](../CLAUDE.md)，照裡面寫的指令和順序做。發布模型、收下遊戲、改驗收標準、會花額度的實跑，它要先問過你。這些是寫給 AI 看的規定，不是程式擋下的，所以它問你的時候還是要看清楚。跟它對話本身也會用到你的 Claude 額度。
+
 ## 0. 專案：一個遊戲一個資料夾
 
 你的東西都放在 `projects/<專案名>/`：設定、`TASK.md`、`prompt.md`、`human-feedback.md`、驗收清單 `checks/`、`agents.local/`、`models/`、遊戲資料夾、執行紀錄 `workspace/`。**以下文件裡的 `models/…`、`workspace/…`、`flow.config.json` 等路徑，都是指目前專案資料夾裡的。**

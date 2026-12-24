@@ -160,4 +160,17 @@ for n in ('model-box-20260101-000000', 'model-box-20260101-000000-2', 'model-box
     rm(PJ / 'workspace' / n)
 rm(wa); rm(wb)
 
+# 給 AI 看的操作說明（CLAUDE.md）：指令和參數要跟工具實際有的一樣，新增模型的那一行要真的能用
+guide = (REAL / 'CLAUDE.md').read_text('utf-8')
+cli = lambda *a: subprocess.run([PY, str(SB / 'orchestrator.py'), *a, '--help'], cwd=SB, capture_output=True, text=True, encoding='utf-8', env=ENV, timeout=60).stdout
+cmds = re.search(r'\{([\w,-]+)\}', cli())[1].split(',')
+helps = {c: cli(c) for c in cmds}
+used = [m.split() for m in re.findall(r'`([a-z][^`\n]*)`', guide) if m.split()[0] in cmds]
+check('CLAUDE.md：工具有的指令都寫到了', {u[0] for u in used} == set(cmds), set(cmds) - {u[0] for u in used})
+check('CLAUDE.md：寫到的參數工具都有', [u for u in used for o in u if o.startswith('--') and o not in helps[u[0]]] == [], used)
+check('CLAUDE.md：連到的檔案都在', all((REAL / f).is_file() for f in re.findall(r'\]\(([\w./-]+)', guide)))
+line = re.search(r'python\.exe -c "(.+)"\n', guide)[1]
+r = subprocess.run([PY, '-c', line], cwd=SB, capture_output=True, text=True, encoding='utf-8', env=ENV, timeout=60)
+check('CLAUDE.md：新增模型的那一行能用，也加進遊戲用到的模型', r.returncode == 0 and (PJ / 'models' / 'axe' / 'spec.md').is_file() and 'axe' in json.loads(CFG_FILE.read_text('utf-8'))['uses_models'], r.stdout + r.stderr)
+
 finish()

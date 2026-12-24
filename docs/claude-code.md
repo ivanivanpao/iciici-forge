@@ -12,12 +12,24 @@
 |---|---|
 | `-p` | 無頭模式：不開對話畫面，讀完提示詞、做完就輸出並結束。提示詞用標準輸入傳，避免命令列太長 |
 | `--output-format json` | 輸出一份 JSON：`result` 是 AI 的回答（協調器存檔後，從審查者回答最後的 JSON 區塊讀出結論與缺陷），另外有這次的用量（`total_cost_usd`、`modelUsage`）。讀不懂時當成純文字，流程照走，只是查不到用量 |
-| `--settings <檔案>` | 只有開發者有：載入額外設定，掛上改檔守門員 hook（`gates/guard.py`）。設定檔是每次呼叫前建在系統暫存區、用完就刪；可改哪些檔案由環境變數 `FLOW_GUARD_RULES` 傳給守門員 |
+| `--settings <檔案>` | 載入額外設定，檔案是每次呼叫前建在系統暫存區、用完就刪。每個角色都有 `claudeMdExcludes`：略過工具資料夾的 `CLAUDE.md`（見下面）。開發者另外掛上改檔守門員 hook（`gates/guard.py`），可改哪些檔案由環境變數 `FLOW_GUARD_RULES` 傳給守門員 |
 | `--tools <清單>` | 限制這個 agent「有哪些工具」。視覺審查者只給 `Read`，而且允許清單寫成 `Read(./**)`，只能讀自己的隔離資料夾，讀不到專案程式碼，也改不了東西 |
 | `--allowedTools <清單>` | 這些工具免詢問。無頭模式沒人可以按「允許」，沒列在這裡的會被拒絕 |
 | `--permission-mode` | 開發者 `acceptEdits`（可直接改檔）；審查者 `dontAsk`（沒在允許清單的一律拒絕） |
 | `--model` | 選填：指定模型。每個角色可以各自設定（見下方），沒設就用 Claude Code 預設 |
 | `--max-budget-usd` | 選填：單次呼叫花費上限（`flow.config.json` 的 `max_budget_usd_per_call`）。這是照 API 價格換算的估計值，用訂閱時不是真的帳單，維持 `null` 即可 |
+
+## 哪些 CLAUDE.md 會被讀到
+
+Claude Code 會自動讀工作資料夾和所有上層資料夾的 `CLAUDE.md`。
+
+| 檔案 | 你自己開的 Claude Code | 協調器叫的 AI |
+|---|---|---|
+| 工具資料夾的 [CLAUDE.md](../CLAUDE.md)（教 AI 怎麼操作這套工具） | 會讀 | **略過**，不然做模型、寫遊戲的 AI 會搞錯自己的工作 |
+| 遊戲資料夾自己的 `CLAUDE.md`（你有放的話） | 在那裡開才會讀 | 寫遊戲和審查程式的 AI 會讀 |
+| 你個人的 `~/.claude/CLAUDE.md` | 會讀 | 會讀。裡面的規則也會影響做模型、寫遊戲和審查的 AI |
+
+2026-12-24 用 Claude Code 2.1.325 接本機的假伺服器確認過。設定檔格式不對時 `claude -p` 會默默忽略，所以 `CLAUDE.md` 開頭也寫了：被協調器叫起來的 AI 不用理它。
 
 ## 審查結果的格式
 
