@@ -199,6 +199,11 @@ try:
     check('匯入模型：用完的暫存檔會刪掉', wait_for(lambda: not list((TMP / 'temp').glob('flow-gate-import-*')), 10))
     keep = (PJ / 'models' / 'toy' / 'source.blend').read_bytes(); bid = upload('toy.obj', obj)['batch']
     check('匯入模型：同名的先問，沒有答應就不動', imp(mine=True)[1] == {'exists': 'toy'} and (PJ / 'models' / 'toy' / 'source.blend').read_bytes() == keep)
+    # 做一個面數少的：數字不對、沒有這個模型都擋下；原本就很少的，工作會說明最多能填多少，檔案不動
+    few = [api('/api/import', {'again': True, 'name': n, 'faces': f})[0] for n, f in (('toy', 5), ('toy', '3000'), ('toy', True), ('toy', None), ('nope', 3000))] + [imp(mine=True, faces=1.5)[0]]
+    code_, r_ = api('/api/import', {'again': True, 'name': 'toy', 'faces': 3000, 'ai': True})
+    wait_for(lambda: not api('/api/job')[1]['running'], 120); j_ = api('/api/job')[1]
+    check('做一個面數少的：數字不對、沒有這個模型都擋下；面數本來就不多會說明，檔案不動', few == [400] * 6 and code_ == 200 and j_['rc'] == 3 and '4 倍以上' in ''.join(map(str, j_['lines'])) and (PJ / 'models' / 'toy' / 'source.blend').read_bytes() == keep, (few, r_, j_['lines'][-6:]))
     rm(PJ / 'models' / 'toy')
 
     # #23 名稱有引號、括號的資料夾（可能是 AI 建的）不會出現在介面上，避免變成網頁裡的程式碼

@@ -43,7 +43,7 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, limits as step_limits, set_asset_rows,
+from model_steps import (GLB_IMPORT, HIGH_FILE, HIGH_TIMES, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, limits as step_limits, set_asset_rows,
                          step_problems, steps_of, used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -1966,7 +1966,8 @@ def model_report(name, ws, status, hand, src, feedback):
     again = f'`python orchestrator.py model {name}`'
     if state == 'needs_fix':
         L += ['', '## 要修的問題', '', feedback] + (['', '## 遊戲整合階段的退件內容', '', read(d / 'reopen.md')] if (d / 'reopen.md').exists() else []) + [
-              '', '## 你現在要做的', '', f'1. 在 Blender 修改 `models/{name}/{src.name}` 並存檔（工具不會改你的檔案）', f'2. 再檢查一次：{again}']
+              '', '## 你現在要做的', '', f'1. 在 Blender 修改 `models/{name}/{src.name}` 並存檔（工具不會改你的檔案）', f'2. 再檢查一次：{again}'] + (
+              ['', f'自動減面的模型走樣的話，可以換一個數字重做：`python orchestrator.py import {name} --faces <三角形數>`，或加 `--ai` 改由 AI 重做線條（按開始才會用到額度）'] if (steps_of(json.loads(read(d / 'spec.json'))) or {}).get('retopo') else [])
     elif state == 'shape_ok':
         L += ['', '## 你現在要做的', '', f'1. 看外形：`python orchestrator.py lab {name}`，或看截圖 `workspace/{ws.name}/shots/`',
               f'2. 滿意就接著做動作：{again}（外形不會重做）', f'3. 不滿意：把意見寫進 `models/{name}/human-feedback.md`，再跑同一個指令，會重做外形']
@@ -2788,6 +2789,10 @@ def import_steps(spec, r, mine):
     return s
 
 
+def clip_contract(clips):
+    return {n: {'loop': v['loop'], 'seconds': [max(0.01, round(v['seconds'] - 0.05, 2)), round(v['seconds'] + 0.05, 2)]} for n, v in clips.items()}
+
+
 def import_spec(spec, r, mine):
     """匯入後把量到的內容填進規格。接合規格的大小還是範本的【】才填；你填過的不動"""
     fit = person_box(spec, r)
@@ -2795,16 +2800,32 @@ def import_spec(spec, r, mine):
         return spec
     c = {**fit['contract'], 'collision': r['collision']}
     if r['clips']:
-        c['animations'] = {n: {'loop': v['loop'], 'seconds': [max(0.01, round(v['seconds'] - 0.05, 2)), round(v['seconds'] + 0.05, 2)]} for n, v in r['clips'].items()}
+        c['animations'] = clip_contract(r['clips'])
     return {**fit, 'steps': import_steps(spec, r, mine), 'contract': c}
+
+
+def fewer_spec(spec, r, who, faces, ai):
+    """太細了，做一個面數少的：步驟和面數上限照你選的填。大小、碰撞還是範本的【】才填"""
+    do, s = 'script' if ai else 'manual', {k: v for k, v in (steps_of(spec) or {}).items() if k not in ('texture', *(() if ai else MOTION))}
+    s.update(high=who, retopo=do, uv=do, bake=do, **({'texture': do} if r['colored'] else {}))
+    fit = person_box(spec, r)
+    c = dict(fit['contract']) if fit is spec else {**fit['contract'], 'collision': r['collision']}
+    if ai and r['clips'] and not c.get('animations'):
+        c['animations'] = clip_contract(r['clips'])
+    if ai and r['bones']:
+        s.setdefault('rig', do)
+    if ai and c.get('animations'):
+        s.setdefault('anim', do)
+    return {**fit, 'source': do, 'steps': {k: s[k] for k in STEPS if k in s}, 'contract': c, 'checks': {**(spec.get('checks') or {}), 'max_triangles': faces}}
 
 
 def import_warnings(spec, r):
     """匯入的模型跟規格的上限比，先說哪些檢查多半不會過。只提醒，不改上限"""
     c, out = spec.get('checks') or {}, []
     for k, v, what in (('max_triangles', r['triangles'], '三角形'), ('max_materials', r['materials'], '材質'), ('max_meshes', r['meshes'], '網格')):
-        if k in c and v > c[k]:
-            out.append(f'{what}有 {v} 個，上限是 {c[k]}，檢查不會過。可以在 Blender 減少，或調高這個模型的上限（spec.json 的 checks.{k}），由你決定')
+        if spec.get('source') == 'manual' and k in c and v > c[k]:
+            how = f'做一個面數少的（import {spec.get("name", "名稱")} --faces {c[k]}）' if k == 'max_triangles' and v >= HIGH_TIMES * c[k] and not r['bones'] else '在 Blender 減少'
+            out.append(f'{what}有 {v} 個，上限是 {c[k]}，檢查不會過。可以{how}，或調高這個模型的上限（spec.json 的 checks.{k}），由你決定')
     box, now = person_box({'contract': {'bbox_min': '【】'}}, r)['contract'], spec['contract']
     tol = now.get('tolerance', 0.05)
     if any(abs(a - b) > tol for k in ('bbox_min', 'bbox_max') for a, b in zip(box[k], now[k])):
@@ -2813,45 +2834,73 @@ def import_warnings(spec, r):
 
 
 def cmd_import(args):
-    """把外面的模型檔（.glb、.gltf、.fbx、.obj、.blend）轉好，放成模型資料夾裡的 source.blend。不用 AI，也不改原始檔"""
+    """把外面的模型檔（.glb、.gltf、.fbx、.obj、.blend）轉好，放成模型資料夾裡的 source.blend。不用 AI，也不改原始檔。
+    --faces：太細了，另外做一個最多這麼多三角形的，原本的當高模留在檔案裡；沒寫模型檔就用已經匯入的那一個。
+    再加 --ai：不自動減面，把原本的放成 inputs/high.blend，之後按「開始做模型」由 AI 做（這裡不會叫 AI）"""
     import import_model as IM                    # gates/import_model.py
     miss = tool_problems(('BLENDER',))
     if miss:
         print('\n'.join(miss)); return 3
-    src, out = Path(args.file), own_temp('flow-gate-')
+    faces, ai, out = args.faces, args.ai, own_temp('flow-gate-')
     try:
         d = model_dir(args.name)
         spec = json.loads(read(d / 'spec.json'))
-        if spec.get('source') != 'manual':
+        if spec.get('source') != 'manual' and not (faces and given_high(spec) and (ai or not (d / 'build_model.py').exists())):
             raise ValueError('這個模型是 AI 寫腳本做的，匯入的檔案用不到。請換一個代號，或在 spec.json 把 source 改成 "manual"')
+        if faces is None and (ai or not args.file):
+            raise ValueError('要寫 --faces（最多幾個三角形）' if ai else '要寫模型檔')
+        if faces is not None and not 20 <= faces <= 1000000:
+            raise ValueError('--faces（最多幾個三角形）要在 20 到 1000000 之間')
+        if faces and not ai and (spec['contract'].get('animations') or set(MOTION) & set(steps_of(spec) or {})):
+            raise ValueError('這個模型要會動，自動減面會把骨架和動作拿掉。請加 --ai（介面選「由 AI 重做線條」），由 AI 重做')
+        again = not args.file                                # 用已經匯入的那一個：大小、位置、來源都照舊
+        src = Path(args.file) if args.file else next((f for f in (d / SOURCES['manual'], d / 'inputs' / HIGH_FILE) if f.exists()), None)
+        if not src:
+            raise ValueError('這個模型還沒有匯入過檔案，請寫模型檔')
         if src.suffix.lower() not in IM.EXTS or not src.is_file():
             raise ValueError(f"找不到這個檔案，或格式不收：{src.name}。可以匯入 {'、'.join(IM.EXTS)}")
         if args.size is not None and not 0.001 <= args.size <= 1000:
             raise ValueError('大小要在 0.001 到 1000 公尺之間')
-        to = source_file(d)
-        if to.exists() and not args.replace:
-            raise ValueError(f'已經有 {rel(to)}。要換掉就加 --replace（舊的會搬到 _old，不會刪除）')
+        to = d / 'inputs' / HIGH_FILE if ai else d / SOURCES['manual']
+        gone = [f for f in ((d / SOURCES['manual'], d / 'inputs' / HIGH_FILE) if faces else (to,)) if f.exists()]      # 換掉的，和換了做法之後用不到的
+        if gone and not args.replace and not again:
+            raise ValueError(f'已經有 {rel(gone[0])}。要換掉就加 --replace（舊的會搬到 _old，不會刪除）')
         info = {k: (getattr(args, k) or '').strip() for k in ('source', 'author', 'license')}
-        if not args.mine and not all(info.values()):
+        rows = asset_rows(d) if again else {}
+        mine = args.mine or again and not any(v['license'] for v in rows.values())
+        if again and not mine:
+            info = {k: '、'.join(dict.fromkeys(v[k] for v in rows.values() if v[k])) for k in info}
+        if not mine and not all(info.values()):
             raise ValueError('別人做的模型要寫 --source（來源）、--author（作者）、--license（授權）三項；自己做的加 --mine')
-        key = re.sub(r'[|`【】\r\n]+', '-', src.name)
-        row = {**info, 'source': info['source'] or '自己做的', 'author': info['author'] or ('自己' if args.mine else '')}
+        key = HIGH_FILE if ai else re.sub(r'[|`【】\r\n]+', '-', src.name)
+        row = {**info, 'source': info['source'] or '自己做的', 'author': info['author'] or ('自己' if mine else '')}
+        if again and not ai and set(rows) - {HIGH_FILE}:     # 原本那一列就是這個檔案的來源，不用多寫一列
+            key, row = next((n, r) for n, r in rows.items() if n != HIGH_FILE)
         set_asset_rows('', {key: row})                       # 有不能用的字就先說，不要等轉完才發現
-        write_json(out / 'options.json', {'height': args.size, 'by': args.by, 'place': not args.keep_place, 'collision': not args.no_collision, 'max_texture': step_limits(spec)['max_texture']})
-        log(f'Blender 轉換 {src.name} 中…')
+        lim = step_limits(spec)
+        write_json(out / 'options.json', {'height': args.size, 'by': args.by, 'place': not (args.keep_place or again), 'collision': not args.no_collision and (not again or spec['contract'].get('collision') is not False),
+                                          'max_texture': lim['max_texture'], 'faces': faces, 'ai': ai, 'times': HIGH_TIMES, 'max_high_distance': lim['max_high_distance'], 'name': args.name})
+        log(f'Blender 轉換 {src.name} 中…' + ('（減面、烤細節和顏色，要等一下）' if faces and not ai else ''))
         rc, o = sh([sys.executable, str(ROOT / 'gates' / 'import_model.py'), f'--file={src.resolve()}', '--out', str(out), '--options', str(out / 'options.json')], ROOT, gate_wait(900), tool_env())
         bad = json.loads(read(out / 'errors.json')) if (out / 'errors.json').exists() else ['匯入的程式當掉：' + tail(o, 800)]
         if bad:
             raise ValueError('\n  - '.join(['', *bad]))
         r = json.loads(read(out / 'model.json'))
-        fit, sources = import_spec(spec, r, args.mine), d / 'inputs' / SOURCES_MD
-        rows = set_asset_rows(read(sources) or f'# 素材來源\n\n{SOURCES_HEAD}', {key: row})
-        old = [to.parent / '_old' / f'{to.stem}-{datetime.datetime.now():%Y%m%d-%H%M%S}.blend'] if to.exists() else []
+        who = 'manual' if mine else 'asset'
+        if ai:                                               # 碰撞外形由 AI 做，這裡只寫要不要
+            r['collision'] = not args.no_collision and not r['bones']
+        fit, sources = fewer_spec(spec, r, who, faces, ai) if faces else import_spec(spec, r, mine), d / 'inputs' / SOURCES_MD
+        text = read(sources) or f'# 素材來源\n\n{SOURCES_HEAD}'
+        rows = set_asset_rows(text, {**({HIGH_FILE: None} if not ai and HIGH_FILE in asset_rows(d) else {}), key: row})
+        bad = step_problems(fit) if faces else []
+        if bad:
+            raise ValueError('\n  - '.join(['', *bad]))
+        old = {f: f.parent / '_old' / f'{f.stem}-{datetime.datetime.now():%Y%m%d-%H%M%S}.blend' for f in gone}
         sources.parent.mkdir(exist_ok=True)
-        with user_write(to, sources, *old, d / 'spec.json'):
-            for f in old:
-                f.parent.mkdir(exist_ok=True)
-                shutil.move(to, f); log(f'原本的檔案搬到 {rel(f)}')
+        with user_write(to, sources, *old, *old.values(), d / 'spec.json'):
+            for f, keep in old.items():
+                keep.parent.mkdir(exist_ok=True)
+                shutil.move(f, keep); log(f'原本的檔案搬到 {rel(keep)}')
             shutil.move(out / 'model.blend', to)
             sources.write_text(rows, 'utf-8')
             if fit != spec:
@@ -2862,11 +2911,16 @@ def cmd_import(args):
         drop_temp(out)
     size = [round(b - a, 2) for a, b in zip(r['min'], r['max'])]
     log(f"匯入完成：{rel(to)}。寬 {size[0]}、高 {size[2]}、深 {size[1]} 公尺，{r['triangles']} 個三角形、{r['materials']} 種材質、{len(r['images'])} 張貼圖、{r['bones']} 根骨頭、{len(r['clips'])} 個動作")
-    if fit != spec:
+    if faces:
+        was = (spec.get('checks') or {}).get('max_triangles')
+        log(f"原本的 {r['high']} 個三角形當成高模留著，用來烤細節和比對，不會放進遊戲。spec.json 的面數上限改成 {faces}" + (f'（原本是 {was}）' if was != faces else ''))
+        if r['bones'] or r['clips']:
+            r['notes'].append('原本的骨架和動作不會帶過去' + ('，AI 會照 contract.animations 重做。不要會動的話，把 steps 的 rig、anim 和 contract.animations 拿掉' if ai else '。要會動的話，請改用 --ai 由 AI 重做'))
+    elif fit != spec:
         log('spec.json 的大小、碰撞、步驟已經照匯入的內容填好' + ('；動作要不要循環是照名稱猜的，請看一下 contract.animations' if r['clips'] else ''))
     for t in r['notes'] + import_warnings(fit, r):
         print('  - ' + t)
-    log('接下來：把 spec.md、spec.json 剩下的【】填好，再按「檢查模型」')
+    log('接下來：把 spec.md、spec.json 剩下的【】填好，再按' + ('「開始做模型」，AI 會照原本的做一個面數少的（會用到額度）' if ai else '「檢查模型」'))
     return 0
 
 
@@ -4323,7 +4377,8 @@ def main():
     sd = sub.add_parser('sound', parents=[common]); sd.add_argument('action', choices=('setup', 'list', 'synth', 'check', 'release')); sd.add_argument('name', nargs='?')
     sd.add_argument('--recipe', help='合成的種類，例如 jump、coin、click'); sd.add_argument('--seed', type=int, help='合成的編號；同樣的種類和編號會做出一樣的聲音')
     pn = sub.add_parser('person', parents=[common]); pn.add_argument('name', nargs='?', help='要放進哪個模型'); pn.add_argument('--list', action='store_true', help='列出這台電腦有哪些頭髮、衣服、皮膚可以選')
-    im = sub.add_parser('import', parents=[common]); im.add_argument('name', help='要放進哪個模型'); im.add_argument('file', help='模型檔：.glb、.gltf、.fbx、.obj、.blend')
+    im = sub.add_parser('import', parents=[common]); im.add_argument('name', help='要放進哪個模型'); im.add_argument('file', nargs='?', help='模型檔：.glb、.gltf、.fbx、.obj、.blend。有寫 --faces 時可以不寫，用已經匯入的那一個')
+    im.add_argument('--faces', type=int, help='太細了，做一個最多這麼多三角形的（自動減面，不用 AI）'); im.add_argument('--ai', action='store_true', help='跟 --faces 一起用：不自動減面，之後由 AI 重做線條')
     im.add_argument('--source', help='來源（網址，或怎麼來的）'); im.add_argument('--author', help='作者'); im.add_argument('--license', help='授權，例如 CC0'); im.add_argument('--mine', action='store_true', help='我自己做的，不用寫來源')
     im.add_argument('--size', type=float, help='要縮放成幾公尺；不寫就照檔案原本的大小'); im.add_argument('--by', choices=('height', 'longest'), default='height', help='--size 是高度（預設）還是最長的一邊')
     im.add_argument('--keep-place', action='store_true', help='不要把底部放到地板、置中'); im.add_argument('--no-collision', action='store_true', help='不要加簡單的碰撞外形'); im.add_argument('--replace', action='store_true', help='已經有檔案時換掉，舊的搬到 _old')

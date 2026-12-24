@@ -1,5 +1,10 @@
-"""高模的共用部分：export_model.py（做模型時）和 check_high.py（檢查時）用同一種方式載入，兩邊看到的高模才會一樣"""
+"""高模的共用部分：export_model.py（做模型時）和 check_high.py（檢查時）用同一種方式載入，兩邊看到的高模才會一樣。
+量兩個模型差多遠的方法也放這裡：fewer.py（自動減面）和 check_high.py 用同一套"""
+import math
 import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 PREFIX = 'High-'                             # 名稱這樣開頭的物件是高模：只用來烘焙和比對，不會匯出
 
@@ -45,3 +50,39 @@ def drop_high():
         for c in o.children:                 # 低模掛在高模下面：留在原本的位置
             place = c.matrix_world.copy(); c.parent = None; c.matrix_world = place
         bpy.data.objects.remove(o)
+
+
+def tris(objects):
+    """[物件, 頂點(世界座標), 三角形的頂點編號, 三角形的迴圈編號]"""
+    out = []
+    for o in objects:
+        m = o.data; m.calc_loop_triangles()
+        v, t, l = np.empty(len(m.vertices) * 3, 'f'), np.empty(len(m.loop_triangles) * 3, 'i'), np.empty(len(m.loop_triangles) * 3, 'i')
+        m.vertices.foreach_get('co', v); m.loop_triangles.foreach_get('vertices', t); m.loop_triangles.foreach_get('loops', l)
+        w = np.array(o.matrix_world)
+        out.append((o, v.reshape(-1, 3) @ w[:3, :3].T + w[:3, 3], t.reshape(-1, 3), l.reshape(-1, 3)))
+    return out
+
+
+def sample(meshes, n):
+    """照面積平均取點：[(第幾個物件, 第幾個三角形, 重心座標, 位置)]。固定種子，每次結果一樣"""
+    r = np.random.default_rng(1)
+    corners = [v[t] for _, v, t, _ in meshes]
+    area = np.concatenate([np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1) for c in corners])
+    pick = np.sort(r.choice(len(area), n, p=area / area.sum()))
+    b = np.sort(r.random((n, 2)), axis=1); b = np.stack([b[:, 0], b[:, 1] - b[:, 0], 1 - b[:, 1]], 1)
+    starts, out = np.cumsum([0, *map(len, corners)]), []
+    for k, i in enumerate(pick):
+        m = int(np.searchsorted(starts, i, 'right') - 1); t = int(i - starts[m])
+        out.append((m, t, b[k], b[k] @ corners[m][t]))
+    return out
+
+
+def trees(meshes):
+    return [BVHTree.FromPolygons(v.tolist(), t.tolist(), all_triangles=True) for _, v, t, _ in meshes]
+
+
+def nearest(found, p):
+    """最近的表面：(距離, 那裡的面朝哪個方向)"""
+    hit = min((t.find_nearest(Vector(p)) for t in found), key=lambda h: h[3] if h[3] is not None else math.inf)
+    return hit[3], hit[1]

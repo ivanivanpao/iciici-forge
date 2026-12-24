@@ -3,7 +3,9 @@
   blender --background --factory-startup --python-exit-code 1 --python import_model.py -- <模型檔> <輸出.blend> <結果.json> <選項.json>
 
 選項：height（要縮放成幾公尺，null 是不縮放）、by（height 量哪裡：height 高度、longest 最長的一邊）、place（底部放到地板、置中）、
-collision（加一個簡單的碰撞外形）、max_texture（貼圖最大幾點）。
+collision（加一個簡單的碰撞外形）、max_texture（貼圖最大幾點）、
+faces（太細了，要一個最多這麼多三角形的）、ai（faces 由 AI 做：這裡只整理好高模）、name、max_high_distance。
+有 faces 時原本的網格是高模（High- 開頭），骨架和動作不留；沒有 ai 就在這裡減好面（見 fewer.py）。
 不會動的模型：每個網格都套用位置、旋轉、縮放和修改器。有骨架或動作的：保留原本的結構，縮放和骨架的位置做進網格、骨頭和動作裡。
 .blend 是外來的檔案：只把物件拿進空的場景，不開啟原檔，並拿掉腳本和會執行程式的驅動器。
 結果最後一行印 IMPORT_OK 或 IMPORT_FAIL。
@@ -13,6 +15,9 @@ from pathlib import Path
 import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fewer
+from high import PREFIX
 
 args = sys.argv[sys.argv.index('--') + 1:]
 src, out, result, options = [Path(a).resolve() for a in args[:4]]
@@ -255,7 +260,7 @@ def fix_materials():
     top, small = opt.get('max_texture'), []
     for i in [i for i in bpy.data.images if i.source in ('FILE', 'GENERATED') and i.size[0]]:
         w, h = i.size
-        if top and max(w, h) > top:
+        if top and not opt.get('faces') and max(w, h) > top:
             k = top / max(w, h)
             i.scale(max(1, round(w * k)), max(1, round(h * k))); i.pack()
             small.append(f'{i.name}（原本 {w}×{h}）')
@@ -285,6 +290,20 @@ def add_collision(v):
     return True
 
 
+def only_high():
+    """太細了要重做時：只留要當高模的網格（靜止時的樣子）。碰撞外形不要；檔案是之前減過面的，就用裡面的高模"""
+    for a in bpy.data.armatures:
+        a.pose_position = 'REST'
+    for o in meshes():
+        if o.name.split('.')[0].endswith(('-colonly', '-convcolonly')):
+            bpy.data.objects.remove(o)
+    if any(o.name.startswith(PREFIX) for o in meshes()):
+        for o in meshes():
+            if not o.name.startswith(PREFIX):
+                bpy.data.objects.remove(o)
+    bpy.context.view_layer.update()
+
+
 def clean_clips():
     """把動作改成 Godot 和規格收得下的名稱。回傳 {名稱: {seconds, loop}}"""
     fps, out_ = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base, {}
@@ -305,27 +324,51 @@ def clean_clips():
     return out_
 
 
+def colors(objects):
+    """有幾種不同的單色材質"""
+    return len({tuple(round(c, 2) for c in n.inputs['Base Color'].default_value[:3]) for o in objects for m in o.data.materials if m and m.node_tree for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'})
+
+
+def used(objects):
+    return [n.image for o in objects for m in o.data.materials if m and m.node_tree for n in m.node_tree.nodes if n.type == 'TEX_IMAGE']
+
+
 def main():
     load()
     drop_code()
     if not any(o.data.polygons for o in meshes()):
         raise ValueError('這個檔案裡沒有模型（沒有任何面）')
     bones = sum(len(o.data.bones) for o in scene_objects() if o.type == 'ARMATURE')
-    moving = bool(bones or bpy.data.actions)
+    faces, clips = opt.get('faces'), None
+    moving = not faces and bool(bones or bpy.data.actions)
+    if faces:
+        clips = clean_clips() if opt.get('ai') else {}
+        only_high()
     if not moving:
         flatten()
+    if faces:
+        for a in list(bpy.data.actions):
+            bpy.data.actions.remove(a)
     fix_materials()
     v = fit(points(), moving)
     visible = meshes()
+    count = lambda objects: sum(len(p.vertices) - 2 for o in objects for p in o.data.polygons)
+    high = count(visible) if faces else 0
+    if faces and high < opt['times'] * faces:
+        raise ValueError(f"原本只有 {high} 個三角形，要是目標（{faces}）的 {opt['times']} 倍以上才適合重做。請填 {high // opt['times']} 以下；差不了多少的話，直接匯入、調高上限比較好")
     size = float((v.max(0) - v.min(0)).max())
     if not opt.get('height') and not 0.02 <= size <= 50:
         notes.append(f'最長的一邊是 {size:.3g} 公尺，檔案的單位可能不對。填上實際的大小，再匯入一次')
-    hit = bool(opt.get('collision')) and not moving and add_collision(v)
-    colored = any(n.type == 'BSDF_PRINCIPLED' and n.inputs['Base Color'].links for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes)
+    colored = any(n.type == 'BSDF_PRINCIPLED' and n.inputs['Base Color'].links for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes) or bool(faces) and colors(visible) > 1
+    if faces and not opt.get('ai'):
+        low, colored = fewer.make(faces, opt['max_texture'], opt['max_high_distance'], opt['name'], notes)
+        visible = [low]
+        v = np.array([p.co for p in low.data.vertices])
+    hit = bool(opt.get('collision')) and not moving and not opt.get('ai') and add_collision(v)
     r = {'min': [round(float(x), 4) for x in v.min(0)], 'max': [round(float(x), 4) for x in v.max(0)], 'meshes': len(visible),
-         'triangles': sum(len(p.vertices) - 2 for o in visible for p in o.data.polygons), 'materials': len({s.material for o in visible for s in o.material_slots if s.material}),
-         'images': [{'name': i.name, 'width': i.size[0], 'height': i.size[1]} for i in bpy.data.images if i.size[0]], 'colored': colored,
-         'bones': bones, 'clips': clean_clips() if moving else {}, 'collision': hit}
+         'triangles': count(visible), 'high': high, 'materials': len({s.material for o in visible for s in o.material_slots if s.material}),
+         'images': [{'name': i.name, 'width': i.size[0], 'height': i.size[1]} for i in bpy.data.images if i.size[0] and (not faces or i in used(visible))], 'colored': colored,
+         'bones': bones, 'clips': clips if faces else clean_clips() if moving else {}, 'collision': hit}
     bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True)
     result.write_text(json.dumps({**r, 'notes': notes}, ensure_ascii=False), 'utf-8')
     print('IMPORT_OK', flush=True)

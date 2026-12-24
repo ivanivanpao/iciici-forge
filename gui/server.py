@@ -296,8 +296,17 @@ def drop_import(batch):
 
 
 def start_import(b):
-    """匯入模型：需要的話先建立模型，再用背景工作轉檔。同名的模型已經存在時，沒有 replace 就先不動，回傳 exists 讓網頁問你"""
+    """匯入模型：需要的話先建立模型，再用背景工作轉檔。同名的模型已經存在時，沒有 replace 就先不動，回傳 exists 讓網頁問你。
+    faces：做一個最多這麼多三角形的，ai 是由 AI 做；again：用這個模型現在的檔案，不用重新選檔"""
     O, batch, name = orch(), b.get('batch'), (b.get('name') or '').strip()
+    faces = b.get('faces')
+    if faces is not None and (type(faces) is not int or not 20 <= faces <= 1000000):
+        raise ValueError('最多幾個三角形要填 20 到 1000000 的整數')
+    fewer = [f'--faces={faces}', *(['--ai'] if b.get('ai') else [])] if faces else []
+    if b.get('again'):
+        if name not in model_names() or not fewer:
+            raise ValueError('請選一個模型，並填最多幾個三角形')
+        return {'created': name, 'id': start_job(['import', name, *fewer], f'import {name}', [name])}
     import import_model as IM
     f = Path(str(b.get('file') or '')).name
     if batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
@@ -317,7 +326,7 @@ def start_import(b):
             return {'exists': name}
     else:
         new_model({**{k: b.get(k) for k in ('name', 'title', 'style', 'character', 'add_to_uses')}, 'source': 'manual'})
-    args = ['import', name, str(IMPORTS[batch] / f), *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
+    args = ['import', name, str(IMPORTS[batch] / f), *fewer, *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
             '--by', 'longest' if b.get('by') == 'longest' else 'height', *(['--keep-place'] if b.get('place') is False else []), *(['--no-collision'] if b.get('collision') is False else []), *(['--replace'] if b.get('replace') else [])]
     return {'created': name, 'id': start_job(args, f'import {name}', [name], lambda: drop_import(batch))}
 

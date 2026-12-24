@@ -486,6 +486,16 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。AI 做的話，建模腳本由 AI 第一輪自己寫；自己做的話，在 Blender 做好存成 models/代號/source.blend，工具只檢查、不會改你的檔案。</p>
   <div class="row"><button class="b p" onclick="newModel()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
+<dialog id="dlg-fewer">
+  <h2>做一個面數少的</h2>
+  <p class="help" id="f-now"></p>
+  <div style="max-width:580px">最多 <input type="number" id="f-faces" min="20" step="100" style="width:110px" placeholder="例如 3000"> 個三角形<br>
+      <label><input type="radio" name="f-by" value="auto" checked> 自動減面：不用 AI，幾秒到幾分鐘。適合不會動的模型</label><br>
+      <label><input type="radio" name="f-by" value="ai"> 由 AI 重做線條：給太亂的，或之後要做動作的。按「開始做模型」才會用到額度</label>
+      <div class="help">拿原本的複製一份來改，細節和顏色會做成圖片貼上去，再跟原本的比外形，差太多就不會過。這個數字會寫進 spec.json 當檢查的上限。一般道具大約 1000～3000，主角大約 5000～15000；原本的面數要有這個數字的 4 倍以上。原本的骨架和動作不會帶過去。</div></div>
+  <p class="help">現在的 source.blend 會搬到 _old 資料夾，不會刪除。做好之後要重新通過檢查才能發布。</p>
+  <div class="row"><button class="b p" onclick="makeFewer()">開始</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
+</dialog>
 <dialog id="dlg-imp">
   <h2>匯入模型</h2>
   <div class="form" style="grid-template-columns:120px 460px">
@@ -494,6 +504,12 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
       <div class="help">.glb、.gltf、.fbx、.obj、.blend。旁邊有另外的貼圖、.mtl、.bin，就一起選。原始檔不會被改。</div></div>
     <label>代號（英文）</label><input type="text" id="i-name" placeholder="例如 chair">
     <label>中文名稱</label><input type="text" id="i-title" placeholder="例如 椅子">
+    <label>怎麼用</label><div><label><input type="radio" name="i-use" value="game" checked onchange="importUse()"> 直接用</label><br>
+      <label><input type="radio" name="i-use" value="fewer" onchange="importUse()"> 太細了，做一個面數少的</label>
+      <div id="i-fewer" style="display:none;margin:6px 0 0 22px">最多 <input type="number" id="i-faces" min="20" step="100" style="width:110px" placeholder="例如 3000"> 個三角形<br>
+      <label><input type="radio" name="i-by" value="auto" checked> 自動減面：不用 AI，幾秒到幾分鐘。適合不會動的模型</label><br>
+      <label><input type="radio" name="i-by" value="ai"> 由 AI 重做線條：給太亂的，或之後要做動作的。按「開始做模型」才會用到額度</label>
+      <div class="help">拿原本的複製一份來改，細節和顏色會做成圖片貼上去，再跟原本的比外形，差太多就不會過。這個數字會寫進 spec.json 當檢查的上限。一般道具大約 1000～3000，主角大約 5000～15000；原本的面數要有這個數字的 4 倍以上。原本的骨架和動作不會帶過去。</div></div></div>
     <label>實際大小</label><div class="row" style="margin:0"><select id="i-by"><option value="height">高度</option><option value="longest">最長的一邊</option></select>
       <input type="number" id="i-size" min="0.001" step="any" style="width:110px" placeholder="不改"> 公尺 <span class="help">不填就照檔案的大小</span></div>
     <label></label><div><label><input type="checkbox" id="i-place" checked> 底部放到地板、置中</label><br>
@@ -812,7 +828,7 @@ function renderModelHead() {
     ${m.reopen ? '<div class="notice bad">這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。</div>' : ''}</div>
     <div class="steps">
       <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? '檢查你做的模型' : '讓 AI 做模型'}</h3></div>
-        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button></div>`
+        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button>${m.has_source ? '<button class="b" onclick="openFewer()">太細了，做一個面數少的</button>' : ''}</div>`
           : '<div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>'}
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
         <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
@@ -995,7 +1011,22 @@ function openImport(name) {
   for (const k of ['title', 'size', 'source', 'author', 'license']) $('i-' + k).value = '';
   $('i-mine').checked = $('i-char').checked = false; importMine();
   $('i-name').value = name || ''; $('i-name').disabled = $('i-title').disabled = $('i-char').disabled = $('i-uses').disabled = !!m;
+  document.querySelector('[name=i-use][value=game]').checked = document.querySelector('[name=i-by][value=auto]').checked = true; $('i-faces').value = ''; importUse();
   $('dlg-imp').showModal();
+}
+function importUse() { $('i-fewer').style.display = document.querySelector('[name=i-use]:checked').value === 'fewer' ? '' : 'none'; }
+function fewerFields(p) {       // 面數沒填好就回傳 null
+  const faces = +$(p + '-faces').value;
+  if (!Number.isInteger(faces) || faces < 20 || faces > 1000000) { alert('請填最多幾個三角形（20 到 1000000 的整數）'); return null; }
+  return {faces, ai: document.querySelector(`[name=${p}-by]:checked`).value === 'ai'};
+}
+function openFewer() {
+  $('f-now').textContent = `用模型 ${CUR_MODEL} 現在的檔案來做，不用重新選檔。`; $('f-faces').value = ''; document.querySelector('[name=f-by][value=auto]').checked = true;
+  $('dlg-fewer').showModal();
+}
+async function makeFewer() {
+  const f = fewerFields('f'); if (!f) return;
+  try { const r = await api('/api/import', {again: true, name: CUR_MODEL, ...f}); $('dlg-fewer').close(); showJob(r.id); } catch (e) { alert(e.message); }
 }
 function importMine() { for (const k of ['source', 'author', 'license']) $('i-' + k).disabled = $('i-mine').checked; }
 function pickImport() {
@@ -1008,7 +1039,8 @@ async function importModel() {
   if (main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
   if (!v('name')) return alert('請填代號');
   if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
-  const body = {file: main[0].name, name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
+  const fewer = document.querySelector('[name=i-use]:checked').value === 'fewer' ? fewerFields('i') : {}; if (!fewer) return;
+  const body = {...fewer, file: main[0].name, name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
     character: $('i-char').checked, add_to_uses: $('i-uses').checked, mine, source: mine ? '' : v('source'), author: mine ? '' : v('author'), license: mine ? '' : v('license')};
   $('i-go').disabled = true;
   try {
@@ -1021,7 +1053,7 @@ async function importModel() {
     const m = $('i-name').disabled && OV.models.find(x => x.name === body.name);
     let r = await api('/api/import', {...body, replace: !!m && !m.has_source});       // 從模型頁打開、還沒有檔案：不用問要不要換
     if (r.exists) {
-      if (!confirm(`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。你填過的 spec.json 不會改，換了之後要重新通過檢查才能發布。`)) return;
+      if (!confirm(`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。${fewer.faces ? 'spec.json 的步驟和面數上限會照這次選的改，其他不會改' : '你填過的 spec.json 不會改'}，換了之後要重新通過檢查才能發布。`)) return;
       r = await api('/api/import', {...body, replace: true});
     }
     $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);

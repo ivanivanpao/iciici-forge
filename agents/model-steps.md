@@ -20,6 +20,11 @@ n = nt.nodes.new('ShaderNodeNormalMap')
 nt.links.new(t.outputs['Color'], n.inputs['Color'])
 nt.links.new(n.outputs['Normal'], nt.nodes['Principled BSDF'].inputs['Normal'])
 ```
+- 高模本身有顏色或貼圖、又有勾貼圖的話，顏色一定要照高模的，用一樣的選法再烤一張，接到 `Base Color`（這張不要 `is_data`）：
+```python
+bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True, cage_extrusion=0.05, max_ray_distance=0.1, margin=8)
+```
+  高模的材質是金屬的話會烤成黑的：先把高模材質的金屬度設成 0，烤完改回來。
 - `cage_extrusion` 要比高模、低模之間最大的距離大一點：太小會有一塊塊烤成平的（工具會擋），太大會烤到對面的零件。
 - 截圖裡會有一張 `high`：左邊高模、右邊低模，左右要看起來一樣。
 
