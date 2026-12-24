@@ -117,6 +117,15 @@ try:
     s4, ov4 = json.loads((PJ / 'models' / 'gm4' / 'spec.json').read_text('utf-8')), api('/api/overview')[1]
     check('新增模型：可以選風格，沒選就不寫；亂填會被拒絕；介面帶得出名稱和建議', s4['style'] == 'cartoon' and s4['steps'] == {} and 'style' not in gspec and api('/api/newmodel', {'name': 'gm5', 'style': 'x'})[0] == 400 and not (PJ / 'models' / 'gm5').exists()
           and {m['name']: m['style'] for m in ov4['models']}.items() >= {'gm1': None, 'gm4': '手繪卡通', 'handmade': None}.items() and all(s['name'] and s['tip'] for s in ov4['steps']['styles'].values()), (s4, ov4['steps']['styles']))
+    pics = {k: s['picture'] for k, s in ov4['steps']['styles'].items()}
+    check('風格示範圖：內建三種都有圖，沒帶 token 拿不到，別的路徑也拿不到', pics == {'lowpoly': True, 'cartoon': True, 'realistic': True} and all(http_status(f'/style/{k}') == (200, 'image/jpeg') for k in pics)
+          and http_status('/style/lowpoly', token_q=False)[0] == 403 and http_status('/style/nope')[0] == 404 and http_status('/style/..%2F..%2Freadme')[0] == 404, pics)
+    mine = PJ / 'agents.local' / 'model-styles.md'; old_mine = mine.read_text('utf-8') if mine.exists() else None; mine.parent.mkdir(exist_ok=True)
+    mine.write_text('## clay 黏土風\n### 做法\n圓圓的\n\n## cartoon 我的卡通\n### 做法\n黑色描邊\n', 'utf-8')
+    own = api('/api/overview')[1]['steps']['styles']
+    check('風格示範圖：自己加的、自己改掉的風格沒有圖，一樣可以選', {k: s['picture'] for k, s in own.items()} == {'lowpoly': True, 'cartoon': False, 'realistic': True, 'clay': False} and http_status('/style/cartoon')[0] == 404
+          and api('/api/newmodel', {'name': 'gm6', 'style': 'clay'})[0] == 200, own)
+    mine.unlink() if old_mine is None else mine.write_text(old_mine, 'utf-8')
     code_, _ = api('/api/file', {'path': 'models/gm3/inputs/SOURCES.md', 'content': 'x'})
     check('介面可以改 inputs/SOURCES.md，不能改 inputs/ 的其他檔案', code_ == 200 and api('/api/file', {'path': 'models/gm3/inputs/a.md', 'content': 'x'})[0] == 403)
     rm(PJ / 'models' / 'gm3')

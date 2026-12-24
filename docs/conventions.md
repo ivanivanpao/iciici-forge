@@ -158,9 +158,17 @@ game-dev-flow/                  ← 工具本身
 | `cartoon` | 手繪卡通 | 形狀圓胖、顏色鮮豔，花紋像筆刷畫的 |
 | `realistic` | 寫實 | 用實拍的材質照片，有凹凸、反光差異和小倒角 |
 
+同一個木箱用三種風格做出來的樣子（[圖片來源](images/SOURCES.md)）：
+
+| 低面數單色 | 手繪卡通 | 寫實 |
+|---|---|---|
+| ![低面數單色的木箱](images/style-lowpoly.jpg) | ![手繪卡通的木箱](images/style-cartoon.jpg) | ![寫實的木箱](images/style-realistic.jpg) |
+
+這些圖只給人參考，不會交給 AI，模型不會被做成跟圖一樣。
+
 - 選了之後，模型 AI 只會拿到那一種風格的做法，審查者也只照那一種的標準看，不會拿寫實的標準去嫌低面數的模型。
 - 風格**只影響做法和審查**，不會自動勾步驟，也不會改檢查上限；要配哪些步驟，選了之後介面會寫建議。
-- **自己加風格**：在專案的 `agents.local/model-styles.md` 寫一節，格式照 [agents/model-styles.md](../agents/model-styles.md)：`## 代號 名稱`，底下是 `### 建議`、`### 做法`、`### 審查`。代號跟內建的一樣，就是改掉內建的那一種。
+- **自己加風格**：在專案的 `agents.local/model-styles.md` 寫一節，格式照 [agents/model-styles.md](../agents/model-styles.md)：`## 代號 名稱`，底下是 `### 建議`、`### 做法`、`### 審查`。代號跟內建的一樣，就是改掉內建的那一種。自己寫的風格沒有示範圖。
 - 寫實要放的照片（顏色、凹凸、粗糙度）可以從 [Poly Haven](https://polyhaven.com/textures)、[ambientCG](https://ambientcg.com) 下載，兩個網站的素材都是 CC0。凹凸圖選 OpenGL 格式（檔名常有 `nor_gl`）。
 
 ### 可選步驟（steps）

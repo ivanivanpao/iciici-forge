@@ -359,6 +359,12 @@ def inputs_state(O, d):
         return {'files': [], 'rows': {}, 'problems': [str(e)], 'licenses': O.SOUND_LICENSES, 'pictures': False, 'asset': False}
 
 
+def style_picture(O, key):
+    """內建風格的示範圖 docs/images/style-<代號>.jpg，只給人看。自己加的、或在 agents.local/ 改掉的風格沒有圖（內建的圖不是它的樣子）"""
+    p = ROOT / 'docs' / 'images' / f'style-{key}.jpg'
+    return p if key in O.model_styles() and key not in O.model_styles(own=True) and p.is_file() else None
+
+
 def overview():
     out = {'env': {}}
     try:
@@ -379,7 +385,7 @@ def overview():
     uses = c.get('uses_models', [])
     import model_steps as S              # gates/model_steps.py（協調器已經把 gates/ 加進搜尋路徑）
     out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
-                    'styles': {k: {'name': v['name'], 'tip': v['tip']} for k, v in O.model_styles().items()},
+                    'styles': {k: {'name': v['name'], 'tip': v['tip'], 'picture': style_picture(O, k) is not None} for k, v in O.model_styles().items()},
                     'choices': {src: {k: S.choices(k, src) for k in S.STEPS} for src in O.SOURCES}}
     models = []
     for name in model_names():
@@ -824,6 +830,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, html, 'text/html; charset=utf-8')
         if u.path.startswith('/ws/'):
             return self._serve_ws(unquote(u.path[4:]))
+        if u.path.startswith('/style/'):              # 風格的示範圖；圖片無法帶標頭，所以 token 放網址
+            if self._guard(token_in_query=True):
+                p = style_picture(orch(), unquote(u.path[7:]))
+                self._send(200, p.read_bytes(), 'image/jpeg') if p else self._send(404, {'error': '找不到'})
+            return
         if u.path.startswith('/sound/'):
             return self._serve_sound(unquote(u.path[7:]))
         if u.path.startswith(('/ref/', '/input/')):

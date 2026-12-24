@@ -43,6 +43,7 @@ check('風格：沒有選的模型，開發者和審查者都看不到任何風�
 dev, vis = prompts('real', style='realistic')
 check('風格：選了寫實，開發者只拿到寫實的做法，審查者只拿到寫實的審查標準', '# 這個模型的風格：寫實' in dev and styles['realistic']['make'] in dev and not any(styles[k][p] in dev for k, p in (('lowpoly', 'make'), ('cartoon', 'make'), ('realistic', 'review')))
       and styles['realistic']['review'] in (vis['style_md'] or '') and styles['lowpoly']['review'] not in vis['style_md'] and 'style.md' in vis['files'], (dev[-1500:], vis['style_md']))
+check('風格：示範圖只給人看，開發者的提示詞和審查者的資料夾都沒有', 'docs/images' not in dev and '.jpg' not in ' '.join(vis['files']) and 'style-realistic' not in dev and not any(f.startswith('ref/') for f in vis['files']), vis['files'])
 mine = PJ / 'agents.local' / 'model-styles.md'; mine.parent.mkdir(exist_ok=True)
 mine.write_text('## pixel-art 像素風\n### 建議\n用小貼圖\n### 做法\n一格一格的\n### 審查\n鋸齒是對的\n\n## cartoon 我的卡通\n### 做法\n黑色描邊\n', 'utf-8')
 own = O.model_styles()

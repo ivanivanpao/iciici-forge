@@ -174,6 +174,12 @@ audio{height:34px;max-width:100%}
 #r-detail>h2{font:600 15px/1.4 "Cascadia Code",Consolas,monospace;margin-bottom:14px;overflow-wrap:anywhere}
 .src{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .src img{width:96px;height:96px;object-fit:cover;border-radius:7px;cursor:zoom-in}
+.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 4px}
+.picks figure{margin:0;border:2px solid var(--line);border-radius:9px;overflow:hidden}
+.picks figure.on{border-color:var(--accent)}
+.picks button{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer}
+.picks img{width:100%;display:block}
+.picks figcaption{padding:4px 8px;font-size:12px}
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .shots figure{margin:0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel-2)}
 .shots img{width:100%;display:block;cursor:zoom-in;background:#0b0c0e}
@@ -411,7 +417,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <label>中文名稱</label><input type="text" id="n-title" placeholder="例如 鐵鎚">
     <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked onchange="renderSteps()"> AI 寫腳本（建築、道具等規則形狀）</label><br>
       <label><input type="radio" name="n-source" value="manual" onchange="renderSteps()"> 我自己在 Blender 做（角色、有機形狀）</label></div>
-    <label>風格</label><div><select id="n-style" onchange="styleTip()"></select><div class="help" id="n-style-tip" style="white-space:pre-line"></div></div>
+    <label>風格</label><div><select id="n-style" onchange="styleTip()"></select><div class="picks" id="n-style-pics"></div><div class="help" id="n-style-tip" style="white-space:pre-line"></div></div>
     <label>多做哪些步驟</label><div><div class="row" id="n-presets" style="margin:0 0 6px"></div><div id="n-steps"></div><div class="help" id="n-steps-help"></div></div>
     <label></label><label><input type="checkbox" id="n-uses" checked> 遊戲會用到它</label>
   </div>
@@ -857,9 +863,15 @@ const newSource = () => document.querySelector('[name=n-source]:checked').value;
 function openNewModel() {
   N_STEPS = {}; renderSteps();
   $('n-style').innerHTML = '<option value="">不指定（照 spec.md 寫的做）</option>' + Object.entries(OV.steps.styles).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)}</option>`).join('');
+  $('n-style-pics').innerHTML = Object.entries(OV.steps.styles).filter(([, s]) => s.picture).map(([k, s]) =>
+    `<figure data-style="${esc(k)}"><button type="button" aria-label="選${esc(s.name)}" onclick="$('n-style').value = this.parentNode.dataset.style; styleTip()"><img src="/style/${encodeURIComponent(k)}?t=${TOKEN}" alt=""></button><figcaption>${esc(s.name)} <a href="#" onclick="zoom(this.closest('figure').querySelector('img').src); return false">放大</a></figcaption></figure>`).join('');
   styleTip(); $('dlg-new').showModal();
 }
-function styleTip() { const s = OV.steps.styles[$('n-style').value]; $('n-style-tip').textContent = s ? s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。'; }
+function styleTip() {
+  const s = OV.steps.styles[$('n-style').value];
+  document.querySelectorAll('#n-style-pics figure').forEach(f => f.classList.toggle('on', f.dataset.style === $('n-style').value));
+  $('n-style-tip').textContent = s ? s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。';
+}
 function pickSteps(preset) { N_STEPS = {}; OV.steps.presets[preset][1].forEach(k => N_STEPS[k] = ''); renderSteps(); }
 function toggleStep(k, on) { if (on) N_STEPS[k] = ''; else delete N_STEPS[k]; renderSteps(); }
 function renderSteps() {

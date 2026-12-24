@@ -136,6 +136,7 @@ SB.mkdir(parents=True)
 shutil.copy(REAL / 'orchestrator.py', SB)
 for _d in ('gates', 'agents', 'templates', 'gui'):
     shutil.copytree(REAL / _d, SB / _d, ignore=shutil.ignore_patterns('__pycache__', '.godot'))
+shutil.copytree(REAL / 'docs' / 'images', SB / 'docs' / 'images')      # 風格的示範圖，介面會用到
 _fake = SB / 'fake'; _fake.mkdir()
 shutil.copy(REAL / 'tests' / 'fake_claude.py', _fake)
 shutil.copy(TOWER / 'build_model.py', _fake / 'tower.py')      # 假開發者在 model_tower 情境會寫出這份

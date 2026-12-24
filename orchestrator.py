@@ -98,10 +98,10 @@ def agent_md(name):
 STYLE_PARTS = {'建議': 'tip', '做法': 'make', '審查': 'review'}
 
 
-def model_styles():
-    """可以選的模型風格 {代號: {name, tip, make, review}}：工具內建的 agents/model-styles.md，加上專案 agents.local/ 同名檔案裡的（代號一樣就用專案的）"""
+def model_styles(own=False):
+    """可以選的模型風格 {代號: {name, tip, make, review}}：工具內建的 agents/model-styles.md，加上專案 agents.local/ 同名檔案裡的（代號一樣就用專案的）。own：只要專案自己寫的"""
     out = {}
-    for f in [ROOT / 'agents' / 'model-styles.md'] + ([P / 'agents.local' / 'model-styles.md'] if P else []):
+    for f in ([] if own else [ROOT / 'agents' / 'model-styles.md']) + ([P / 'agents.local' / 'model-styles.md'] if P else []):
         for key, name, body in re.findall(r'(?ms)^## ([a-z][a-z0-9_-]*)[ \t]+([^\n]+)\n(.*?)(?=^## |\Z)', read(f)):
             parts = dict(re.findall(r'(?ms)^### (\S+)[^\n]*\n(.*?)(?=^### |\Z)', body))
             out[key] = {'name': name.strip(), **{k: parts.get(t, '').strip() for t, k in STYLE_PARTS.items()}}
