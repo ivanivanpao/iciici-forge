@@ -214,7 +214,7 @@ def check_steps(spec, m, inputs, lab, shape=None):
     if 'rig' in steps:
         msg = [f"骨頭 {f['bones']} 根（上限 {lim['max_bones']}）"]
         parts.append(([], msg) if f['bones'] <= lim['max_bones'] else (msg, []))
-        parts.append(MS.check_joints(spec, max(st['size']), lab.get('joints', {})))
+        parts.append(MS.check_joints(spec, max(st['size']), lab.get('joints', {}), lab.get('ties', [])))
     if 'anim' in steps:
         ground = min(spec.get('ground_y', 0), st['bbox_min'][1])         # 靜止時就在地板下的模型（例如掛在下面的燈），從它自己的最低點算
         parts += [MS.check_clips(spec, f), MS.check_motion(spec, max(st['size']), lab.get('clips', {}), ground)]

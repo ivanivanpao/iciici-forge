@@ -82,7 +82,30 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'big': ('骨架物件縮小一半，模型真的比規格大一倍被擋', False, '接合規格 bbox_max.y = 1.84', 'man', rig_at(RIG_ONLY, .5, '(0, 0, 0), Euler()'), rig_spec(.5)),
     'free': ('人類放寬某個動作的地板限制：通過', True, '', 'man', edit(MAN, ('-.85 * (1 - math.cos(s))', '-.85 * (1 - math.cos(s)) - .15')), {'checks': {'motion': {'clips': {'walk': {'below_ground': .5}}}}}),
 }
+# 腳沒有接在小腿底下的骨架（用 IK 控制腳的模型，匯出後就是這樣）：foot.L 的上層是 hips，每個動作自己記位置
+LOOSE_FOOT = edit(SMOOTH, ("    'leg.L': ('hips', (.12, 0, .85), (.12, 0, 0)),", "    'leg.L': ('hips', (.12, 0, .85), (.12, 0, .45)), 'shin.L': ('leg.L', (.12, 0, .45), (.12, 0, .1)), 'foot.L': ('hips', (.12, 0, .1), (.12, 0, 0)),"),
+                  ("    clip(rig, 'walk'", """    man = bpy.data.objects['Man']
+    for v in man.data.vertices:
+        if v.co.x > 0 and v.co.z < .45:
+            for g in man.vertex_groups:
+                g.remove([v.index])
+            man.vertex_groups['foot.L' if v.co.z < .1 else 'shin.L'].add([v.index], 1, 'REPLACE')
+    clip(rig, 'walk'"""),
+                  ("    b['hips'].location.y = -.85 * (1 - math.cos(s))\n", """    b['shin.L'].rotation_euler.x = max(s, 0)
+    b['hips'].location.y = -.85 * (1 - math.cos(s))
+    bpy.context.view_layer.update()
+    b['foot.L'].matrix = b['shin.L'].matrix @ b['shin.L'].bone.matrix_local.inverted() @ b['foot.L'].bone.matrix_local
+"""))
+FOLLOW = "    b['foot.L'].matrix = b['shin.L'].matrix @ b['shin.L'].bone.matrix_local.inverted() @ b['foot.L'].bone.matrix_local\n"
+CASES.update({
+    'ik': ('腳沒有接在小腿底下，但動作裡一直跟著小腿：通過', True, '', 'smooth', LOOSE_FOOT),
+    'ik-off': ('腳沒有接在小腿底下，動作裡也沒有跟著：照樣被擋', False, '關節 leg.L 彎 60 度', 'smooth', edit(LOOSE_FOOT, (FOLLOW, "    b['foot.L'].location.y = .1 * math.sin(f / 30 * math.tau)\n"))),
+    'ik-rig': ('腳沒有接在小腿底下，也沒有動作可以看：照樣被擋', False, '關節 leg.L 彎 60 度', 'smooth', LOOSE_FOOT[:LOOSE_FOOT.index("    clip(rig, 'walk'")],
+               {'steps': {'rig': 'script'}, 'contract': {k: v for k, v in spec('smooth')['contract'].items() if k != 'animations'}}),
+})
 done = gate_cases(CASES, motion)
+ties = {k: json.loads((done[k][1] / 'lab.json').read_text('utf-8')).get('ties') for k in ('ik', 'ik-off', 'ik-rig', 'smooth', 'smear', 'm-ok')}
+check('關卡：只有真的一直跟著的腳會一起動，並寫在結果裡；其他骨架都不受影響', ties.pop('ik') == [['foot.L', 'shin.L']] and not any(ties.values()) and '沒有接在 shin.L 底下' in ' '.join(done['ik'][0]['passed_checks']), ties)
 res, out_ = done['m-ok']
 check('關卡：每個動作有一張連續圖，有骨架的多一張關節檢查，不重拍外形的角度', [s['file'] for s in res.get('shots', [])] == ['joints.png', 'anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and all((out_ / s['file']).stat().st_size > 20000 for s in res['shots']), res)
 check('關卡：只綁骨架時，拍關節檢查給審查者看；沒有骨架的門不拍', [s['file'] for s in done['rig'][0].get('shots', [])] == ['joints.png'] and [s['file'] for s in done['d-ok'][0].get('shots', [])] == ['anim-close.png', 'anim-open.png'], done['rig'][0])

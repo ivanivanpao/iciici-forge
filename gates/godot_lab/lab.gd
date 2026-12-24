@@ -6,6 +6,8 @@ extends Node3D
 
 const GROUND := Color(0.36, 0.45, 0.33)        # 展示畫面的地面
 const SUN_ANGLE := Vector2(1.95, 0.75)         # 展示畫面一開始陽光從哪裡來：水平角、高度角
+const TIE_LOOSE := 0.03            # 找「沒有接好、但一起動」的骨頭（見 _ties）：自己的位置要動超過模型最長邊的這個比例
+const TIE_SAME := 0.02             # 從它跟著的骨頭看過去，位置最多只能差這個比例。比表面拉長的上限小很多，真的扯開的不會被放過
 
 var model: Node3D
 var camera := Camera3D.new()
@@ -27,6 +29,7 @@ var edges: Array[Vector2i] = []
 var edge_rest := PackedFloat32Array()       # 每條邊靜止時的長度
 var edge_points := 0
 var stretch := {}                  # {動作: 邊拉長最多幾公尺}
+var ties: Array[Array] = []        # [[骨架, 沒接好的骨頭, 它跟著的骨頭], …]
 var home := {}                     # 每個零件靜止時的位置，播完動作要放回去
 var rest_box := {}                 # {有骨架的網格: [量的時候骨架在哪裡, 靜止時的範圍]}
 var grid_cell := 1.0        # 地板每格幾公尺（給審查者看截圖時換算尺寸）
@@ -87,13 +90,15 @@ func _ready() -> void:
 		edge_points = still.size()
 		for e in edges:
 			edge_rest.append(still[e.x].distance_to(still[e.y]))
+		ties = _ties()
 		joints = await _joints(args["out"], shots)
 	for n in player.get_animation_list() if player else PackedStringArray():
 		clips[n] = _measure(n)
 		shots.append(await _sheet(n, args["out"]))
 		clips[n]["stretch"] = stretch[n]
 	var f := FileAccess.open(args["out"].path_join("lab.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json")), "clips": clips, "joints": joints, "shape": shape_only}))
+	f.store_string(JSON.stringify({"stats": st, "shots": shots, "textures": _textures(args["out"].path_join("textures.json")), "clips": clips, "joints": joints, "shape": shape_only,
+		"ties": ties.map(func(t: Array) -> Array: return [t[0].get_bone_name(t[1]), t[0].get_bone_name(t[2])])}))
 	f.close()
 	print("LAB_OK shots=%d" % shots.size())
 	get_tree().quit()
@@ -297,6 +302,100 @@ func _stretch(now: PackedVector3Array) -> float:
 		most = maxf(most, now[edges[i].x].distance_to(now[edges[i].y]) - edge_rest[i])
 	return most
 
+## 有些骨架的腳沒有接在小腿底下（用 IK 控制，匯出後只在動作裡跟著小腿走）。只彎小腿的話腳會留在原地，看起來像表面被扯開。
+## 這裡從動作裡找出這種骨頭，關節檢查時讓它跟著走。三個條件都要符合，看不出來的（例如沒有動作）就照舊檢查：
+## 1. 兩根骨頭的表面連在一起。2. 它自己（或上層）的位置在動作裡會變；接好的骨頭只會轉，位置是固定的。
+## 3. 從另一根骨頭看過去，它在每個動作的每一格都待在跟靜止時一樣的位置。
+func _ties() -> Array[Array]:
+	var out: Array[Array] = []
+	if player == null:
+		return out
+	var size := _aabb().get_longest_axis_size()
+	for sk: Skeleton3D in model.find_children("*", "Skeleton3D", true, false):
+		var branch := {}                   # 每根骨頭底下（含自己）有幾根
+		for b in sk.get_bone_count():
+			for up in _bone_chain(sk, b):
+				branch[up] = branch.get(up, 0) + 1
+		var moves := {}                    # {骨頭: 位置離靜止時最遠多少}，跟上一層骨頭比
+		var pairs := {}                    # {[甲, 乙]: 從乙看過去，甲的位置最多差多少}
+		for pair: Vector2i in _touching(sk):
+			var a := _bone_chain(sk, pair.x)
+			var b := _bone_chain(sk, pair.y)
+			if not a.has(pair.y) and not b.has(pair.x):          # 一根在另一根底下的，本來就會一起動
+				pairs[pair] = 0.0
+				pairs[Vector2i(pair.y, pair.x)] = 0.0
+		if pairs.is_empty():
+			continue
+		for clip in player.get_animation_list():
+			var length := player.get_animation(clip).length
+			player.play(clip)
+			for f in int(length * 30) + 1:
+				player.seek(minf(f / 30.0, length - 0.0001), true)
+				for b in sk.get_bone_count():
+					moves[b] = maxf(moves.get(b, 0.0), sk.get_bone_pose_position(b).distance_to(sk.get_bone_rest(b).origin))
+				for p: Vector2i in pairs:
+					var now := (sk.get_bone_global_pose(p.y).affine_inverse() * sk.get_bone_global_pose(p.x)).origin
+					pairs[p] = maxf(pairs[p], now.distance_to((sk.get_bone_global_rest(p.y).affine_inverse() * sk.get_bone_global_rest(p.x)).origin))
+		_rest()
+		var scale_ := sk.global_transform.basis.get_scale().x      # 骨架物件可能縮放過，換算成公尺
+		var best := {}                     # {沒接好的骨頭: [差多少, 它跟著的骨頭]}
+		for p: Vector2i in pairs:
+			var mine := _bone_chain(sk, p.x).filter(func(b: int) -> bool: return not _bone_chain(sk, p.y).has(b))
+			var other := _bone_chain(sk, p.y).filter(func(b: int) -> bool: return not _bone_chain(sk, p.x).has(b))
+			var loose := mine.filter(func(b: int) -> bool: return moves[b] * scale_ > TIE_LOOSE * size)
+			if loose.is_empty() or pairs[p] * scale_ > TIE_SAME * size or branch[mine[-1]] >= branch[other[-1]]:      # 小的那一邊跟著大的走
+				continue
+			if not best.has(loose[-1]) or pairs[p] < best[loose[-1]][0]:
+				best[loose[-1]] = [pairs[p], p.y]
+		for b: int in best:
+			out.append([sk, b, best[b][1]])
+	return out
+
+## 從這根骨頭一路往上到最上層 [自己, 上一層, …]
+func _bone_chain(sk: Skeleton3D, b: int) -> Array[int]:
+	var out: Array[int] = []
+	while b >= 0:
+		out.append(b)
+		b = sk.get_bone_parent(b)
+	return out
+
+## 哪些骨頭帶動的表面連在一起：同一個三角形的點分別跟著它們。回傳 [Vector2i(小的編號, 大的編號), …]
+func _touching(sk: Skeleton3D) -> Array:
+	var out := {}
+	for m: MeshInstance3D in _meshes():
+		if m.skin == null or m.get_node_or_null(m.skeleton) != sk:
+			continue
+		var real: Array[int] = []
+		for i in m.skin.get_bind_count():
+			var b := m.skin.get_bind_bone(i)
+			real.append(b if b >= 0 else sk.find_bone(m.skin.get_bind_name(i)))
+		for s in m.mesh.get_surface_count():
+			var a := m.mesh.surface_get_arrays(s)
+			if a[Mesh.ARRAY_BONES] == null:
+				continue
+			var count: int = a[Mesh.ARRAY_VERTEX].size()
+			var n: int = a[Mesh.ARRAY_BONES].size() / count
+			var main := PackedInt32Array()                       # 每個點主要跟著哪根骨頭
+			for i in count:
+				var k := i * n
+				for j in range(i * n, i * n + n):
+					if a[Mesh.ARRAY_WEIGHTS][j] > a[Mesh.ARRAY_WEIGHTS][k]:
+						k = j
+				main.append(real[a[Mesh.ARRAY_BONES][k]])
+			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(count))
+			for t in ix.size():
+				var x := main[ix[t]]
+				var y := main[ix[t + 1 if t % 3 < 2 else t - 2]]
+				if x != y:
+					out[Vector2i(mini(x, y), maxi(x, y))] = true
+	return out.keys()
+
+## 彎了一根骨頭之後，沒接好的骨頭（見 _ties）跟著它該跟的那一根走
+func _follow(sk: Skeleton3D) -> void:
+	for t in ties:
+		if t[0] == sk:
+			sk.set_bone_global_pose(t[1], sk.get_bone_global_pose(t[2]) * sk.get_bone_global_rest(t[2]).affine_inverse() * sk.get_bone_global_rest(t[1]))
+
 ## 關節檢查：影響最多點的 6 根骨頭，一次把一根彎 60 度，拼成一張。回傳 {骨頭: 邊拉長了幾公尺}
 func _joints(out: String, shots: Array) -> Dictionary:
 	var result := {}
@@ -325,7 +424,8 @@ func _joints(out: String, shots: Array) -> Dictionary:
 		names.append(sk.get_bone_name(x[1]))
 		poses.append(func() -> void:
 			_rest()
-			sk.set_bone_pose_rotation(x[1], sk.get_bone_rest(x[1]).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(60))))
+			sk.set_bone_pose_rotation(x[1], sk.get_bone_rest(x[1]).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(60)))
+			_follow(sk))
 		poses[-1].call()
 		var now := _points(model)
 		result[names[-1]] = _stretch(now)

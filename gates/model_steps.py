@@ -342,9 +342,10 @@ def check_motion(spec, size, clips, ground):
     return bad, good
 
 
-def check_joints(spec, size, joints):
-    """每根骨頭彎 60 度，表面有沒有被扯開。joints：{骨頭: 邊拉長了幾公尺}"""
+def check_joints(spec, size, joints, ties=()):
+    """每根骨頭彎 60 度，表面有沒有被扯開。joints：{骨頭: 邊拉長了幾公尺}；ties：[[沒有接好的骨頭, 動作裡一直跟著的骨頭], …]，檢查時一起動"""
     lim, bad, good = motion_limits(spec, '', size)['stretch'], [], []
+    good += [f'關節 {a} 沒有接在 {b} 底下，但每個動作裡都跟著它走：彎 {b} 時讓它一起動' for a, b in ties]
     for n, v in joints.items():
         (good if v <= lim else bad).append(f"關節 {n} 彎 60 度：表面最多被拉長 {v:.3f} 公尺（上限 {lim:.3f}）" + ('，可能有點的權重刷到別的骨頭' if v > lim else ''))
     return bad, good
