@@ -39,6 +39,14 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   pickModel('box'); r.noInputs = !$('m-inputs') && $('m-head').innerText.includes('選擇圖片'); pickModel('photo'); r.srcKept = document.querySelector('#m-inputs [data-k=license]').value;
   await saveSources(); r.srcSaved = OV.models.find(m => m.name === 'photo').inputs;
   pickModel('handmade'); r.manualHead = $('m-head').innerText; r.manualFiles = [...document.querySelectorAll('#m-editor .tabs button')].map(b => b.textContent);
+  pickModel('box'); goTab('models'); const typed = $('m-check'); typed.focus(); typed.value = '刀口'; $('m-dry').checked = true; await loadOverview(); r.typing = [$('m-check') === typed, HEAD_LATE];
+  typed.blur(); renderModelHead(); r.typed = [$('m-check') !== typed, $('m-check').value, $('m-dry').checked, HEAD_LATE]; pickModel('refcar'); r.fresh = [$('m-check').value, $('m-dry').checked];
+  pickModel('axe'); [...document.querySelectorAll('#m-editor .tabs button')].find(b => b.textContent.startsWith('human-feedback')).click(); const ro = document.querySelector('#m-editor .ro');
+  await wait(() => ro.textContent.includes('讀取失敗')); r.unread = [ro.textContent, document.querySelector('#m-editor .sv').disabled, document.querySelector('#m-editor textarea').readOnly, unsaved()];
+  const real = api; let slow = true; window.api = api = async (p, b) => { const x = await real(p, b); if (slow && p.includes('spec.md')) await new Promise(s => setTimeout(s, 600)); return x; };
+  const tab = t => [...document.querySelectorAll('#m-editor .tabs button')].find(b => b.textContent.startsWith(t)), ed = () => document.querySelector('#m-editor textarea').value;
+  tab('spec.md').click(); tab('checklist.md').click(); await new Promise(s => setTimeout(s, 1500)); r.race = ed(); slow = false;
+  r.md = md('1. 甲\\n2. 乙\\n\\n3. 丙\\n\\n- 丁');
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
@@ -206,6 +214,9 @@ try:
     check('做一個面數少的：數字不對、沒有這個模型都擋下；面數本來就不多會說明，檔案不動', few == [400] * 6 and code_ == 200 and j_['rc'] == 3 and '4 倍以上' in ''.join(map(str, j_['lines'])) and (PJ / 'models' / 'toy' / 'source.blend').read_bytes() == keep, (few, r_, j_['lines'][-6:]))
     rm(PJ / 'models' / 'toy')
 
+    rule = api('/api/cmd', {'cmd': 'add-check', 'text': '-刀口要平行', 'model': 'axe'})
+    check('加入規則：用「-」開頭也可以', rule[0] == 200 and rule[1]['rc'] == 0 and '- -刀口要平行（' in (PJ / 'models' / 'axe' / 'checklist.md').read_text('utf-8'), rule)
+
     # #23 名稱有引號、括號的資料夾（可能是 AI 建的）不會出現在介面上，避免變成網頁裡的程式碼
     bad_m, bad_r = PJ / 'models' / "x'),alert(1),('", PJ / 'workspace' / "r'),alert(1),('"
     bad_m.mkdir(); (bad_m / 'spec.json').write_text('{}', 'utf-8'); bad_r.mkdir()
@@ -256,6 +267,7 @@ try:
     # ---------- 用真的瀏覽器打開網頁 ----------
     raw_before = (PJ / 'flow.config.json').read_text('utf-8')
     api('/api/config', {'changes': {'uses_models': ['handmade']}})
+    odd = PJ / 'models' / 'axe' / 'human-feedback.md'; odd.write_bytes('刀口太鈍'.encode('cp950'))      # 不是 UTF-8 的檔案：介面讀不懂
     dom = page_dom(f'http://127.0.0.1:{port}/')
     m_ = re.search(r'<pre id="probe">(.+?)</pre>', dom, re.S)
     import html as html_
@@ -266,6 +278,10 @@ try:
     check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型', r['model'] == 'box', r['model'])
     check('素材的欄位：一個檔案一組；換到別的模型再回來，沒存的修改還在；存檔後可以開工', r['srcNames'] == ['wood.png'] and r['srcLicense'] == '' and r['noInputs'] is True and r['srcKept'] == 'CC0' and r['srcSaved'] and r['srcSaved']['problems'] == []
           and r['srcSaved']['rows']['wood.png']['license'] == 'CC0', {k: r[k] for k in ('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved')})
+    check('正在打字時不重畫模型頁；打好的字、勾選在重畫後還在，換一個模型就是空的', (r.get('typing'), r.get('typed'), r.get('fresh')) == ([True, True], [True, '刀口', True, False], ['', False]), {k: r.get(k) for k in ('typing', 'typed', 'fresh')})
+    check('讀不懂的檔案：說原因，不能存（不會把原本的內容蓋掉）', r.get('unread') and 'UTF-8' in r['unread'][0] and r['unread'][1:] == [True, True, False] and odd.read_bytes() == '刀口太鈍'.encode('cp950'), r.get('unread'))
+    check('很快地連點兩個檔案：顯示的是最後點的那一份（以前會是先點的，存檔就存錯檔案）', r.get('race') == (PJ / 'models' / 'axe' / 'checklist.md').read_text('utf-8'), r.get('race'))
+    check('報告裡有編號的清單照原本的號碼顯示', r.get('md') == '<ol start="1"><li>甲</li><li>乙</li></ol>\n<ol start="3"><li>丙</li></ol>\n<ul><li>丁</li></ul>', r.get('md'))
     check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
           and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
     check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))

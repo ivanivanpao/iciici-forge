@@ -148,7 +148,7 @@ def write_text(p, text):
 def raw_cfg():
     """專案自己的 flow.config.json 原樣內容（不合併範本預設值）。改設定時以它為底，只改有變的項目，
     你檔案裡沒寫的項目就繼續用工具的預設值"""
-    return json.loads((pdir() / 'flow.config.json').read_text('utf-8'))
+    return json.loads((pdir() / 'flow.config.json').read_text('utf-8-sig'))
 
 
 def save_raw_cfg(c):
@@ -463,7 +463,7 @@ def inputs_state(O, d):
     try:
         steps = O.model_steps(d) or {}
         files = [{'name': p.name, 'image': p.suffix.lower() in S.IMAGE_EXTS, 'v': int(p.stat().st_mtime)} for p in S.input_files(d) if p.name != S.SOURCES_MD]
-        return {'files': files, 'rows': S.asset_rows(d), 'problems': S.input_problems(json.loads((d / 'spec.json').read_text('utf-8')), d), 'licenses': O.SOUND_LICENSES,
+        return {'files': files, 'rows': S.asset_rows(d), 'problems': S.input_problems(json.loads(O.read(d / 'spec.json')), d), 'licenses': O.SOUND_LICENSES,
                 'pictures': steps.get('texture') in ('manual', 'asset') and O.source_kind(d) != 'manual', 'asset': 'asset' in steps.values()}
     except (ValueError, OSError) as e:       # 檔案改壞了也要看得到其他頁面
         return {'files': [], 'rows': {}, 'problems': [str(e)], 'licenses': O.SOUND_LICENSES, 'pictures': False, 'asset': False}
@@ -674,7 +674,8 @@ def stop_job(jid=None):
                 time.sleep(0.5)
         if changed:
             j['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
-            j['log'].append(f'（改回來之前的版本存在 {keep}）')
+            if keep:
+                j['log'].append(f'（改回來之前的版本存在 {keep}）')
     except Exception as e:
         j['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
     return True
@@ -694,7 +695,8 @@ def stop_all():
 def with_project(args):
     """協調器指令明確加上目前專案（不靠 projects/.current，避免執行途中被切換）"""
     pdir()
-    return [*args, '--project', orch().current_project()]
+    i = args.index('--') if '--' in args else len(args)          # 「--」後面的都當成文字，參數要放在它前面
+    return [*args[:i], '--project', orch().current_project(), *args[i:]]
 
 
 def run_quick(args, timeout=300):
@@ -785,12 +787,12 @@ def do_cmd(b):
         if not text or len(text) > 500 or '\n' in text:
             raise ValueError('規則要是一行文字（500 字以內）')
         m = b.get('model')
-        args = ['add-check', text]
+        args = ['add-check']
         if m:
             if not (NAME_RE.match(m) and m in model_names()):
                 raise ValueError('模型名稱不正確')
             args += ['--model', m]
-        return run_quick(args)
+        return run_quick([*args, '--', text])           # --：規則用「-」開頭時，才不會被當成參數
     raise ValueError('不支援的指令')
 
 
@@ -1022,7 +1024,7 @@ class H(BaseHTTPRequestHandler):
                 p = resolve_file(q.get('path'))
                 if not p:
                     return self._send(403, {'error': '這個檔案不能從介面開啟'})
-                return self._send(200, {'path': q.get('path'), 'exists': p.exists(), 'content': p.read_text('utf-8') if p.exists() else '',
+                return self._send(200, {'path': q.get('path'), 'exists': p.exists(), 'content': orch().read(p),
                                         'writable': resolve_file(q.get('path'), write=True) is not None})
             if u.path == '/api/config':
                 return self._send(200, cfg())

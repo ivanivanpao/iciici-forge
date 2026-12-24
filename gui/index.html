@@ -188,7 +188,7 @@ audio{height:34px;max-width:100%}
 .md{line-height:1.75}.md h2,.md h3,.md h4{margin:18px 0 8px}.md>h2:first-child{margin-top:0}
 .md pre{background:var(--code);border:1px solid var(--line);padding:10px 12px;border-radius:8px;overflow:auto}
 .md pre code{padding:0;background:none;border:0}
-.md table{width:auto;margin:8px 0}.md ul{padding-left:22px}.md blockquote{margin:0;padding-left:12px;border-left:3px solid var(--line-strong);color:var(--muted)}
+.md table{width:auto;margin:8px 0}.md ul,.md ol{padding-left:22px}.md blockquote{margin:0;padding-left:12px;border-left:3px solid var(--line-strong);color:var(--muted)}
 #r-detail>h2{font:600 15px/1.4 "Cascadia Code",Consolas,monospace;margin-bottom:14px;overflow-wrap:anywhere}
 .src{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .src img{width:96px;height:96px;object-fit:cover;border-radius:7px;cursor:zoom-in}
@@ -589,7 +589,8 @@ function md(src) {
       let h = '<table><tr>' + cells(rows[0]).map(c => '<th>' + inline(c) + '</th>').join('') + '</tr>';
       rows.slice(/^[\s|:-]+$/.test(rows[1] || '') ? 2 : 1).forEach(r => h += '<tr>' + cells(r).map(c => '<td>' + inline(c) + '</td>').join('') + '</tr>');
       out.push(h + '</table>'); continue; }
-    if (/^\s*([-*]|\d+\.)\s+/.test(l)) { const buf = []; while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) buf.push('<li>' + inline(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, '')) + '</li>'); out.push('<ul>' + buf.join('') + '</ul>'); continue; }
+    // 有編號的清單照原本的號碼顯示：報告裡會寫「第 3 步」
+    if (/^\s*([-*]|\d+\.)\s+/.test(l)) { const buf = [], num = l.match(/^\s*(\d+)\./); while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) buf.push('<li>' + inline(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, '')) + '</li>'); out.push(num ? `<ol start="${num[1]}">` + buf.join('') + '</ol>' : '<ul>' + buf.join('') + '</ul>'); continue; }
     if (l.startsWith('>')) { const buf = []; while (i < lines.length && lines[i].startsWith('>')) buf.push(inline(lines[i++].replace(/^>\s?/, ''))); out.push('<blockquote>' + buf.join('<br>') + '</blockquote>'); continue; }
     if (l.trim() === '') { i++; continue; }
     const buf = []; while (i < lines.length && lines[i].trim() !== '' && !/^(#|```|>|\s*[-*]\s|\s*\d+\.\s|\s*\|)/.test(lines[i])) buf.push(inline(lines[i++]));
@@ -642,12 +643,17 @@ function editor(host, files) {
     cur = f; host.querySelector('.help').textContent = helpFor(f.path);
     try {
       const r = await api('/api/file?path=' + encodeURIComponent(f.path));
+      if (cur !== f) return;               // 等待時又點了別的檔案：這份不要顯示，不然存檔會存到別的檔案去
       orig = r.content; ta.value = r.content; writable = r.writable;
       ta.readOnly = !writable; host.querySelector('.sv').disabled = !writable;
       host.querySelector('.ro').textContent = (writable ? '' : '唯讀') + (r.exists ? '' : '（檔案還不存在，存檔後建立）');
       markPh();
       if (pv.style.display !== 'none') renderPv();
-    } catch (e) { ta.value = ''; flash(msg, '讀取失敗：' + e.message, 'bad'); }
+    } catch (e) {                          // 讀不到就不能存：不然會把原本的檔案蓋成空的
+      if (cur !== f) return;
+      orig = ta.value = ''; writable = false; ta.readOnly = host.querySelector('.sv').disabled = true; markPh(); renderPv();
+      host.querySelector('.ro').textContent = '讀取失敗，不能修改：' + e.message;
+    }
   }
   function markPh() {
     host.querySelector('.ph').innerHTML = ta.value.includes('【') ? '<div class="notice">這份檔案還有【】範本文字沒填，請換成你的內容。</div>' : '';
@@ -833,8 +839,19 @@ function pickModel(name) {
   files.forEach(f => f.onSave = loadOverview);
   editor($('m-editor'), files);
 }
+// 工作在跑的時候，總覽會一直更新。正在這一區打字就先不重畫（HEAD_LATE，停下來再補），打好的字、勾選也要留著
+let HEAD_LATE = false;
+function typingIn(el) { const a = document.activeElement; return !!a && el.contains(a) && a.matches('input[type=text], input[type=number]'); }
 function renderModelHead() {
-  const m = OV.models.find(x => x.name === CUR_MODEL); if (!m || !$('m-head')) return;
+  const m = OV.models.find(x => x.name === CUR_MODEL), head = $('m-head'); if (!m || !head) return;
+  const same = head.dataset.model === m.name, kept = {};
+  if (HEAD_LATE = same && typingIn(head)) return;
+  if (same) for (const k of ['m-rounds', 'm-dry', 'm-check']) if ($(k)) kept[k] = [$(k).value, $(k).checked];
+  head.dataset.model = m.name;
+  drawModelHead(m);
+  for (const [k, [value, checked]] of Object.entries(kept)) if ($(k)) { $(k).value = value; $(k).checked = checked; }
+}
+function drawModelHead(m) {
   $('m-head').innerHTML = `<div class="card">
     <div class="card-head"><h2>${esc(m.name)}</h2>${m.in_uses ? '<span class="tag">遊戲用到</span>' : ''}</div>
     <dl class="kv"><dt>來源檔</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? '你在 Blender 做，工具只檢查' : 'AI 寫的建模腳本'} ${m.has_source ? '' : '<span class="tag warn">還沒有這個檔案</span>'}</dd>
@@ -1411,6 +1428,7 @@ async function pollJob() {
     }
   } catch (e) { $('c-state').textContent = '連不到介面伺服器（是不是關掉了？）'; }
   polling = false;
+  if (HEAD_LATE && $('m-head') && !typingIn($('m-head'))) renderModelHead();
 }
 setInterval(pollJob, 1500);
 
