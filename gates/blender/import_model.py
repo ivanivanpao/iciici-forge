@@ -158,7 +158,7 @@ def move_tops(move):
 
 
 def settle_rigs():
-    """骨架物件的位置和方向做進骨頭裡，物件自己放回原點：檢查量大小時，是用骨架物件在原點來算的。整個骨架物件自己有動作的不動"""
+    """骨架物件的位置和方向做進骨頭裡，物件自己放回原點，之後在 Blender 打開比較好改。整個骨架物件自己有動作的不動"""
     still = lambda o: not any(c.data_path in ('location', 'scale') or c.data_path.startswith('rotation') for c in curves_of(o))
     for a in [o for o in scene_objects() if o.type == 'ARMATURE']:
         up = [a]
@@ -167,7 +167,7 @@ def settle_rigs():
         for o in up:
             drop_still_curves(o)
         if not all(map(still, up)) or a.parent_type == 'BONE':
-            notes.append(f'骨架 {a.name} 整個物件有自己的動作，檢查量到的大小可能不準。沒過的話，請在 Blender 把動作改做在骨頭上'); continue
+            continue
         place = a.matrix_world.copy()
         a.data.transform(place)
         for c in a.children:

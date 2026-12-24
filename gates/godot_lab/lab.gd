@@ -28,6 +28,7 @@ var edge_rest := PackedFloat32Array()       # 每條邊靜止時的長度
 var edge_points := 0
 var stretch := {}                  # {動作: 邊拉長最多幾公尺}
 var home := {}                     # 每個零件靜止時的位置，播完動作要放回去
+var rest_box := {}                 # {有骨架的網格: [量的時候骨架在哪裡, 靜止時的範圍]}
 var grid_cell := 1.0        # 地板每格幾公尺（給審查者看截圖時換算尺寸）
 
 func _ready() -> void:
@@ -138,14 +139,29 @@ func _unhandled_input(e: InputEvent) -> void:
 func _meshes() -> Array[Node]:
 	return model.find_children("*", "MeshInstance3D", true, false)
 
+## 包住整個模型的最小方框（世界座標）。有骨架的網格用骨架靜止時的樣子量
 func _aabb() -> AABB:
 	var out := AABB()
 	var first := true
 	for m: MeshInstance3D in _meshes():
-		var b := m.global_transform * m.get_aabb()
+		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
+		var b := _skin_box(m, sk) if sk and m.skin else m.global_transform * m.get_aabb()
 		out = b if first else out.merge(b)
 		first = false
 	return out
+
+## 有骨架的網格顯示在哪裡由骨頭決定，網格自己的位置不能直接用：骨架物件被移動、轉方向、縮放過，會多算一次。
+## 逐點算比較慢，每一格畫面又都會用到，所以只算一次；播動作時骨架物件自己移動了，就跟著搬
+func _skin_box(m: MeshInstance3D, sk: Skeleton3D) -> AABB:
+	if not rest_box.has(m):
+		var points := _mesh_points(m, true)
+		var b := AABB(points[0], Vector3.ZERO)
+		for p in points:
+			b = b.expand(p)
+		rest_box[m] = [sk.global_transform, b]
+	var at: Transform3D = rest_box[m][0]
+	var box: AABB = rest_box[m][1]
+	return box if sk.global_transform == at else sk.global_transform * at.affine_inverse() * box
 
 func _stats() -> Dictionary:
 	var tris := 0
@@ -175,30 +191,35 @@ func _stats() -> Dictionary:
 func _points(root: Node3D, rest := false, every := 1) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
-		var mats: Array[Transform3D] = []
-		if sk and m.skin:
-			for i in m.skin.get_bind_count():
-				var b := m.skin.get_bind_bone(i)
-				if b < 0:
-					b = sk.find_bone(m.skin.get_bind_name(i))
-				mats.append(sk.global_transform * (sk.get_bone_global_rest(b) if rest else sk.get_bone_global_pose(b)) * m.skin.get_bind_pose(i))
-		for s in m.mesh.get_surface_count():
-			var a := m.mesh.surface_get_arrays(s)
-			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-			if mats.is_empty() or a[Mesh.ARRAY_BONES] == null:
-				for i in range(0, v.size(), every):
-					out.append(m.global_transform * v[i])
-				continue
-			var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
-			var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
-			var n := bones.size() / v.size()
+		out.append_array(_mesh_points(m, rest, every))
+	return out
+
+func _mesh_points(m: MeshInstance3D, rest := false, every := 1) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
+	var mats: Array[Transform3D] = []
+	if sk and m.skin:
+		for i in m.skin.get_bind_count():
+			var b := m.skin.get_bind_bone(i)
+			if b < 0:
+				b = sk.find_bone(m.skin.get_bind_name(i))
+			mats.append(sk.global_transform * (sk.get_bone_global_rest(b) if rest else sk.get_bone_global_pose(b)) * m.skin.get_bind_pose(i))
+	for s in m.mesh.get_surface_count():
+		var a := m.mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		if mats.is_empty() or a[Mesh.ARRAY_BONES] == null:
 			for i in range(0, v.size(), every):
-				var p := Vector3.ZERO
-				for k in range(i * n, i * n + n):
-					if weights[k] > 0.0:
-						p += (mats[bones[k]] * v[i]) * weights[k]
-				out.append(p)
+				out.append(m.global_transform * v[i])
+			continue
+		var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		var n := bones.size() / v.size()
+		for i in range(0, v.size(), every):
+			var p := Vector3.ZERO
+			for k in range(i * n, i * n + n):
+				if weights[k] > 0.0:
+					p += (mats[bones[k]] * v[i]) * weights[k]
+			out.append(p)
 	return out
 
 ## 停止播放，每個零件和骨頭回到靜止時的位置

@@ -37,6 +37,23 @@ def motion(k, model, py, more={}):
     return gate_model(k, py, s, (), '--stage', 'motion', '--shape', shapes[model][1], source='motion.py')
 
 
+# 骨架物件搬走、轉方向、縮放，骨頭和網格留在原地：看起來完全一樣，量到的也要一樣
+def rig_at(py, size, place='(1.5, .4, .3), Euler((.2, 0, .5))'):
+    return edit(py, ("    rig = rig_up(bpy.data.objects['Man'])\n", f"""    rig = rig_up(bpy.data.objects['Man'])
+    from mathutils import Euler, Matrix
+    at = Matrix.LocRotScale({place}, ({size},) * 3)
+    rig.data.transform(at.inverted())
+    rig.matrix_world = at
+    bpy.data.objects['Man'].matrix_parent_inverse = at.inverted()
+"""))
+
+
+RIG_ONLY = MAN[:MAN.index("    clip(rig, 'idle'")]
+def rig_spec(k=1):
+    c = {x: y for x, y in spec('man')['contract'].items() if x != 'animations'}
+    return {'steps': {'rig': 'script'}, 'contract': {**c, **{b: [v * k for v in c[b]] for b in ('bbox_min', 'bbox_max')}}}
+
+
 STILL = "b['arm.R'].rotation_euler.z = -2.2 * min(1, f / 8, (40 - f) / 8)\n    b['arm.R'].rotation_euler.x = .25 * math.sin(f * .6)"
 CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文字, 模型, 腳本, 蓋掉規格的欄位)
     'm-ok': ('方塊人的動作通過', True, '', 'man', MAN),
@@ -59,13 +76,20 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
         g.remove([hand])
     man.vertex_groups['leg.R'].add([hand], 1, 'REPLACE')
     clip(rig, 'walk'"""))),
-    'rig': ('只綁骨架、不做動畫：通過', True, '', 'man', edit(MAN[:MAN.index("    clip(rig, 'idle'")], ("    rig = rig_up(", '    rig_up(')), {'steps': {'rig': 'script'}, 'contract': {k: v for k, v in spec('man')['contract'].items() if k != 'animations'}}),
+    'rig': ('只綁骨架、不做動畫：通過', True, '', 'man', edit(MAN[:MAN.index("    clip(rig, 'idle'")], ("    rig = rig_up(", '    rig_up(')), rig_spec()),
+    'away': ('骨架物件不在原點、轉了方向，看起來一樣就通過', True, '', 'man', rig_at(MAN, 1)),
+    'half': ('骨架物件縮小一半，看起來一樣就通過', True, '', 'man', rig_at(RIG_ONLY, .5), rig_spec()),
+    'big': ('骨架物件縮小一半，模型真的比規格大一倍被擋', False, '接合規格 bbox_max.y = 1.84', 'man', rig_at(RIG_ONLY, .5, '(0, 0, 0), Euler()'), rig_spec(.5)),
     'free': ('人類放寬某個動作的地板限制：通過', True, '', 'man', edit(MAN, ('-.85 * (1 - math.cos(s))', '-.85 * (1 - math.cos(s)) - .15')), {'checks': {'motion': {'clips': {'walk': {'below_ground': .5}}}}}),
 }
 done = gate_cases(CASES, motion)
 res, out_ = done['m-ok']
 check('關卡：每個動作有一張連續圖，有骨架的多一張關節檢查，不重拍外形的角度', [s['file'] for s in res.get('shots', [])] == ['joints.png', 'anim-idle.png', 'anim-walk.png', 'anim-wave.png'] and all((out_ / s['file']).stat().st_size > 20000 for s in res['shots']), res)
 check('關卡：只綁骨架時，拍關節檢查給審查者看；沒有骨架的門不拍', [s['file'] for s in done['rig'][0].get('shots', [])] == ['joints.png'] and [s['file'] for s in done['d-ok'][0].get('shots', [])] == ['anim-close.png', 'anim-open.png'], done['rig'][0])
+same = lambda a, b, keys: all(abs(x - y) <= .0002 for k in keys for x, y in zip(a['stats'][k], b['stats'][k]))
+check('關卡：骨架物件放在哪裡、多大，量到的尺寸和位置都一樣', all(same(res, done[k][0], ('size', 'bbox_min', 'bbox_max')) for k in ('away', 'half', 'big', 'rig')), {k: done[k][0].get('stats') for k in ('m-ok', 'away', 'half', 'big')})
+lab_of = lambda k: json.loads((done[k][1] / 'lab.json').read_text('utf-8'))
+check('關卡：骨架物件放在哪裡，量到的動作都一樣', all(abs(v - lab_of('away')['clips'][n][k]) < .001 for n, c in lab_of('m-ok')['clips'].items() for k, v in c.items() if not k.endswith('_at')), (lab_of('m-ok')['clips'], lab_of('away')['clips']))
 import glb as GLB
 check('關卡：循環的動作由工具加上 -loop，Godot 才會自動循環', set(GLB.facts(out_ / 'model.glb')['clips']) == {'idle-loop', 'walk-loop', 'wave'})
 
