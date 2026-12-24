@@ -69,6 +69,33 @@ check('關卡：只綁骨架時，拍關節檢查給審查者看；沒有骨架�
 import glb as GLB
 check('關卡：循環的動作由工具加上 -loop，Godot 才會自動循環', set(GLB.facts(out_ / 'model.glb')['clips']) == {'idle-loop', 'walk-loop', 'wave'})
 
+# 截圖時剛好按到鍵盤：視窗停用之前（剛跳出來那一下）按的也不能影響結果。用程式送按鍵，跟真的按下去走同一條路
+import model_gate as MG
+from godot_common import run_godot
+PRESS = """extends SceneTree
+
+func _initialize() -> void:
+	change_scene_to_file("res://lab.tscn")
+
+func _process(_d: float) -> bool:
+	for k in [KEY_TAB, KEY_1, KEY_LEFT, KEY_UP]:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.pressed = true
+		Input.parse_input_event(e)
+	return false
+"""
+def press(name, *args):
+    out = TMP / f'press-{name}'; out.mkdir()
+    (out / 'spec.json').write_text(json.dumps(spec('man')), 'utf-8')
+    with MG.Lab(out_ / 'model.glb') as lab:
+        (lab / 'press.gd').write_text(PRESS, 'utf-8')
+        run_godot(lab, ['--import'], out / 'import.log')
+        r = run_godot(lab, ['--resolution', '900x700', *args, '--', f"--spec={out / 'spec.json'}", f'--out={out}'], out / 'lab.log', 'LAB_OK', window=True)
+        return r, json.loads((out / 'lab.json').read_text('utf-8')) if (out / 'lab.json').exists() else {}
+(quiet, a), (typed, b) = press('no'), press('yes', '-s', 'res://press.gd')
+check('關卡：檢查動作的截圖途中按到鍵盤，不會出錯，量到的動作也一樣', quiet['ok'] and typed['ok'] and a['clips'] == b['clips'], (typed['errors'], a.get('clips'), b.get('clips')))
+
 # ---------- 兩段流程：動作沒過只重做動作 ----------
 dev = TMP / 'dev'
 def dev_files(**rounds):

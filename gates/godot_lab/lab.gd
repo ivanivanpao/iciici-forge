@@ -105,6 +105,8 @@ func _process(_d: float) -> void:
 		sun.directional_shadow_max_distance = orbit_dist + _aabb().size.length() * 2.0
 
 func _unhandled_input(e: InputEvent) -> void:
+	if not interactive:          # 截圖時不理鍵盤和滑鼠：你剛好在打字，才不會被誤判沒過
+		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB:
 		_show(not show_stage.visible)
 	if e is InputEventKey and e.pressed and e.keycode in [KEY_LEFT, KEY_RIGHT]:
