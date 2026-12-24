@@ -4,6 +4,7 @@
 
 選項：height（要縮放成幾公尺，null 是不縮放）、by（height 量哪裡：height 高度、longest 最長的一邊）、place（底部放到地板、置中）、
 collision（加一個簡單的碰撞外形）、max_texture（貼圖最大幾點）、
+list（只看有哪些動作，不轉檔）、clips（只留這些動作，null 是全部留著）、
 faces（太細了，要一個最多這麼多三角形的）、ai（faces 由 AI 做：這裡只整理好高模）、name、max_high_distance。
 有 faces 時原本的網格是高模（High- 開頭），骨架和動作不留；沒有 ai 就在這裡減好面（見 fewer.py）。
 不會動的模型：每個網格都套用位置、旋轉、縮放和修改器。有骨架或動作的：保留原本的結構，縮放和骨架的位置做進網格、骨頭和動作裡。
@@ -95,7 +96,7 @@ def load():
 
 def load_blend(path):
     with bpy.data.libraries.load(path) as (have, want):
-        want.scenes = list(have.scenes)
+        want.scenes, want.actions = list(have.scenes), list(have.actions)        # 一個物件只會指定一個動作，其他的要另外拿
     came = [s for s in want.scenes if s]
     objects = list(dict.fromkeys(o for s in came for o in s.objects))
     if any(i.library for k in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images) for i in k):
@@ -112,6 +113,12 @@ def load_blend(path):
         r.fps, r.fps_base = old.fps, old.fps_base
     for s in came:
         bpy.data.scenes.remove(s)
+    names, lost = {o.name for o in objects if o.type == 'ARMATURE' or o.animation_data and (o.animation_data.action or o.animation_data.nla_tracks)}, []
+    for a in list(bpy.data.actions):                          # 只收給會動的物件的；給別的物件的、沒在用的舊動作不要混進來
+        if not any(s.users() or s.target_id_type == 'OBJECT' and s.name_display in names for s in a.slots):
+            lost.append(a.name); bpy.data.actions.remove(a)
+    if lost:
+        notes.append(f"這些動作不是給場景裡會動的物件的，沒有匯入：{'、'.join(lost)}。要的話，先在 Blender 把它指定給骨架再存檔")
     bpy.context.view_layer.update()
 
 
@@ -351,9 +358,13 @@ def only_high():
     bpy.context.view_layer.update()
 
 
+def rate():
+    return bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
+
+
 def clean_clips():
-    """把動作改成 Godot 和規格收得下的名稱。回傳 {名稱: {seconds, loop}}"""
-    fps, out_ = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base, {}
+    """把動作改成 Godot 和規格收得下的名稱，只留 opt['clips'] 選的。回傳 {名稱: {seconds, loop}}"""
+    fps, out_, renamed = rate(), {}, {}
     for a in list(bpy.data.actions):
         old = a.name
         parts = [p for p in old.split('|') if p and not GENERIC.match(p)]
@@ -367,8 +378,26 @@ def clean_clips():
         a.name, a.use_fake_user = name, True
         out_[name] = {'seconds': round(float(a.frame_range[1] - a.frame_range[0]) / fps, 3), 'loop': loop}
         if name != old:
-            notes.append(f'動作「{old}」改名成 {name}')
+            renamed[name] = f'動作「{old}」改名成 {name}'
+    keep = opt.get('clips')
+    if keep is not None:
+        miss = [n for n in keep if n not in out_]
+        if miss:
+            raise ValueError(f"檔案裡沒有這些動作：{'、'.join(miss)}。有的是：{'、'.join(out_) or '沒有任何動作'}")
+        drop_clips([n for n in out_ if n not in keep])
+        out_ = {n: v for n, v in out_.items() if n in keep}
+    notes.extend(t for n, t in renamed.items() if n in out_)
     return out_
+
+
+def drop_clips(names):
+    """拿掉不要的動作，和排著它們的 NLA 軌道"""
+    for o in [*bpy.data.objects, *bpy.data.shape_keys]:
+        for t in list(o.animation_data.nla_tracks) if o.animation_data else ():
+            if any(s.action and s.action.name in names for s in t.strips):
+                o.animation_data.nla_tracks.remove(t)
+    for n in names:
+        bpy.data.actions.remove(bpy.data.actions[n])
 
 
 def colors(objects):
@@ -383,13 +412,17 @@ def used(objects):
 def main():
     load()
     drop_code()
+    if opt.get('list'):
+        result.write_text(json.dumps({'clips': clean_clips(), 'fps': round(rate(), 2), 'notes': notes}, ensure_ascii=False), 'utf-8')
+        print('IMPORT_OK', flush=True)
+        return 0
     if not any(o.data.polygons for o in meshes()):
         raise ValueError('這個檔案裡沒有模型（沒有任何面）')
     bones = sum(len(o.data.bones) for o in scene_objects() if o.type == 'ARMATURE')
-    faces, clips = opt.get('faces'), None
+    faces = opt.get('faces')
     moving = not faces and bool(bones or bpy.data.actions)
+    clips = clean_clips() if moving or faces and opt.get('ai') or opt.get('clips') else {}
     if faces:
-        clips = clean_clips() if opt.get('ai') else {}
         only_high()
     if not moving:
         flatten()
@@ -415,8 +448,7 @@ def main():
     r = {'min': [round(float(x), 4) for x in v.min(0)], 'max': [round(float(x), 4) for x in v.max(0)], 'meshes': len(visible),
          'triangles': count(visible), 'high': high, 'materials': len({s.material for o in visible for s in o.material_slots if s.material}),
          'images': [{'name': i.name, 'width': i.size[0], 'height': i.size[1]} for i in bpy.data.images if i.size[0] and (not faces or i in used(visible))], 'colored': colored,
-         'bones': bones, 'clips': clips if faces else clean_clips() if moving else {}, 'collision': hit,
-         'fps': round(bpy.context.scene.render.fps / bpy.context.scene.render.fps_base, 2)}
+         'bones': bones, 'clips': clips, 'collision': hit, 'fps': round(rate(), 2)}
     bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True)
     result.write_text(json.dumps({**r, 'notes': notes}, ensure_ascii=False), 'utf-8')
     print('IMPORT_OK', flush=True)

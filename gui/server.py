@@ -295,6 +295,37 @@ def drop_import(batch):
         drop_temp(d)
 
 
+def picked_file(b):
+    """網頁選好、已經上傳的模型檔"""
+    import import_model as IM
+    batch, f = b.get('batch'), Path(str(b.get('file') or '')).name
+    if batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
+        raise ValueError('請先選擇模型檔')
+    return IMPORTS[batch] / f
+
+
+def import_clips(b):
+    """模型檔裡有哪些動作，給你勾要留哪些。again：看這個模型現在的檔案。只讀，不用等工作結束"""
+    O = orch()
+    if b.get('again'):
+        f = O.source_file(model_dir(b.get('name')))
+        if f.suffix != '.blend' or not f.is_file():
+            raise ValueError('這個模型還沒有匯入過檔案')
+        return O.file_clips(f)
+    return O.file_clips(picked_file(b))
+
+
+def clip_args(b):
+    """勾了哪些動作；沒有選就是全部留下"""
+    from model_steps import CLIP_RE
+    c = b.get('clips')
+    if c is None:
+        return []
+    if not isinstance(c, list) or not c or not all(isinstance(n, str) and CLIP_RE.match(n) for n in c):
+        raise ValueError('至少要留一個動作')
+    return ['--clips=' + ','.join(c)]
+
+
 def start_import(b):
     """匯入模型：需要的話先建立模型，再用背景工作轉檔。同名的模型已經存在時，沒有 replace 就先不動，回傳 exists 讓網頁問你。
     faces：做一個最多這麼多三角形的，ai 是由 AI 做；again：用這個模型現在的檔案，不用重新選檔"""
@@ -303,17 +334,17 @@ def start_import(b):
     if faces is not None and (type(faces) is not int or not 20 <= faces <= 1000000):
         raise ValueError('最多幾個三角形要填 20 到 1000000 的整數')
     fewer = [f'--faces={faces}', *(['--ai'] if b.get('ai') else [])] if faces else []
+    clips = clip_args(b)
     if b.get('again'):
-        if name not in model_names() or not fewer:
-            raise ValueError('請選一個模型，並填最多幾個三角形')
-        return {'created': name, 'id': start_job(['import', name, *fewer], f'import {name}', [name])}
-    import import_model as IM
+        if name not in model_names() or not fewer and not clips:
+            raise ValueError('請選一個模型，並填最多幾個三角形，或選要留哪些動作')
+        return {'created': name, 'id': start_job(['import', name, *fewer, *clips], f'import {name}', [name])}
     f, found = Path(str(b.get('file') or '')).name, b.get('found')
     if found:                                                  # 找模型挑的，工具自己下載：不用選檔
         if not re.fullmatch(r'find-[\d-]+:\d{1,2}', str(found)) or not O.found_item(found)['auto']:
             raise ValueError('這一個不能自動下載，請到它的網頁下載後再選檔案')
-    elif batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
-        raise ValueError('請先選擇模型檔')
+    else:
+        picked_file(b)
     if not NAME_RE.match(name):
         raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
     text, mine = {k: str(b.get(k) or '').strip() for k in ('source', 'author', 'license')}, bool(b.get('mine'))
@@ -329,7 +360,7 @@ def start_import(b):
             return {'exists': name}
     else:
         new_model({**{k: b.get(k) for k in ('name', 'title', 'style', 'character', 'add_to_uses')}, 'source': 'manual'})
-    args = ['import', name, *([f'--found={found}'] if found else [str(IMPORTS[batch] / f)]), *fewer, *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
+    args = ['import', name, *([f'--found={found}'] if found else [str(IMPORTS[batch] / f)]), *fewer, *clips, *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
             '--by', 'longest' if b.get('by') == 'longest' else 'height', *(['--keep-place'] if b.get('place') is False else []), *(['--no-collision'] if b.get('collision') is False else []), *(['--replace'] if b.get('replace') else [])]
     return {'created': name, 'id': start_job(args, f'import {name}', [name], None if found else lambda: drop_import(batch))}
 
@@ -1128,6 +1159,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/import':
                 pdir()
                 return self._send(200, start_import(b))
+            if u.path == '/api/import/clips':
+                pdir()
+                return self._send(200, import_clips(b))
             if u.path == '/api/newmodel':
                 return self._send(200, new_model(b))
             if u.path in ('/api/project/use', '/api/project/new'):

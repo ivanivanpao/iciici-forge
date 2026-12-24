@@ -2798,6 +2798,15 @@ def clip_contract(clips):
     return {n: {'loop': v['loop'], 'seconds': [max(0.01, round(v['seconds'] - 0.05, 2)), round(v['seconds'] + 0.05, 2)]} for n, v in clips.items()}
 
 
+def pick_clips(spec, clips, who):
+    """只留選的動作：規格的 contract.animations 換成這幾個。原本就有的照你填的（秒數、循環），沒有的照量到的填；不要的動作，它的容許值也一起拿掉"""
+    old, checks = spec['contract'].get('animations') or {}, dict(spec.get('checks') or {})
+    if isinstance(checks.get('motion'), dict) and isinstance(checks['motion'].get('clips'), dict):
+        checks['motion'] = {**checks['motion'], 'clips': {n: v for n, v in checks['motion']['clips'].items() if n in clips}}
+    return {**spec, 'steps': {**(steps_of(spec) or {}), 'anim': (steps_of(spec) or {}).get('anim', who)}, 'checks': checks,
+            'contract': {**spec['contract'], 'animations': {n: old.get(n, v) for n, v in clip_contract(clips).items()}}}
+
+
 def import_spec(spec, r, mine):
     """匯入後把量到的內容填進規格。接合規格的大小還是範本的【】才填；你填過的不動"""
     fit = person_box(spec, r)
@@ -2838,8 +2847,41 @@ def import_warnings(spec, r):
     return out
 
 
+def run_import(src, out, options):
+    """用 Blender 讀外面的模型檔，結果放在 out。回傳量到的內容；做不到就用 ValueError 說原因"""
+    write_json(out / 'options.json', options)
+    rc, o = sh([sys.executable, str(ROOT / 'gates' / 'import_model.py'), f'--file={Path(src).resolve()}', '--out', str(out), '--options', str(out / 'options.json')], ROOT, gate_wait(900), tool_env())
+    bad = json.loads(read(out / 'errors.json')) if (out / 'errors.json').exists() else ['匯入的程式當掉：' + tail(o, 800)]
+    if bad:
+        raise ValueError('\n  - '.join(['', *bad]))
+    return json.loads(read(out / 'model.json'))
+
+
+def file_clips(src):
+    """這個模型檔裡有哪些動作 {clips: {名稱: {seconds, loop}}, fps, notes}。只讀，不匯入"""
+    miss = tool_problems(('BLENDER',))
+    if miss:
+        raise ValueError('\n'.join(miss))
+    out = own_temp('flow-gate-')
+    try:
+        return run_import(src, out, {'list': True})
+    finally:
+        drop_temp(out)
+
+
+def show_clips(src):
+    r = file_clips(src)
+    print(f"{Path(src).name} 有 {len(r['clips'])} 個動作" + (f"（每秒 {r['fps']:g} 格）：" if r['clips'] else ''))
+    for n, v in r['clips'].items():
+        print(f"  {n}（{v['seconds']:.2f} 秒{'，循環' if v['loop'] else ''}）")
+    if r['clips']:
+        print('只留其中幾個：匯入時加上 --clips ' + ','.join(list(r['clips'])[:2]))
+    return 0
+
+
 def cmd_import(args):
     """把外面的模型檔（.glb、.gltf、.fbx、.obj、.blend）轉好，放成模型資料夾裡的 source.blend。不用 AI，也不改原始檔。
+    --list-clips：只列出檔案裡有哪些動作。--clips：只留這幾個；沒寫模型檔就從已經匯入的那一個裡面留
     --faces：太細了，另外做一個最多這麼多三角形的，原本的當高模留在檔案裡；沒寫模型檔就用已經匯入的那一個。
     再加 --ai：不自動減面，把原本的放成 inputs/high.blend，之後按「開始做模型」由 AI 做（這裡不會叫 AI）"""
     import import_model as IM                    # gates/import_model.py
@@ -2847,6 +2889,7 @@ def cmd_import(args):
     if miss:
         print('\n'.join(miss)); return 3
     faces, ai, out = args.faces, args.ai, own_temp('flow-gate-')
+    clips = None if args.clips is None else [n for n in dict.fromkeys(re.split(r'[,，、\s]+', args.clips)) if n]
     try:
         d = model_dir(args.name)
         item = found_item(args.found) if args.found else None
@@ -2857,7 +2900,11 @@ def cmd_import(args):
         spec = json.loads(read(d / 'spec.json'))
         if spec.get('source') != 'manual' and not (faces and given_high(spec) and (ai or not (d / 'build_model.py').exists())):
             raise ValueError('這個模型是 AI 寫腳本做的，匯入的檔案用不到。請換一個代號，或在 spec.json 把 source 改成 "manual"')
-        if faces is None and (ai or not args.file and not item):
+        if clips == []:
+            raise ValueError('--clips 至少要留一個動作，例如 --clips Idle,Walk')
+        if clips and faces and not ai:
+            raise ValueError('自動減面不會留下動作，不能跟 --clips 一起用')
+        if faces is None and (ai or not args.file and not item and clips is None and not args.list_clips):
             raise ValueError('要寫 --faces（最多幾個三角形）' if ai else '要寫模型檔')
         if faces is not None and not 20 <= faces <= 1000000:
             raise ValueError('--faces（最多幾個三角形）要在 20 到 1000000 之間')
@@ -2871,6 +2918,10 @@ def cmd_import(args):
             raise ValueError('這個模型還沒有匯入過檔案，請寫模型檔')
         if src.suffix.lower() not in IM.EXTS or not (src.is_file() or item and not args.file):
             raise ValueError(f"找不到這個檔案，或格式不收：{src.name}。可以匯入 {'、'.join(IM.EXTS)}")
+        if args.list_clips:
+            if item and not args.file:
+                raise ValueError('Poly Haven 的模型沒有動作')
+            return show_clips(src)
         if args.size is not None and not 0.001 <= args.size <= 1000:
             raise ValueError('大小要在 0.001 到 1000 公尺之間')
         to = d / 'inputs' / HIGH_FILE if ai else d / SOURCES['manual']
@@ -2893,14 +2944,10 @@ def cmd_import(args):
             log(f"從 Poly Haven 下載 {item['name']}（{item['url']}）…")
             src = FM.download(item, out / 'download')
         lim = step_limits(spec)
-        write_json(out / 'options.json', {'height': args.size, 'by': args.by, 'place': not (args.keep_place or again), 'collision': not args.no_collision and (not again or spec['contract'].get('collision') is not False),
-                                          'max_texture': lim['max_texture'], 'faces': faces, 'ai': ai, 'times': HIGH_TIMES, 'max_high_distance': lim['max_high_distance'], 'name': args.name})
+        options = {'height': args.size, 'by': args.by, 'place': not (args.keep_place or again), 'collision': not args.no_collision and (not again or spec['contract'].get('collision') is not False),
+                   'max_texture': lim['max_texture'], 'faces': faces, 'ai': ai, 'times': HIGH_TIMES, 'max_high_distance': lim['max_high_distance'], 'name': args.name, 'clips': clips}
         log(f'Blender 轉換 {src.name} 中…' + ('（減面、烤細節和顏色，要等一下）' if faces and not ai else ''))
-        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'import_model.py'), f'--file={src.resolve()}', '--out', str(out), '--options', str(out / 'options.json')], ROOT, gate_wait(900), tool_env())
-        bad = json.loads(read(out / 'errors.json')) if (out / 'errors.json').exists() else ['匯入的程式當掉：' + tail(o, 800)]
-        if bad:
-            raise ValueError('\n  - '.join(['', *bad]))
-        r = json.loads(read(out / 'model.json'))
+        r = run_import(src, out, options)
         if re.search(r'\b(NC|ND)\b|non.?commercial|no.?deriv', info['license'], re.I):
             r['notes'].append(f"授權寫的是 {info['license']}：NC 不能用在賺錢的遊戲，ND 不能修改（轉檔、減面都可能算修改）。建議換一個 CC0 或 CC BY 的")
         if QAL_RE.search(info['license']):
@@ -2909,6 +2956,8 @@ def cmd_import(args):
         if ai:                                               # 碰撞外形由 AI 做，這裡只寫要不要
             r['collision'] = not args.no_collision and not r['bones']
         fit, sources = fewer_spec(spec, r, who, faces, ai) if faces else import_spec(spec, r, mine), d / 'inputs' / SOURCES_MD
+        if clips:                                            # 你選了要留哪些：規格已經填過的，動作也要跟著改
+            fit = pick_clips(fit, r['clips'], fit['source'] if ai else who)
         text = read(sources) or f'# 素材來源\n\n{SOURCES_HEAD}'
         rows = set_asset_rows(text, {**({HIGH_FILE: None} if not ai and HIGH_FILE in asset_rows(d) else {}), key: row})
         bad = step_problems(fit) if faces else []
@@ -2935,6 +2984,8 @@ def cmd_import(args):
         log(f"原本的 {r['high']} 個三角形當成高模留著，用來烤細節和比對，不會放進遊戲。spec.json 的面數上限改成 {faces}" + (f'（原本是 {was}）' if was != faces else ''))
         if r['bones'] or r['clips']:
             r['notes'].append('原本的骨架和動作不會帶過去' + ('，AI 會照 contract.animations 重做。不要會動的話，把 steps 的 rig、anim 和 contract.animations 拿掉' if ai else '。要會動的話，請改用 --ai 由 AI 重做'))
+    elif clips and again:
+        log(f"只留下 {len(clips)} 個動作：{'、'.join(r['clips'])}。spec.json 的 contract.animations 也改成這幾個，其他沒有動")
     elif fit != spec:
         log('spec.json 的大小、碰撞、步驟已經照匯入的內容填好' + ('；動作要不要循環是照名稱猜的，請看一下 contract.animations' if r['clips'] else ''))
     for t in r['notes'] + import_warnings(fit, r):
@@ -4569,6 +4620,7 @@ def main():
     im = sub.add_parser('import', parents=[common]); im.add_argument('name', help='要放進哪個模型'); im.add_argument('file', nargs='?', help='模型檔：.glb、.gltf、.fbx、.obj、.blend。有寫 --faces 時可以不寫，用已經匯入的那一個')
     im.add_argument('--found', help='用 find 找到的第幾個，例如 2：來源、作者、授權自動填。Poly Haven 的不用寫模型檔，會自動下載')
     im.add_argument('--faces', type=int, help='太細了，做一個最多這麼多三角形的（自動減面，不用 AI）'); im.add_argument('--ai', action='store_true', help='跟 --faces 一起用：不自動減面，之後由 AI 重做線條')
+    im.add_argument('--clips', help='只留這幾個動作，用逗號分開，例如 Idle,Walk,Run；不寫模型檔就從已經匯入的那一個裡面留'); im.add_argument('--list-clips', action='store_true', help='只列出檔案裡有哪些動作，不匯入')
     im.add_argument('--source', help='來源（網址，或怎麼來的）'); im.add_argument('--author', help='作者'); im.add_argument('--license', help='授權，例如 CC0'); im.add_argument('--mine', action='store_true', help='我自己做的，不用寫來源')
     im.add_argument('--size', type=float, help='要縮放成幾公尺；不寫就照檔案原本的大小'); im.add_argument('--by', choices=('height', 'longest'), default='height', help='--size 是高度（預設）還是最長的一邊')
     im.add_argument('--keep-place', action='store_true', help='不要把底部放到地板、置中'); im.add_argument('--no-collision', action='store_true', help='不要加簡單的碰撞外形'); im.add_argument('--replace', action='store_true', help='已經有檔案時換掉，舊的搬到 _old')

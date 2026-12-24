@@ -498,6 +498,13 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   <p class="help">現在的 source.blend 會搬到 _old 資料夾，不會刪除。做好之後要重新通過檢查才能發布。</p>
   <div class="row"><button class="b p" onclick="makeFewer()">開始</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
+<dialog id="dlg-clips">
+  <h2>選要留哪些動作</h2>
+  <p class="help" id="k-now"></p>
+  <div id="k-list" style="max-width:580px"></div>
+  <p class="help">沒有勾的會從 source.blend 拿掉，spec.json 的 contract.animations 也會改成這幾個。現在的 source.blend 會搬到 _old 資料夾，不會刪除；想把拿掉的動作加回來，要重新匯入原本的檔案。改了之後要重新通過檢查才能發布。</p>
+  <div class="row"><button class="b p" id="k-go" onclick="keepClips()">只留勾選的</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
+</dialog>
 <dialog id="dlg-find" style="width:min(1080px,94vw)">
   <h2>找現成的模型</h2>
   <div class="row"><input type="text" id="fd-text" maxlength="200" style="flex:1;min-width:240px" placeholder="例如 低面數的木桶" onkeydown="if (event.key === 'Enter') event.preventDefault()">
@@ -528,6 +535,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
       <label><input type="checkbox" id="i-hit" checked> 加一個簡單的碰撞外形（把整個模型包起來；會動的模型不加）</label><br>
       <label><input type="checkbox" id="i-char"> 這是角色（人、動物）</label><br>
       <label><input type="checkbox" id="i-uses" checked> 遊戲會用到它</label></div>
+    <label>要留的動作</label><div><button class="b" id="i-clips-go" onclick="showImportClips()">看檔案裡有哪些動作</button> <span class="muted">會動的模型才需要；不選就全部留下</span><div id="i-clips"></div></div>
     <label>誰做的</label><label><input type="checkbox" id="i-mine" onchange="importMine()"> 我自己做的，不用填下面三格</label>
     <label>來源</label><input type="text" id="i-source" placeholder="網址，或怎麼來的">
     <label>作者</label><input type="text" id="i-author" placeholder="下載頁寫的作者名稱">
@@ -840,7 +848,7 @@ function renderModelHead() {
     ${m.reopen ? '<div class="notice bad">這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。</div>' : ''}</div>
     <div class="steps">
       <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? '檢查你做的模型' : '讓 AI 做模型'}</h3></div>
-        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button>${m.has_source ? '<button class="b" onclick="openFewer()">太細了，做一個面數少的</button>' : ''}</div>`
+        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button>${m.has_source ? '<button class="b" onclick="openFewer()">太細了，做一個面數少的</button>' : ''}${m.has_source && m.steps && m.steps.anim ? '<button class="b" onclick="openClips()">選要留哪些動作</button>' : ''}</div>`
           : '<div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>'}
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
         <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
@@ -1017,11 +1025,12 @@ async function newModel() {
 // ---------- 匯入模型 ----------
 const MODEL_EXT = /\.(glb|gltf|fbx|obj|blend)$/i;
 let IMP = [];                                          // 選好的檔案
+let IMP_BATCH = '';                                    // 已經上傳的那一批（先看過動作，匯入時不用再傳一次）
 let FOUND = null;                                      // 從「找現成的模型」挑的那一個；auto 的由工具下載，不用選檔
 function openImport(name, found) {
   FOUND = found || null; $('i-found').hidden = !FOUND; $('i-pick').disabled = !!(FOUND && FOUND.auto);
   const m = name && OV.models.find(x => x.name === name);
-  IMP = []; $('i-files').value = ''; $('i-picked').textContent = '還沒選'; $('i-msg').textContent = ''; $('i-go').disabled = false;
+  IMP = []; IMP_BATCH = $('i-clips').innerHTML = ''; $('i-clips-go').disabled = !!(FOUND && FOUND.auto); $('i-files').value = ''; $('i-picked').textContent = '還沒選'; $('i-msg').textContent = ''; $('i-go').disabled = false;
   for (const k of ['title', 'size', 'source', 'author', 'license']) $('i-' + k).value = '';
   $('i-mine').checked = $('i-char').checked = false; importMine();
   $('i-name').value = name || ''; $('i-name').disabled = $('i-title').disabled = $('i-char').disabled = $('i-uses').disabled = !!m;
@@ -1049,11 +1058,58 @@ async function makeFewer() {
   const f = fewerFields('f'); if (!f) return;
   try { const r = await api('/api/import', {again: true, name: CUR_MODEL, ...f}); $('dlg-fewer').close(); showJob(r.id); } catch (e) { alert(e.message); }
 }
+// ---------- 選要留哪些動作 ----------
+function clipBoxes(el, r) {
+  const all = Object.entries(r.clips);
+  el.innerHTML = all.length ? `<div class="help" style="margin-top:8px">有 ${all.length} 個動作，每秒 ${r.fps} 格。沒有勾的不會留下。 <a href="#" onclick="allClips(this,true);return false">全選</a>　<a href="#" onclick="allClips(this,false);return false">全不選</a></div>
+    <div class="clips" style="max-height:220px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px">${all.map(([n, v]) =>
+      `<label><input type="checkbox" checked value="${esc(n)}"> ${esc(n)} <span class="muted">${v.seconds.toFixed(2)} 秒${v.loop ? '，循環' : ''}</span></label>`).join('')}</div>` : '<div class="help" style="margin-top:8px">這個檔案沒有動作。</div>';
+}
+function allClips(a, on) { a.closest('div').nextElementSibling.querySelectorAll('input').forEach(x => x.checked = on); }
+function clipPick(el) {         // 沒有列出來，或全部都勾：undefined（全部留下）；一個都沒勾：null
+  const all = [...el.querySelectorAll('.clips input')], on = all.filter(x => x.checked).map(x => x.value);
+  if (all.length && !on.length) { alert('至少要留一個動作'); return null; }
+  return on.length === all.length ? undefined : on;
+}
+async function showImportClips() {
+  const main = IMP.filter(f => MODEL_EXT.test(f.name));
+  if (main.length !== 1) return alert('請先選一個模型檔');
+  const picked = IMP;
+  $('i-clips-go').disabled = $('i-go').disabled = true; $('i-clips').innerHTML = '<div class="help" style="margin-top:8px">Blender 讀取中，大約要幾秒…</div>';
+  try { await uploadImport(); const r = await api('/api/import/clips', {batch: IMP_BATCH, file: main[0].name}); if (picked === IMP) clipBoxes($('i-clips'), r); }
+  catch (e) { $('i-clips').innerHTML = ''; alert(e.message); }
+  finally { $('i-clips-go').disabled = $('i-go').disabled = false; $('i-msg').textContent = ''; }
+}
+async function openClips() {
+  $('k-now').textContent = `讀取模型 ${CUR_MODEL} 現在的檔案，大約要幾秒…`; $('k-list').innerHTML = ''; $('k-go').disabled = true; $('dlg-clips').showModal();
+  const name = $('dlg-clips').dataset.name = CUR_MODEL;
+  try {
+    const r = await api('/api/import/clips', {again: true, name}); if ($('dlg-clips').dataset.name !== name) return;
+    clipBoxes($('k-list'), r); $('k-now').textContent = `模型 ${name} 現在的檔案：`; $('k-go').disabled = !Object.keys(r.clips).length;
+  } catch (e) { $('dlg-clips').close(); alert(e.message); }
+}
+async function keepClips() {
+  const clips = clipPick($('k-list')); if (clips === null) return;
+  if (!clips) return alert('全部都勾了，沒有要拿掉的動作');
+  try { const r = await api('/api/import', {again: true, name: $('dlg-clips').dataset.name, clips}); $('dlg-clips').close(); showJob(r.id); } catch (e) { alert(e.message); }
+}
 function importMine() { for (const k of ['source', 'author', 'license']) $('i-' + k).disabled = $('i-mine').checked; }
 function pickImport() {
-  IMP = [...$('i-files').files]; const main = IMP.filter(f => MODEL_EXT.test(f.name));
+  IMP = [...$('i-files').files]; IMP_BATCH = $('i-clips').innerHTML = ''; const main = IMP.filter(f => MODEL_EXT.test(f.name));
   $('i-picked').textContent = !IMP.length ? '還沒選' : main.length === 1 ? main[0].name + (IMP.length > 1 ? `，和另外 ${IMP.length - 1} 個檔案` : '') : main.length ? '一次只能匯入一個模型檔，請重選' : '沒有選到模型檔，請重選';
   if (main.length === 1 && !$('i-name').value) $('i-name').value = main[0].name.replace(MODEL_EXT, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 40);
+}
+async function uploadImport() {
+  if (IMP_BATCH) return;
+  const files = IMP; let batch = '';
+  for (const [n, f] of files.entries()) {
+    $('i-msg').textContent = `讀取檔案 ${n + 1}／${files.length}…`;
+    const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${batch}`, {method: 'POST', headers: {'X-Token': TOKEN}, body: f}), j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    batch = j.batch;
+  }
+  if (files !== IMP) throw new Error('選的檔案換過了，請再按一次');
+  IMP_BATCH = batch;
 }
 async function importModel() {
   const main = IMP.filter(f => MODEL_EXT.test(f.name)), v = k => $('i-' + k).value.trim(), mine = $('i-mine').checked;
@@ -1062,23 +1118,19 @@ async function importModel() {
   if (!v('name')) return alert('請填代號');
   if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
   const fewer = document.querySelector('[name=i-use]:checked').value === 'fewer' ? fewerFields('i') : {}; if (!fewer) return;
-  const body = {...fewer, ...(auto ? {found: FOUND.ref} : {file: main[0].name}), name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
+  const clips = fewer.faces && !fewer.ai ? undefined : clipPick($('i-clips')); if (clips === null) return;         // 自動減面不留動作
+  const body = {...fewer, clips, ...(auto ? {found: FOUND.ref} : {file: main[0].name}), name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
     character: $('i-char').checked, add_to_uses: $('i-uses').checked, mine, source: mine ? '' : v('source'), author: mine ? '' : v('author'), license: mine ? '' : v('license')};
   $('i-go').disabled = true;
   try {
-    for (const [n, f] of IMP.entries()) {
-      $('i-msg').textContent = `讀取檔案 ${n + 1}／${IMP.length}…`;
-      const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${body.batch || ''}`, {method: 'POST', headers: {'X-Token': TOKEN}, body: f}), j = await r.json();
-      if (!r.ok) throw new Error(j.error || r.status);
-      body.batch = j.batch;
-    }
+    await uploadImport(); body.batch = IMP_BATCH;
     const m = $('i-name').disabled && OV.models.find(x => x.name === body.name);
     let r = await api('/api/import', {...body, replace: !!m && !m.has_source});       // 從模型頁打開、還沒有檔案：不用問要不要換
     if (r.exists) {
       if (!confirm(`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。${fewer.faces ? 'spec.json 的步驟和面數上限會照這次選的改，其他不會改' : '你填過的 spec.json 不會改'}，換了之後要重新通過檢查才能發布。`)) return;
       r = await api('/api/import', {...body, replace: true});
     }
-    $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);
+    IMP_BATCH = ''; $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);
   } catch (e) { alert(e.message); }
   finally { $('i-go').disabled = false; $('i-msg').textContent = ''; }
 }

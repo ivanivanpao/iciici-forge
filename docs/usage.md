@@ -151,13 +151,16 @@ python orchestrator.py import barrel "D:/下載/barrel.glb" --found 2   # 自己
 - 不會改你選的原始檔。換掉已經有的檔案會先問，舊的搬到 `_old/`。你填過的規格不會改，大小不同會提醒。
 - 外來的 `.blend` 裡夾帶的腳本不會執行，存檔時也會拿掉。連結到別的檔案、有實例（Instance）的 `.blend`，要先在 Blender 處理好。
 - 不會動的模型會套用修改器，只留下形狀、材質和貼圖。會動的保留骨架和動作，每秒格數也照原檔，不加碰撞；要不要循環是照動作名稱猜的，請看一下 `contract.animations`。
+- **只留要用的動作**：下載的角色常有二十幾個動作，每一個都要過檢查。匯入視窗按「看檔案裡有哪些動作」，把用不到的取消勾選；已經匯入的，在模型頁按「選要留哪些動作」，不用重新選檔，你填過的秒數、循環和容許值會留著。拿掉的動作要加回來，就重新匯入原本的檔案。
 - 檢查標準不會因為是匯入的就放寬。下載的模型常見的問題是面數太多、UV 重疊。面數超過上限時，可以做一個面數少的（見下面），或調高那個模型的上限（`spec.json` 的 `checks.max_triangles`）；預設的 2000 是給箱子這類道具用的，主角可以高一點。
 
 ```
 python orchestrator.py import chair "D:/下載/chair.glb" --source "https://…" --author "作者" --license CC0 --size 0.9
+python orchestrator.py import hero "D:/下載/hero.glb" --list-clips      # 只看有哪些動作，不匯入
+python orchestrator.py import hero --clips Idle,Walk,Run                # 已經匯入的，只留這幾個動作
 ```
 
-指令要先有這個模型，而且 `source` 是 `manual`。`--faces 3000` 做一個最多 3000 個三角形的，再加 `--ai` 改由 AI 重做；有寫 `--faces` 時可以不寫模型檔，用已經匯入的那一個。`--by longest` 改用最長的一邊算大小，`--mine` 自己做的，`--keep-place` 不移動，`--no-collision` 不加碰撞，`--replace` 換掉已經有的檔案。
+指令要先有這個模型，而且 `source` 是 `manual`。`--faces 3000` 做一個最多 3000 個三角形的，再加 `--ai` 改由 AI 重做；有寫 `--faces` 時可以不寫模型檔，用已經匯入的那一個。`--clips Idle,Walk` 只留這幾個動作（匯入時也可以寫）。`--by longest` 改用最長的一邊算大小，`--mine` 自己做的，`--keep-place` 不移動，`--no-collision` 不加碰撞，`--replace` 換掉已經有的檔案。
 
 **匯入的模型太細，做一個面數少的**：Tripo、Meshy 做的常有幾萬到幾十萬個三角形，放太多個遊戲會變慢。在匯入視窗選「太細了，做一個面數少的」；已經匯入的，在模型頁按「太細了，做一個面數少的」，不用重新選檔。
 
