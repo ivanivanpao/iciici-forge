@@ -71,9 +71,11 @@
 
 ```
 python -m venv .venv                                          # 建立專案專用的 Python 虛擬環境
+.venv/Scripts/python.exe -m pip install -r requirements.txt   # 安裝獨立視窗用的套件（裝在 .venv 裡，不影響電腦的 Python）
+.venv/Scripts/python.exe gui/app.py --shortcut                # 在桌面建立「iciici Forge」捷徑
 ```
 
-工具只用 Python 內建的功能，不用另外安裝套件。
+流程本身只用 Python 內建的功能，套件只有獨立視窗用得到。獨立視窗還需要 Microsoft Edge WebView2，Windows 11 已經內建。不想裝套件的話，後面兩行可以跳過，改用瀏覽器開介面。工具資料夾搬了位置，要重新執行第三行。
 
 告訴工具 Godot、Blender 和 GUT 在哪裡（路徑換成你的；設定後要重開終端機才會生效）：
 
@@ -94,7 +96,7 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 
 ### 開始用
 
-雙擊 `gui.bat` 開啟圖形化介面（`http://127.0.0.1:8765/`）；習慣 PowerShell 的話，對 `gui.ps1` 按右鍵「用 PowerShell 執行」，或在終端機執行 `.\gui.ps1`：
+雙擊桌面的「iciici Forge」捷徑，會開出獨立的視窗。想用瀏覽器開的話，雙擊 `gui.bat`（`http://127.0.0.1:8765/`），或對 `gui.ps1` 按右鍵「用 PowerShell 執行」。打開之後：
 1. 按上方「＋ 新增專案」：一個遊戲一個專案，專案名稱和遊戲資料夾名稱由你取，也可以指定放在哪個資料夾。
 2. 在「① 模型」按「新增模型」，填完規格後按「開始做模型」；要做好幾個就勾選後「開始排隊」。檢查時會跳出 Godot 視窗截圖，不要最小化。
 3. 模型還在做也可以先到「② 程式」寫遊戲，兩邊都過關後到「③ 組合」。左下角的「環境」有紅色的話，滑鼠移上去看缺什麼。
@@ -134,6 +136,7 @@ projects/game-example/
 
 ```
 git pull
+.venv/Scripts/python.exe -m pip install -r requirements.txt   # 套件有更新時才會動到
 ```
 
 只會更新工具本身，`projects/` 裡的東西都不會被動到。工具新增的設定項目，你的設定檔裡沒有也會自動用預設值。想客製 AI 角色指令，放進專案的 `agents.local/`（見 [docs/conventions.md](docs/conventions.md)），不要直接改 `agents/`，否則更新時會衝突。
@@ -162,3 +165,12 @@ git pull
 ## 授權
 
 工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。
+
+獨立視窗用到的套件由 `pip` 下載安裝，不放在這個 repo 裡：
+
+| 套件 | 版本 | 用途 | 授權 |
+|---|---|---|---|
+| [pywebview](https://github.com/r0x0r/pywebview) | 6.2.1 | 開視窗；內附 Microsoft 的 WebView2 連接元件 | BSD 3-Clause |
+| [pythonnet](https://github.com/pythonnet/pythonnet) | 3.1.0 | 讓 Python 使用 Windows 的視窗功能 | MIT |
+
+它們會一起裝進 clr_loader（MIT）、cffi（MIT-0）、pycparser（BSD 3-Clause）、bottle（MIT）、proxy_tools（MIT）、typing_extensions（PSF 2.0）。

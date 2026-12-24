@@ -1,1 +1,3 @@
-# 目前沒有需要安裝的 Python 套件：工具只用 Python 內建的功能
+# 獨立視窗（gui/app.py）用。不裝也能用工具：雙擊 gui.bat 改用瀏覽器開介面
+pywebview==6.2.1
+pythonnet==3.1.0

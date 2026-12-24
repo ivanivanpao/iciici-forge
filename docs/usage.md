@@ -8,7 +8,21 @@
 
 ## 圖形化介面（不想打指令就用這個）
 
-雙擊根目錄的 `gui.bat`（PowerShell：`.\gui.ps1`，被執行原則擋下時改用 `powershell -ExecutionPolicy Bypass -File .\gui.ps1`；或直接執行 `.venv/Scripts/python.exe gui/server.py`），瀏覽器會自動打開 `http://127.0.0.1:8765/`。下面所有指令與要寫的檔案，都能在介面上完成：
+有兩種開法，功能一樣：
+
+| 開法 | 樣子 | 怎麼關 |
+|---|---|---|
+| 雙擊桌面的「iciici Forge」捷徑 | 獨立視窗，沒有網址列、分頁和黑色視窗 | 關掉視窗 |
+| 雙擊根目錄的 `gui.bat` | 瀏覽器分頁，另外有一個黑色視窗 | 在黑色視窗按 Ctrl+C |
+
+**獨立視窗**（捷徑執行的是 `gui/app.py`）：
+- 還沒有捷徑的話，照 [README 的安裝](../README.md#安裝) 裝好套件，再執行 `.venv/Scripts/python.exe gui/app.py --shortcut`。
+- 關掉視窗就結束介面。**有工作或試玩在跑、或有還沒存的修改時會先問**；確定要關，才會停下從這個介面開始的工作，跟按「停止」一樣。想讓工作做完，把視窗縮到最小就好。從終端機開始的工作不受影響。
+- 重複點圖示不會開第二個，會把原本的叫到前面。視窗的位置和大小下次會記得。
+- 套件沒裝、或這台電腦沒有 WebView2 時，會說明原因，並問你要不要改用瀏覽器開。
+- 視窗位置、深淺色、動畫開關和紀錄檔 `app.log` 放在 `%LOCALAPPDATA%\iciici-forge`。打不開時先看 `app.log`。瀏覽器版的深淺色和動畫開關是分開記的。
+
+**瀏覽器版**：雙擊 `gui.bat`（PowerShell：`.\gui.ps1`，被執行原則擋下時改用 `powershell -ExecutionPolicy Bypass -File .\gui.ps1`；或直接執行 `.venv/Scripts/python.exe gui/server.py`），瀏覽器會自動打開 `http://127.0.0.1:8765/`。下面所有指令與要寫的檔案，都能在介面上完成：
 
 | 分頁 | 能做什麼 |
 |---|---|
@@ -23,9 +37,7 @@
 
 介面只接受本機連線，只能改你該寫的檔案（build_model.py 等由 AI 管的檔案、工具內建的 agents/ 只能看），也只能執行協調器的既有指令。
 
-關閉介面：在 `gui.bat`（或 `gui.ps1`）開出的視窗按 Ctrl+C。
-
-**啟動動畫**：每次啟動介面會播一次（約 10 秒），點一下或按任意鍵跳過，重新整理不會重播。不想看就到「設定」最下面取消「啟動時播放動畫」。瀏覽器可能會擋下自動播放的聲音，這時會靜音播。
+**啟動動畫**：每次啟動介面會播一次（約 10 秒），點一下或按任意鍵跳過，重新整理不會重播。不想看就到「設定」最下面取消「啟動時播放動畫」。獨立視窗會直接有聲音；瀏覽器可能會擋下自動播放的聲音，這時會靜音播。
 
 ## 用講的：請 Claude Code 幫你操作
 
@@ -324,7 +336,7 @@ python orchestrator.py export
 .venv/Scripts/python.exe tests/run_tests.py lock gates   # 只跑 tests/test_lock.py、tests/test_gates.py
 ```
 
-會跳出 Godot 視窗截圖，不要最小化。介面的網頁用 Windows 內建的 Edge 在背景測試。
+會跳出 Godot 視窗截圖，不要最小化。介面的網頁用 Windows 內建的 Edge 在背景測試；獨立視窗（`app` 這一組）會真的開出來，畫面上會閃過幾次，啟動動畫也會有一小段聲音。
 
 - 每一組測試（`tests/test_*.py`）各自在系統暫存區建一份工具副本，用「假的 claude」（`tests/fake_claude.py`）跑實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。** 同時跑幾組由環境變數 `JOBS` 決定（預設 3）。
 - 每一組印出 `PASS` 或 `FAIL`，沒過的項目會列出來，最後一行是總結。

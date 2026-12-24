@@ -1,0 +1,202 @@
+"""獨立視窗（gui/app.py）的測試：真的開出視窗，會看到它閃過幾次，大約一分鐘。
+只操作這次測試自己開的程式（用程序編號找視窗），你開著的 iciici Forge 不受影響"""
+import ctypes, threading
+from ctypes import wintypes as w
+from common import *
+
+HOME = TMP / 'local'; HOME.mkdir()                          # 代替 %LOCALAPPDATA%：不讀也不改你的視窗位置和介面設定
+APP_ENV = dict(ENV, LOCALAPPDATA=str(HOME), FAKE_SCENARIO='model_slow')
+DATA = HOME / 'iciici-forge'
+u = ctypes.WinDLL('user32')
+u.SetProcessDPIAware()
+u.GetDlgItem.restype = w.HWND
+ENUM = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+mcl = PJ / 'checks' / 'model-checklist.md'
+add_model('axe', spec_json('axe', [-1, -1, -1], [1, 1, 1]))
+orch('status')                                              # 補上專案缺的檔案
+
+# 測試用的遙控器：照常啟動 app.py，另外從檔案收「要在網頁裡執行的程式」，把結果印出來（不用標準輸入：它開的工作會繼承到，卡在那裡等）
+drive = TMP / 'drive.py'
+drive.write_text(f'''
+import json, os, sys, threading, time
+from pathlib import Path
+sys.path.insert(0, {str(SB / 'gui')!r})
+import app
+run = app.App.run
+def remote(self):
+    self.win.events.loaded.wait(30)
+    print('READY', flush=True)
+    n = 0
+    while True:
+        f = Path({str(TMP)!r}) / f'js-{{os.getpid()}}-{{n}}.txt'
+        if f.exists():
+            print('JS ' + json.dumps(self.js(f.read_text('utf-8'), 15)), flush=True); n += 1
+        time.sleep(0.03)
+def patched(self):
+    threading.Thread(target=remote, args=(self,), daemon=True).start()
+    return run(self)
+app.App.run = patched
+print('PID', os.getpid(), flush=True)
+app.main()
+print('END', flush=True)
+''', 'utf-8')
+
+
+class Remote:
+    def __init__(self, port):
+        self.lines, self.n = [], 0
+        self.p = subprocess.Popen([PY, str(drive), '--port', str(port)], cwd=SB, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  encoding='utf-8', errors='replace', env=APP_ENV, creationflags=subprocess.CREATE_NO_WINDOW)
+        threading.Thread(target=lambda: [self.lines.append(x.rstrip()) for x in self.p.stdout], daemon=True).start()
+        self.pid = int(self.wait('PID').split()[1])         # venv 的 python 會再開一個真正的 python，視窗屬於後面那個
+
+    def wait(self, head, sec=40, after=0):
+        end = time.time() + sec
+        while time.time() < end:
+            got = next((x for x in self.lines[after:] if x.startswith(head)), None)
+            if got:
+                return got
+            time.sleep(0.05)
+        raise AssertionError(f'等不到 {head}：' + '\n'.join(self.lines)[-1500:])
+
+    def js(self, code):
+        n = len(self.lines)
+        f = TMP / f'js-{self.pid}-{self.n}.txt'; self.n += 1
+        f.with_suffix('.tmp').write_text(code, 'utf-8'); f.with_suffix('.tmp').rename(f)
+        return json.loads(self.wait('JS ', after=n)[3:])
+
+    def close(self):
+        u.PostMessageW(w.HWND(windows(self.pid)[0]), 0x10, 0, 0)
+
+    def ended(self, sec=40):
+        try:
+            self.p.wait(sec)
+        except subprocess.TimeoutExpired:
+            return False
+        return self.p.returncode == 0
+
+
+def until(f, sec=20):
+    end = time.time() + sec
+    while time.time() < end:
+        x = f()
+        if x:
+            return x
+        time.sleep(0.1)
+    return f()
+
+
+def windows(pid, dialog=False):
+    """那個程序看得到的視窗；dialog=True 只找訊息視窗"""
+    out = []
+
+    @ENUM
+    def look(h, _):
+        p, c = w.DWORD(), ctypes.create_unicode_buffer(100)
+        u.GetWindowThreadProcessId(w.HWND(h), ctypes.byref(p)); u.GetClassNameW(w.HWND(h), c, 100)
+        if p.value == pid and u.IsWindowVisible(w.HWND(h)) and (c.value == '#32770' if dialog else c.value.startswith('WindowsForms')):
+            out.append(h)
+        return True
+    u.EnumWindows(look, 0)
+    return out
+
+
+def dialog(pid, press=None):
+    """等訊息視窗出現，回傳它的文字；press：1 確定、2 取消；只有一個「確定」的視窗，那個按鈕的編號是 2"""
+    h = until(lambda: windows(pid, True))
+    if not h:
+        return ''
+    b = ctypes.create_unicode_buffer(3000)
+    child = u.GetDlgItem(w.HWND(h[0]), 0xFFFF)               # 0xFFFF：訊息視窗裡那段文字的編號
+    u.GetWindowTextW(w.HWND(child), b, 3000)
+    if press:
+        for _ in range(25):                                  # 視窗剛出現時還沒準備好，按了可能沒反應，所以沒關掉就再按一次
+            u.PostMessageW(w.HWND(h[0]), 0x111, press, 0)
+            if until(lambda: h[0] not in windows(pid, True), 0.3):
+                break
+    return b.value
+
+
+def rect(h):
+    r = w.RECT(); u.GetWindowRect(w.HWND(h), ctypes.byref(r)); return [r.left, r.top, r.right, r.bottom]
+
+
+def alive(pid):
+    return O.proc_state(pid)[0]
+
+
+O = load_orch()
+opened = []
+try:
+    # ---------- 捷徑 ----------
+    r = subprocess.run([PY, '-c', f"import sys; sys.path.insert(0, {str(SB / 'gui')!r}); import app; print(app.make_shortcut({str(TMP)!r}))"], capture_output=True, text=True, encoding='utf-8', env=APP_ENV)
+    got = subprocess.run(['powershell', '-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK); $s.TargetPath,$s.Arguments,$s.WorkingDirectory,$s.IconLocation"],
+                         capture_output=True, text=True, encoding='utf-8', env=dict(APP_ENV, LNK=str(TMP / 'iciici Forge.lnk'))).stdout.splitlines()
+    check('捷徑：用 pythonw 開 gui/app.py（不會有黑色視窗），圖示是 icon.ico', len(got) == 4 and got[0].endswith(r'.venv\Scripts\pythonw.exe') and got[1] == f'"{SB / "gui" / "app.py"}"'
+          and got[2] == str(SB) and got[3].startswith(str(SB / 'gui' / 'brand' / 'icon.ico')), (r.stderr[-500:], got))
+
+    # ---------- 開啟、只開一個 ----------
+    a = Remote(8860); opened.append(a)
+    a.wait('READY')
+    main = windows(a.pid)[0]
+    until(lambda: a.js("document.querySelector('#intro video')?.currentTime > 0.3"), 10)
+    v = a.js("(() => { const v = document.querySelector('#intro video'); return v && [v.muted, v.paused, v.currentTime > 0]; })()")
+    check('啟動動畫自己開始播，而且沒有被改成靜音', v == [False, False, True], v)
+    a.js("document.getElementById('intro')?.click()")
+    check('網頁正常載入', until(lambda: a.js("!!OV && !!document.querySelector('.mcard[data-name=axe]')")), a.lines[-5:])
+    u.ShowWindow(w.HWND(main), 6)
+    b = subprocess.run([PY, str(SB / 'gui' / 'app.py')], cwd=SB, env=APP_ENV, capture_output=True, timeout=40)
+    check('再點一次圖示：不會開第二個，原本的從最小化跳回來', b.returncode == 0 and not u.IsIconic(w.HWND(main)) and len(windows(a.pid)) == 1 and '介面已啟動' not in b.stdout.decode('utf-8', 'replace'), b.stdout[-300:])
+
+    # ---------- 網頁的對話框 ----------
+    a.js("setTimeout(() => window.R = [confirm('要做嗎？')], 10); 1"); text = dialog(a.pid, 2)
+    no = until(lambda: a.js('window.R'), 5); a.js("window.R = null; setTimeout(() => window.R = [confirm('要做嗎？')], 10); 1"); dialog(a.pid, 1)
+    check('網頁的確認視窗：用 Windows 的訊息視窗，按取消、確定都傳得回去', text == '要做嗎？' and no == [False] and until(lambda: a.js('window.R'), 5) == [True], (text, no))
+    a.js("setTimeout(() => { alert('完成'); window.R = 'after'; }, 10); 1"); text = dialog(a.pid, 2)
+    check('網頁的提示視窗也是', text == '完成' and until(lambda: a.js("window.R === 'after'"), 5), text)
+
+    # ---------- 同時用瀏覽器版 ----------
+    s = subprocess.Popen([PY, str(SB / 'gui' / 'server.py'), '--no-browser', '--port', '8860'], cwd=SB, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', env=APP_ENV)
+    line = s.stdout.readline(); subprocess.run(['taskkill', '/T', '/F', '/PID', str(s.pid)], capture_output=True)
+    check('埠號被占用時會換下一個，不會兩個介面占同一個', ':8861/' in line, line)
+
+    # ---------- 關閉前先問 ----------
+    a.js("toggleTheme(); document.documentElement.dataset.theme")
+    a.js("SND_DIRTY = true")
+    a.close(); text = dialog(a.pid, 2)
+    check('有還沒存的修改：關閉前先問，按取消就不關', '還沒存' in text and '工作正在跑' not in text and windows(a.pid) and a.js('1') == 1, text)
+    a.js("SND_DIRTY = false")
+    before = mcl.read_bytes()
+    a.js("cmd({cmd: 'model', name: 'axe', rounds: 1}); 1")
+    check('（準備）工作跑起來了，假開發者改了受保護的清單', until(lambda: mcl.read_bytes() != before, 40), a.js("$('c-log').textContent"))
+    job = O.json.loads((SB / 'projects' / '.lock').read_text('utf-8'))['pid']
+    a.close(); text = dialog(a.pid, 2)
+    check('有工作在跑：關閉前先問是哪個工作，按取消就繼續跑', 'model axe' in text and '縮到最小' in text and alive(job) and windows(a.pid), text)
+    u.SetWindowPos(w.HWND(main), 0, 140, 90, 1240, 800, 0x14); place = rect(main)
+    a.close(); dialog(a.pid, 1)
+    check('按確定：停掉工作、關掉視窗、程式結束', a.ended() and not alive(job) and not (SB / 'projects' / '.lock').exists(), a.lines[-8:])
+    check('停掉工作後，受保護的檔案改回來了', mcl.read_bytes() == before)
+
+    # ---------- 記得位置和設定；被強制結束 ----------
+    a = Remote(8860); opened.append(a); a.wait('READY'); main = windows(a.pid)[0]
+    check('下次打開在同樣的位置、同樣的大小', rect(main) == place, (rect(main), place))
+    check('記得深淺色', a.js("document.documentElement.dataset.theme") == 'light')
+    a.js("document.getElementById('intro')?.click(); cmd({cmd: 'model', name: 'axe', rounds: 1}); 1")
+    until(lambda: mcl.read_bytes() != before, 40)
+    job = O.json.loads((SB / 'projects' / '.lock').read_text('utf-8'))['pid']
+    subprocess.run(['taskkill', '/F', '/PID', str(a.pid)], capture_output=True)      # 只結束介面自己，不含它開的程式
+    check('介面被強制結束：工作也跟著結束，不會留在背景', until(lambda: not alive(job), 15))
+    orch('model', 'axe', '--dry-run', '--rounds', '1')
+    check('下一次開始工作時，受保護的檔案會改回來', mcl.read_bytes() == before)
+
+    # ---------- 套件不能用 ----------
+    bad = TMP / 'bad'; bad.mkdir(); (bad / 'webview.py').write_text("raise ModuleNotFoundError(\"No module named 'webview'\", name='webview')", 'utf-8')
+    p = subprocess.Popen([PY, '-c', f"import os, sys; print(os.getpid(), flush=True); sys.argv = ['app.py']; sys.path.insert(0, {str(SB / 'gui')!r}); import app; app.main()"], cwd=SB, stdout=subprocess.PIPE, text=True, encoding='utf-8', env=dict(APP_ENV, PYTHONPATH=str(bad)))
+    text = dialog(int(p.stdout.readline()), 2); p.wait(20)
+    check('套件沒裝：說明原因和安裝指令，問要不要改用瀏覽器', 'webview' in text and 'pip install -r requirements.txt' in text and '瀏覽器' in text, text)
+finally:
+    for a in opened:
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(a.pid)], capture_output=True)
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(a.p.pid)], capture_output=True)
+    time.sleep(1)
+finish()

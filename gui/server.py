@@ -4,6 +4,7 @@ iciici Forge 的圖形化操作介面（本機網頁伺服器，只用 Python �
 
 用法：.venv/Scripts/python.exe gui/server.py   （或雙擊專案根目錄的 gui.bat）
 啟動後會自動用瀏覽器打開 http://127.0.0.1:<埠號>/
+要用獨立視窗開（沒有網址列和分頁），執行 gui/app.py：它開的是同一個伺服器和網頁
 
 安全設計：
   - 只綁定 127.0.0.1，區網其他電腦連不進來
@@ -24,7 +25,8 @@ sys.dont_write_bytecode = True                 # 匯入 orchestrator 時不要�
 
 ROOT = Path(__file__).resolve().parent.parent
 GUI = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / 'gates')]
+from godot_common import Leash
 
 TOKEN = secrets.token_urlsafe(24)
 START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
@@ -453,6 +455,7 @@ def queue_remove(name):
 JOBS = []                                    # 從介面啟動過的工作，舊的在前面；結束的只留最近幾個
 KEEP_JOBS = 12
 LOCK = threading.Lock()
+CLOSING = False                              # 正在關閉介面：不再開始新的工作
 
 
 def is_running(j):
@@ -474,6 +477,8 @@ def child_env(**more):
 
 def start_job(args, label, names=()):
     with LOCK:
+        if CLOSING:
+            raise RuntimeError('介面正在關閉，不能開始新的工作')
         O = orch()
         needs = O.job_needs(args[0], list(names), O.PNAME)
         view = args[0] == 'play'
@@ -495,6 +500,7 @@ def start_job(args, label, names=()):
         jid = secrets.token_hex(4)
         p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=jid))
+        Leash(p)                             # 介面被強制結束或當掉時，系統會一起結束這個工作，不會留在背景（受保護的檔案下次開始工作時還原）。不用放手：工作自己結束就沒事了
         job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'view': view, 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
         JOBS.append(job)
         for old in [j for j in JOBS if not is_running(j)][:-KEEP_JOBS]:
@@ -563,6 +569,17 @@ def stop_job(jid=None):
     except Exception as e:
         j['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
     return True
+
+
+def stop_all():
+    """關閉介面前，把還在跑的工作和試玩視窗都停掉，之後也不能再開始新的"""
+    global CLOSING
+    with LOCK:                               # 等正在啟動的那個工作登記好，才不會漏掉它
+        CLOSING = True
+    n = 0
+    for j in running_jobs():
+        n += stop_job(j['id'])
+    return n
 
 
 def with_project(args):
@@ -1035,25 +1052,26 @@ class H(BaseHTTPRequestHandler):
             self._send(400, {'error': str(e)})
 
 
-def main():
-    ap = argparse.ArgumentParser(description='iciici Forge 的圖形化介面')
-    ap.add_argument('--port', type=int, default=8765)
-    ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
-    a = ap.parse_args()
+def open_server(first=8765):
+    """建立伺服器（還沒開始服務），回傳 (伺服器, 網址)。瀏覽器版和獨立視窗版（app.py）共用"""
+    ThreadingHTTPServer.allow_reuse_address = os.name != 'nt'      # Windows 上開著它，兩個介面會占到同一個埠號，網頁分不清連到哪一個
     ThreadingHTTPServer.request_queue_size = 64       # 預設只讓 5 個連線排隊；網頁一打開會同時要影片、圖片和資料，超過就被拒絕
     srv = None
-    for port in range(a.port, a.port + 20):           # 埠號被占用就往後找
+    for port in range(first, first + 20):             # 埠號被占用就往後找
         try:
             srv = ThreadingHTTPServer(('127.0.0.1', port), H)
             break
         except OSError:
             continue
     if not srv:
-        sys.exit('找不到可用的埠號')
+        raise RuntimeError('找不到可用的埠號')
     port = srv.server_address[1]
     ALLOWED_HOSTS.update({f'127.0.0.1:{port}', f'localhost:{port}'})
-    url = f'http://127.0.0.1:{port}/'
-    print(f'iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
+    return srv, f'http://127.0.0.1:{port}/'
+
+
+def show_project():
+    """啟動時印出目前專案，順便補上專案缺的檔案"""
     try:
         O = orch()                                # 切到目前專案時，會從 templates/ 補上專案缺的檔案
         if not O.current_project():
@@ -1064,6 +1082,19 @@ def main():
                 print('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(O.CREATED), flush=True)
     except Exception as e:
         print(f'讀取專案設定失敗（flow.config.json 格式錯誤？）：{e}', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='iciici Forge 的圖形化介面')
+    ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
+    a = ap.parse_args()
+    try:
+        srv, url = open_server(a.port)
+    except RuntimeError as e:
+        sys.exit(str(e))
+    print(f'iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
+    show_project()
     if not a.no_browser:
         webbrowser.open(url)
     try:
@@ -1071,9 +1102,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        if job_running():
-            for j in running_jobs():
-                stop_job(j['id'])
+        if stop_all():
             print('已停止還在跑的工作。')
         srv.server_close()
 

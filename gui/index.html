@@ -424,7 +424,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     </div>
     <div class="card"><h2>介面</h2>
       <label><input type="checkbox" id="intro-on" onchange="saveIntro(this.checked)"> 啟動時播放動畫</label>
-      <p class="help">馬上生效，不用按儲存。記在這個瀏覽器裡，所有專案共用。</p>
+      <p class="help">馬上生效，不用按儲存。記在這台電腦上，所有專案共用；獨立視窗和瀏覽器分開記。</p>
     </div>
   </section>
 
@@ -586,7 +586,8 @@ function editor(host, files) {
   if (files.length) open(files[0], tabs.querySelector('button'));
   host._dirty = dirty;
 }
-window.addEventListener('beforeunload', e => { if ([...document.querySelectorAll('[data-ed]')].some(h => h._dirty && h._dirty()) || Object.values(SRCS).some(s => s.dirty)) { e.preventDefault(); e.returnValue = ''; } });
+const unsaved = () => [...document.querySelectorAll('[data-ed]')].some(h => h._dirty && h._dirty()) || Object.values(SRCS).some(s => s.dirty) || SND_DIRTY;      // 獨立視窗關閉前也會問（gui/app.py）
+window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- 分頁切換 ----------
 $('nav').onclick = e => {
