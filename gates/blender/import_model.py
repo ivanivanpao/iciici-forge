@@ -10,8 +10,9 @@ faces（太細了，要一個最多這麼多三角形的）、ai（faces 由 AI 
 .blend 是外來的檔案：只把物件拿進空的場景，不開啟原檔，並拿掉腳本和會執行程式的驅動器。
 結果最後一行印 IMPORT_OK 或 IMPORT_FAIL。
 """
-import json, math, re, sys, traceback
+import base64, json, math, re, struct, sys, traceback
 from pathlib import Path
+from urllib.parse import unquote
 import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -27,6 +28,48 @@ COLLISION = 'Hit-convcolonly'                # 匯出後 Godot 會變成看不�
 GENERIC = re.compile(r'(armature(\.\d+)?|mixamo\.com|(base)?layer\d*|scene|root|take \d+)$', re.I)       # 動作名稱裡沒有意義的部分
 
 
+RATES = (24, 25, 30, 48, 50, 60, 90, 100, 120)       # 常見的每秒格數
+
+
+def gltf_rate(path):
+    """.glb、.gltf 的動作是用秒數記的，沒有寫每秒幾格。從關鍵影格的間隔反推：每一格都剛好落在整數格上的最小那一種。
+    沒有動作是 None；都對不上（格數不固定）時照最短的間隔算，最少 24"""
+    try:
+        t = np.array(sorted(gltf_times(path)))
+    except (KeyError, IndexError, TypeError, ValueError, OSError, struct.error):
+        return None                                          # 檔案寫錯的話，等一下匯入時會說
+    if len(t) < 2:
+        return None
+    for r in RATES:
+        if np.abs(t * r - np.round(t * r)).max() < 0.02:
+            return r
+    gap = np.diff(t)
+    return int(np.clip(round(1 / gap[gap > 1e-4].min()), RATES[0], RATES[-1])) if (gap > 1e-4).any() else None
+
+
+def gltf_times(path):
+    """全部動作的關鍵影格在第幾秒"""
+    raw = path.read_bytes()
+    if raw[:4] == b'glTF':
+        n = struct.unpack_from('<I', raw, 12)[0]
+        d, inside = json.loads(raw[20:20 + n]), raw[28 + n:]
+    else:
+        d, inside = json.loads(raw.decode('utf-8-sig')), b''
+    bufs, times = {}, set()
+    for i in {s['input'] for a in d.get('animations') or [] for s in a['samplers']}:
+        a = d['accessors'][i]
+        if 'bufferView' not in a:
+            continue
+        v = d['bufferViews'][a['bufferView']]
+        if v['buffer'] not in bufs:
+            uri = d['buffers'][v['buffer']].get('uri')
+            bufs[v['buffer']] = inside if uri is None else base64.b64decode(uri.partition(',')[2]) if uri.startswith('data:') else (path.parent / unquote(uri)).read_bytes()
+        at = v.get('byteOffset', 0) + a.get('byteOffset', 0)
+        step = v.get('byteStride') or 4
+        times.update(struct.unpack_from('<f', bufs[v['buffer']], at + k * step)[0] for k in range(a['count']))
+    return times
+
+
 def scene_objects():
     return list(bpy.context.scene.objects)
 
@@ -40,6 +83,7 @@ def load():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ext, path = src.suffix.lower(), str(src)
     if ext in ('.glb', '.gltf'):
+        bpy.context.scene.render.fps = gltf_rate(src) or 24        # 要在匯入之前設好，Blender 照它把秒數換成格數
         bpy.ops.import_scene.gltf(filepath=path, disable_bone_shape=True)
     elif ext == '.fbx':
         bpy.ops.wm.fbx_import(filepath=path)
@@ -63,6 +107,9 @@ def load_blend(path):
     for o in objects:
         if o.name not in bpy.context.scene.collection.objects:
             bpy.context.scene.collection.objects.link(o)
+    if came:                                                 # 動作是照原本場景的每秒格數做的，不帶過來長度會變
+        r, old = bpy.context.scene.render, came[0].render
+        r.fps, r.fps_base = old.fps, old.fps_base
     for s in came:
         bpy.data.scenes.remove(s)
     bpy.context.view_layer.update()
@@ -368,7 +415,8 @@ def main():
     r = {'min': [round(float(x), 4) for x in v.min(0)], 'max': [round(float(x), 4) for x in v.max(0)], 'meshes': len(visible),
          'triangles': count(visible), 'high': high, 'materials': len({s.material for o in visible for s in o.material_slots if s.material}),
          'images': [{'name': i.name, 'width': i.size[0], 'height': i.size[1]} for i in bpy.data.images if i.size[0] and (not faces or i in used(visible))], 'colored': colored,
-         'bones': bones, 'clips': clips if faces else clean_clips() if moving else {}, 'collision': hit}
+         'bones': bones, 'clips': clips if faces else clean_clips() if moving else {}, 'collision': hit,
+         'fps': round(bpy.context.scene.render.fps / bpy.context.scene.render.fps_base, 2)}
     bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, compress=True)
     result.write_text(json.dumps({**r, 'notes': notes}, ensure_ascii=False), 'utf-8')
     print('IMPORT_OK', flush=True)

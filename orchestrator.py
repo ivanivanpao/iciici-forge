@@ -2929,7 +2929,7 @@ def cmd_import(args):
     finally:
         drop_temp(out)
     size = [round(b - a, 2) for a, b in zip(r['min'], r['max'])]
-    log(f"匯入完成：{rel(to)}。寬 {size[0]}、高 {size[2]}、深 {size[1]} 公尺，{r['triangles']} 個三角形、{r['materials']} 種材質、{len(r['images'])} 張貼圖、{r['bones']} 根骨頭、{len(r['clips'])} 個動作")
+    log(f"匯入完成：{rel(to)}。寬 {size[0]}、高 {size[2]}、深 {size[1]} 公尺，{r['triangles']} 個三角形、{r['materials']} 種材質、{len(r['images'])} 張貼圖、{r['bones']} 根骨頭、{len(r['clips'])} 個動作" + (f"（每秒 {r['fps']:g} 格，照原本的）" if r['clips'] else ''))
     if faces:
         was = (spec.get('checks') or {}).get('max_triangles')
         log(f"原本的 {r['high']} 個三角形當成高模留著，用來烤細節和比對，不會放進遊戲。spec.json 的面數上限改成 {faces}" + (f'（原本是 {was}）' if was != faces else ''))

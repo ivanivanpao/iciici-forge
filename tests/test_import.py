@@ -31,6 +31,9 @@ b = a.pose.bones['Bone']; b.rotation_mode = 'XYZ'
 for f, r in ((1, 0), (13, .3), (25, 0)): b.rotation_euler.x = r; b.keyframe_insert('rotation_euler', frame=f); b.location.y = r; b.keyframe_insert('location', frame=f)
 a.animation_data.action.name = 'Armature|walk-loop'; bpy.ops.export_scene.gltf(filepath=S + '/robot.glb'); bpy.ops.export_scene.fbx(filepath=S + '/robot.fbx', add_leaf_bones=False)
 a.scale = (.01, .01, .01); bpy.ops.wm.save_as_mainfile(filepath=S + '/tiny.blend')
+new(); bpy.context.scene.render.fps = 30; o = box('Lid', mat('red'))
+for f, r in ((0, 0), (7, .2), (20, 1)): o.rotation_euler.x = r; o.keyframe_insert('rotation_euler', frame=f)
+o.animation_data.action.name = 'open'; bpy.ops.wm.save_as_mainfile(filepath=S + '/lid.blend'); bpy.ops.export_scene.fbx(filepath=S + '/lid.fbx'); bpy.context.scene.frame_end = 20; bpy.ops.export_scene.gltf(filepath=S + '/lid.glb')
 new(); o = box('A', mat('red')); t = bpy.data.texts.new('evil.py'); t.write('open(' + repr(MARK) + ', "w").write("x")\\ndef register(): pass'); t.use_module = True
 d = o.driver_add('location', 0).driver; d.type = 'SCRIPTED'; d.expression = '__import__("os").getpid()'
 bpy.ops.wm.save_as_mainfile(filepath=S + '/evil.blend')
@@ -44,6 +47,9 @@ CC = ('--source=https://example.org/chair', '--author=小明', '--license=CC0')
 def add(name, source='manual', **more):
     s = json.loads(spec_json(name, *HOLE, steps={}, **more)); s['source'] = source; s['contract']['collision'] = True; s['checks'] = {'max_triangles': 2000, 'max_materials': 6, 'max_meshes': 12}
     return add_model(name, json.dumps(s, ensure_ascii=False))
+def blend_says(d, what):                        # 打開匯入後的 source.blend，問一個值
+    r = subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', str(d / 'source.blend'), '--python-expr', f"import bpy; print('SAYS', {what})"], capture_output=True, text=True, encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL)
+    return next((l[5:] for l in r.stdout.splitlines() if l.startswith('SAYS ')), r.stdout[-300:])
 spec_of = lambda d: json.loads((d / 'spec.json').read_text('utf-8'))
 clear_calls()
 
@@ -102,6 +108,12 @@ for n, f, label in (('tiny', 'tiny.blend', '骨架物件本來就縮小 100 倍�
     d = add(n); rc, out = orch('import', n, str(SRC / f), *CC, '--size', '1')
     t_ = spec_of(d); t_['checks']['motion'] = s['checks']['motion']; res, far2 = moves(n, t_)
     check(f'匯入會動的：{label}，大小、位置、動作的幅度都跟 .glb 一樣', rc == 0 and res.get('ok') and far > 0.1 and abs(far - far2) < 0.01, (out[-700:], far, far2, res))
+
+got = {}
+for f in ('lid.glb', 'lid.blend', 'lid.fbx'):
+    n = f.replace('.', '-'); d = add(n); rc, out = orch('import', n, str(SRC / f), *CC)
+    got[f] = (rc, '每秒 30 格' in out, [v['seconds'] for v in spec_of(d)['contract'].get('animations', {}).values()], blend_says(d, 'bpy.context.scene.render.fps'))
+check('匯入會動的：每秒格數照原檔（.glb 從關鍵影格反推），動作長度不變', all(v == (0, True, [[0.62, 0.72]], '30') for v in got.values()), got)
 
 # ---------- 外來的 .blend、壞掉的檔案 ----------
 d = add('evil'); rc, out = orch('import', 'evil', str(SRC / 'evil.blend'), *CC)
