@@ -4,7 +4,9 @@ import threading
 from common import *
 import godot_common as GC
 
+TITLE = 'Flow Test keys'                       # 專用的標題：別組測試同時跑時，也會開叫 Flow Test 的視窗，不能算進來
 make_game(GAME)
+pg = GAME / 'project.godot'; pg.write_text(pg.read_text('utf-8').replace('config/name="Flow Test"', f'config/name="{TITLE}"'), 'utf-8')
 (GAME / 'assets' / 'models' / 'contracts.json').write_text(json.dumps({'tower': json.loads((TOWER / 'spec.json').read_text('utf-8'))['contract']}), 'utf-8')
 (GAME / 'acceptance' / 'hold.gd').write_text('extends RefCounted\n\nfunc run(t) -> void:\n\tInput.action_press("interact")\n\tawait t.frames(120)\n'
                                              '\tt.check(Input.is_action_pressed("interact"), "模擬的按鍵中途被放開")\n\tInput.action_release("interact")\n'
@@ -25,7 +27,7 @@ def windows():
     @proc
     def look(h, _):
         t = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, t, 200)
-        if u.IsWindowVisible(h) and t.value.startswith('Flow Test'):
+        if u.IsWindowVisible(h) and t.value.startswith(TITLE):
             out.append(not u.IsWindowEnabled(h))
         return True
     u.EnumWindows(look, 0)
