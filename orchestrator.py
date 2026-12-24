@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-遊戲開發自動流程：協調器（只用 Python 標準函式庫）
+iciici Forge，遊戲開發自動流程：協調器（只用 Python 標準函式庫）
 
 三個關卡：
   1A 模型：每個模型獨立開發、檢查，通過並經你確認後才「發布」（指令 model、release）
@@ -4095,7 +4095,7 @@ def cmd_use(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='遊戲開發自動流程協調器（模型工坊 → 發布 → 遊戲整合）')
+    ap = argparse.ArgumentParser(description='iciici Forge：遊戲開發自動流程協調器（模型工坊 → 發布 → 遊戲整合）')
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--project', help='要操作的專案名稱；不寫就用目前專案')
     sub = ap.add_subparsers(dest='cmd', required=True)

@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
+title iciici Forge
 rem 雙擊這個檔案啟動圖形化介面（用專案的 .venv 執行）
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (

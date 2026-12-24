@@ -5,7 +5,7 @@
 分成兩部分：**工具本身**（在版控裡，`git pull` 更新）和**你的專案**（`projects/`，不在版控裡，更新不會動到）。
 
 ```
-game-dev-flow/                  ← 工具本身
+iciici-forge/                   ← 工具本身（較早下載的，資料夾叫 game-dev-flow）
 ├── README.md
 ├── CLAUDE.md                   ← 給 AI 看的操作說明：在這個資料夾開 Claude Code 會自動讀到；協調器叫的 AI 不讀
 ├── docs/                       ← 說明文件

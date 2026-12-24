@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-圖形化操作介面（本機網頁伺服器，只用 Python 標準函式庫）
+iciici Forge 的圖形化操作介面（本機網頁伺服器，只用 Python 標準函式庫）
 
 用法：.venv/Scripts/python.exe gui/server.py   （或雙擊專案根目錄的 gui.bat）
 啟動後會自動用瀏覽器打開 http://127.0.0.1:<埠號>/
@@ -996,7 +996,7 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='遊戲開發流程的圖形化介面')
+    ap = argparse.ArgumentParser(description='iciici Forge 的圖形化介面')
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
     a = ap.parse_args()
@@ -1012,7 +1012,7 @@ def main():
     port = srv.server_address[1]
     ALLOWED_HOSTS.update({f'127.0.0.1:{port}', f'localhost:{port}'})
     url = f'http://127.0.0.1:{port}/'
-    print(f'介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
+    print(f'iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
     try:
         O = orch()                                # 切到目前專案時，會從 templates/ 補上專案缺的檔案
         if not O.current_project():

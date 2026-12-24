@@ -1,4 +1,6 @@
-# game-dev-flow
+# iciici Forge
+
+> iciici Game Lab 的遊戲開發工具。舊名 game-dev-flow，較早下載的資料夾還是舊名，不影響使用。
 
 兩段式遊戲開發自動流程：模型先在獨立工坊做完、通過客觀檢查與 AI 審查、人工確認發布後，遊戲才能使用。用 Claude Code 無頭模式協調多個 agent。
 

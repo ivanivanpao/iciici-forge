@@ -75,7 +75,7 @@ def own_temp(prefix, keep=False, name=None):
     else:
         d = Path(tempfile.mkdtemp(prefix=prefix))
     f = open(d / TEMP_MARK, 'w', encoding='utf-8')
-    json.dump({'by': 'game-dev-flow', 'keep': keep}, f); f.flush()
+    json.dump({'by': 'game-dev-flow', 'keep': keep}, f); f.flush()         # 工具的舊名。改名後照用：換掉的話，舊版留下的暫存資料夾就認不得、不會清
     _marks[d] = f
     return d
 
