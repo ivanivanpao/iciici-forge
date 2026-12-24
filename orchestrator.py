@@ -43,8 +43,8 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, step_problems, steps_of,
-                         used_inputs)
+from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, set_asset_rows,
+                         step_problems, steps_of, used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
 TEMPLATES = ROOT / 'templates'
@@ -95,11 +95,12 @@ def agent_md(name):
     return read(local) if local and local.exists() else read(ROOT / 'agents' / name)
 
 
-STYLE_PARTS = {'建議': 'tip', '做法': 'make', '審查': 'review'}
+# 每種風格的小標題。角色的只給 spec.json 有 "character": true 的模型，動作的只給做動作和審查動作的 AI；沒寫的就是空的
+STYLE_PARTS = {'建議': 'tip', '做法': 'make', '審查': 'review', '角色建議': 'char_tip', '角色做法': 'char_make', '角色審查': 'char_review', '動作做法': 'move_make', '動作審查': 'move_review'}
 
 
 def model_styles(own=False):
-    """可以選的模型風格 {代號: {name, tip, make, review}}：工具內建的 agents/model-styles.md，加上專案 agents.local/ 同名檔案裡的（代號一樣就用專案的）。own：只要專案自己寫的"""
+    """可以選的模型風格 {代號: {name, tip, make, review, …}}（見 STYLE_PARTS）：工具內建的 agents/model-styles.md，加上專案 agents.local/ 同名檔案裡的（代號一樣就用專案的）。own：只要專案自己寫的"""
     out = {}
     for f in ([] if own else [ROOT / 'agents' / 'model-styles.md']) + ([P / 'agents.local' / 'model-styles.md'] if P else []):
         for key, name, body in re.findall(r'(?ms)^## ([a-z][a-z0-9_-]*)[ \t]+([^\n]+)\n(.*?)(?=^## |\Z)', read(f)):
@@ -1381,11 +1382,19 @@ def model_steps(d):
 
 
 def model_style(d):
-    """這個模型選的風格 {name, tip, make, review}；沒有選（或規格讀不懂）是 None"""
+    """這個模型選的風格 {name, tip, make, review, …}；沒有選（或規格讀不懂）是 None"""
     try:
         return model_styles().get(json.loads(read(Path(d) / 'spec.json')).get('style') or '')
     except (ValueError, AttributeError, TypeError):
         return None
+
+
+def is_character(d):
+    """這個模型是不是角色（人、動物）。沒寫就不是：道具不會拿到任何角色的說明"""
+    try:
+        return json.loads(read(Path(d) / 'spec.json')).get('character') is True
+    except (ValueError, AttributeError):
+        return False
 
 
 def model_input_files(d):
@@ -1425,6 +1434,8 @@ def spec_problems(d):
         bad.append('contract.collision 要是 true 或 false')
     if not (num(c.get('tolerance', 0.05)) and c.get('tolerance', 0.05) >= 0):
         bad.append('contract.tolerance 要是不小於 0 的數字（公尺）')
+    if not isinstance(spec.get('character', False), bool):
+        bad.append('character 要是 true（這是角色）或 false')
     names = {k: v['name'] for k, v in model_styles().items()}
     if spec.get('style') and spec['style'] not in list(names):
         bad.append(f"沒有「{spec['style']}」這種風格（style），可以寫：{'、'.join(f'{k}（{n}）' for k, n in names.items())}；不指定風格就拿掉這一行")
@@ -1480,10 +1491,32 @@ def steps_text(d, stage='full', high=()):
     return '\n'.join(L + [x for k in steps if k in guide for x in ('', f'## {STEPS[k]}', guide[k].strip())])
 
 
-def style_text(d):
-    """給模型開發者看的風格做法：只有 spec.json 選了風格才有，而且只給選到的那一種"""
-    s = model_style(d)
-    return f"\n\n# 這個模型的風格：{s['name']}\n{s['make']}" if s else ''
+def character_part(title):
+    """agents/model-character.md 的一節"""
+    m = re.search(rf'(?ms)^## {title}[ \t]*\n(.*?)(?=^## |\Z)', agent_md('model-character.md'))
+    return m[1].strip() if m else ''
+
+
+def style_text(d, stage='full'):
+    """給開發者看的做法：spec.json 選了風格才有風格的（只給選到的那一種），標成角色才有角色的。做動作的只拿動作那一段"""
+    s, who, motion = model_style(d), is_character(d), stage == 'motion'
+    out = f"\n\n# 角色的{'動作' if motion else '做法'}\n{character_part('動作' if motion else '外形')}" if who else ''
+    make = [s['move_make']] if s and motion else [s['make'], *([f"## 角色\n{s['char_make']}"] if who and s['char_make'] else [])] if s else []
+    return out + (f"\n\n# 這個模型的風格：{s['name']}\n" + '\n\n'.join(make) if any(make) else '')
+
+
+def review_style(d, stage='full'):
+    """給視覺審查者的 style.md：跟 style_text 一樣，只給用得到的那幾段。沒有選風格、也不是角色就是空的"""
+    s, who, L = model_style(d), is_character(d), []
+    looks, moves = stage != 'motion', stage == 'motion' or (stage == 'full' and 'anim' in (model_steps(d) or {}))
+    if who:
+        L += [f'# 角色\n\n{character_part(t)}' for t, on in (('審查外形', looks), ('審查動作', moves)) if on]
+    if s:
+        part = ([s['review'], s['char_review'] if who else ''] if looks else []) + ([s['move_review']] if moves else [])
+        if not looks and not s['move_review']:
+            part = [s['review']]                      # 自己加的風格沒有寫動作的審查標準：至少知道是哪一種風格
+        L.append(f"# 風格：{s['name']}\n\n" + '\n\n'.join(x for x in part if x))
+    return '\n\n'.join(L) + '\n' if L else ''
 
 
 def model_inputs(source, d, checklist, refs):
@@ -1758,7 +1791,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 before = read(src)
                 log('模型開發者工作中…' if stage != 'motion' else '動作開發者工作中…')
                 prompt = (agent_md('motion-dev.md' if stage == 'motion' else 'model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
-                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) + (style_text(d) if stage != 'motion' else '') +
+                          '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) + style_text(d, stage) +
                           (shape_text(ws / 'shape') if stage == 'motion' else '') + ref_text +
                           f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
@@ -1803,9 +1836,9 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 if g['ok']:
                     if CFG.get('model_reviewers', {}).get('visual', True):
                         log('視覺審查者（只看截圖）…')
-                        style = model_style(d)
+                        style = review_style(d, stage)
                         vis_out = visual_review('reviewer-model-visual.md', ws / 'shots' / f'r{rnd:02d}', g['shots'],
-                                                {'spec.md': read(d / 'spec.md'), **({'style.md': f"# 風格：{style['name']}\n\n{style['review']}\n"} if style else {})}, cl(), dry, 'model_visual', refs,
+                                                {'spec.md': read(d / 'spec.md'), **({'style.md': style} if style else {})}, cl(), dry, 'model_visual', refs,
                                                 f"截圖環境：地板方格每格 {g['stats'].get('grid_cell', 1):g} 公尺（依模型大小調整）。" + STAGE_NOTE.get(stage, ''))
                         (ws / 'messages' / f'r{rnd:02d}-review-visual.md').write_text(vis_out, 'utf-8')
                         entry['visual'] = verdict(vis_out)
@@ -1907,8 +1940,10 @@ STAGE_NOTE = {'shape': '這一次只審查外形，骨架和動作還沒開始�
 def shape_text(folder):
     """給動作開發者看的：外形裡有哪些物件（它看不到 .blend 的內容）"""
     L = ['', '', '# 外形裡有哪些物件（Blender 座標，單位公尺）', '| 名稱 | 點數 | 父層 | 原點 | 最小角 | 最大角 |', '|---|---|---|---|---|---|']
-    L += [f"| {o['name']} | {o['vertices']} | {o['parent'] or '—'} | {o['origin']} | {o['min']} | {o['max']} |" for o in json.loads(read(folder / 'shape.json'))]
-    return '\n'.join(L + ['', '外形是 `build_model.py` 做的，可以用 Read 看它怎麼排列頂點，但不能改。'])
+    objects = json.loads(read(folder / 'shape.json'))
+    L += [f"| {o['name']} | {o['vertices']} | {o['parent'] or '—'} | {o['origin']} | {o['min']} | {o['max']} |" for o in objects]
+    groups = [f"- {o['name']}：{'、'.join(o['groups'])}" for o in objects if o.get('groups')]
+    return '\n'.join(L + (['', '這些物件已經有權重（vertex group），骨頭的名稱要跟權重一樣才會跟著動：', *groups] if groups else []) + ['', '外形是 `build_model.py` 做的，可以用 Read 看它怎麼排列頂點，但不能改。'])
 
 
 def model_report(name, ws, status, hand, src, feedback):
@@ -2675,6 +2710,80 @@ def cmd_sound(args):
     except (ValueError, RuntimeError) as e:
         print(f'沒有完成：{e}')
         return 3
+
+
+def cmd_person(args):
+    """照模型資料夾裡的 person.json 用 MPFB 產生寫實的人，放成 inputs/high.blend，來源和授權寫進 SOURCES.md。不用 AI"""
+    import person as PN                          # gates/person.py
+    miss = tool_problems(('BLENDER',))
+    if miss:
+        print('\n'.join(miss)); return 3
+    def blender(*more):
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'person.py'), '--out', str(out), *more], ROOT, gate_wait(900), tool_env())
+        errors = out / 'errors.json'
+        return json.loads(errors.read_text('utf-8')) if errors.exists() else ['產生人物的程式當掉：' + tail(o, 800)]
+    out = own_temp('flow-gate-')
+    try:
+        if args.list:
+            bad = blender()
+            if not bad:
+                for k, v in json.loads((out / 'list.json').read_text('utf-8')).items():
+                    print(f"{k}（{len(v)} 種）：" + '、'.join(sorted(v)))
+            print('\n'.join(bad)); return 3 if bad else 0
+        if not args.name:
+            print('要寫放進哪個模型，例如：python orchestrator.py person villager'); return 3
+        d = model_dir(args.name)
+        spec, recipe, high = json.loads(read(d / 'spec.json')), d / PN.FILE, d / 'inputs' / HIGH_FILE
+        if (steps_of(spec) or {}).get('high') != 'asset' or spec.get('source') == 'manual':
+            print('這個模型的「高模」沒有選現成素材，產生了也用不到。請在 spec.json 的 steps 寫 "high": "asset"'); return 3
+        if not recipe.exists():
+            with user_write(recipe):
+                recipe.write_text(json.dumps(PN.START, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+            log(f'已經放好範本 {rel(recipe)}，這次先照範本產生')
+        bad = PN.recipe_problems(json.loads(recipe.read_text('utf-8-sig')))
+        if not bad:
+            log('Blender 產生人物中…')
+            bad = blender('--recipe', str(recipe))
+        if bad:
+            print('沒有產生：\n' + '\n'.join('  - ' + b for b in bad)); return 3
+        r = json.loads((out / 'person.json').read_text('utf-8'))
+        text = lambda k: '、'.join(dict.fromkeys(a[k] for a in r['assets'] if a[k]))
+        unknown = [a['name'] for a in r['assets'] if not a['license']]
+        row = {'source': 'MPFB（https://static.makehumancommunity.org/mpfb.html）的人體，加上素材包的 ' + '、'.join(a['name'] for a in r['assets']),
+               'author': '、'.join(dict.fromkeys(['MakeHuman', *(a['author'] for a in r['assets'] if a['author'])])), 'license': '' if unknown else '、'.join(dict.fromkeys(['CC0', *text('license').split('、')]))}
+        sources = d / 'inputs' / SOURCES_MD
+        rows, fit = set_asset_rows(read(sources) or f'# 素材來源\n\n{SOURCES_HEAD}', {HIGH_FILE: row}), person_box(spec, r)
+        old = [high.parent / '_old' / f'high-{datetime.datetime.now():%Y%m%d-%H%M%S}.blend'] if high.exists() else []
+        high.parent.mkdir(exist_ok=True)
+        with user_write(high, sources, *old, d / 'spec.json'):
+            for f in old:
+                f.parent.mkdir(exist_ok=True)
+                shutil.move(high, f); log(f'原本的高模搬到 {rel(f)}')
+            shutil.move(out / HIGH_FILE, high)
+            sources.write_text(rows, 'utf-8')
+            if fit != spec:
+                (d / 'spec.json').write_text(json.dumps(fit, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+    except (ValueError, LockBusy) as e:
+        print(f'沒有產生：{e}'); return 3
+    finally:
+        drop_temp(out)
+    log(f"完成：{rel(high)}，身高 {r['height']:.2f} 公尺（含鞋底）" + ('。spec.json 的大小已經填好' if fit != spec else ''))
+    if unknown:
+        print(f"  - 查不到這些素材的授權，請自己查了填進 inputs/{SOURCES_MD}，沒填不能開工：{'、'.join(unknown)}")
+    other = sorted({a['license'] for a in r['assets']} - {'CC0', ''})
+    if other:
+        print(f"  - 注意：有素材不是 CC0，是 {'、'.join(other)}。公開發布遊戲之前，請確認能不能接受它的條件")
+    return 0
+
+
+def person_box(spec, r):
+    """接合規格的大小還是範本的【】時，照量到的填。你填過的不動"""
+    c = spec.get('contract') or {}
+    if '【' not in json.dumps([c.get('bbox_min'), c.get('bbox_max')], ensure_ascii=False):
+        return spec
+    lo, hi = r['min'], r['max']                                                  # Blender 座標；Godot 是 (x, z, -y)
+    f = lambda *v: [round(x, 2) for x in v]
+    return {**spec, 'contract': {**c, 'bbox_min': f(lo[0], lo[2], -hi[1]), 'bbox_max': f(hi[0], hi[2], -lo[1])}}
 
 
 def sound_state(s):
@@ -4119,6 +4228,7 @@ def main():
     pt.add_argument('--version', help='介面用：畫面上看到的是哪一版，跟最近通過的不同就不做')
     sd = sub.add_parser('sound', parents=[common]); sd.add_argument('action', choices=('setup', 'list', 'synth', 'check', 'release')); sd.add_argument('name', nargs='?')
     sd.add_argument('--recipe', help='合成的種類，例如 jump、coin、click'); sd.add_argument('--seed', type=int, help='合成的編號；同樣的種類和編號會做出一樣的聲音')
+    pn = sub.add_parser('person', parents=[common]); pn.add_argument('name', nargs='?', help='要放進哪個模型'); pn.add_argument('--list', action='store_true', help='列出這台電腦有哪些頭髮、衣服、皮膚可以選')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -4144,8 +4254,8 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound}[a.cmd]
-    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list'):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person}[a.cmd]
+    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
     if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
         with JobLock(f"{a.cmd} {getattr(a, 'verdict', None) or a.action}", name):

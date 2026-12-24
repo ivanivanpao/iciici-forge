@@ -453,6 +453,7 @@ try { const t = localStorage.getItem('gdf-theme'); if (t === 'light' || t === 'd
     <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked onchange="renderSteps()"> AI 寫腳本（建築、道具等規則形狀）</label><br>
       <label><input type="radio" name="n-source" value="manual" onchange="renderSteps()"> 我自己在 Blender 做（角色、有機形狀）</label></div>
     <label>風格</label><div><select id="n-style" onchange="styleTip()"></select><div class="picks" id="n-style-pics"></div><div class="help" id="n-style-tip" style="white-space:pre-line"></div></div>
+    <label></label><label><input type="checkbox" id="n-char" onchange="styleTip()"> 這是角色（人、動物）：AI 會另外拿到角色的做法和審查標準</label>
     <label>多做哪些步驟</label><div><div class="row" id="n-presets" style="margin:0 0 6px"></div><div id="n-steps"></div><div class="help" id="n-steps-help"></div></div>
     <label></label><label><input type="checkbox" id="n-uses" checked> 遊戲會用到它</label>
   </div>
@@ -523,6 +524,7 @@ const HELP = {
   'checks/model-checklist.md': '所有模型共通的驗收清單。',
   'spec.md': '模型規格（給人和 AI 看的文字）：長什麼樣、用途、座標約定、不可以什麼。寫成看圖就能判斷的句子。',
   'spec.json': '接合規格 contract（尺寸、原點、碰撞，單位公尺）、檢查條件（三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。',
+  'person.json': '寫實人物的設定：gender 寫 male 或 female；height 是公尺；muscle、weight 是 0 到 1（0.5 是普通）；頭髮、衣服、皮膚寫素材的名稱，按「列出可以選的」查得到。',
   'checklist.md': '這個模型專屬的驗收清單（只增不減）。你每抓到一個錯就加一條。',
   'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
   'SOURCES.md': '用到別人的素材時，每個檔案一列：來源、作者、授權。沒寫齊不能開工；匯出遊戲時會寫進 CREDITS.txt。',
@@ -740,6 +742,7 @@ function pickModel(name) {
     {label: 'checklist.md 專屬清單', path: `models/${name}/checklist.md`}, {label: 'human-feedback.md 你的意見', path: `models/${name}/human-feedback.md`},
     ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}]),
     ...(m && m.motion && m.motion.file === 'motion.py' ? [{label: 'motion.py 動作（AI 寫的，唯讀）', path: `models/${name}/motion.py`}] : [])];
+  if (m && m.person) files.splice(2, 0, {label: 'person.json 人物設定', path: `models/${name}/person.json`});
   if (m && m.inputs) files.push({label: 'inputs/SOURCES.md 素材來源', path: `models/${name}/inputs/SOURCES.md`});
   if (m && m.reopen) files.push({label: 'reopen.md 退件內容（唯讀）', path: `models/${name}/reopen.md`});
   files.forEach(f => f.onSave = loadOverview);
@@ -753,6 +756,7 @@ function renderModelHead() {
       ${m.motion ? `<dt>動作的檔案</dt><dd><code>${esc(m.motion.file)}</code> ${m.motion.file === 'motion.py' ? '外形通過後，AI 接著寫' : '外形通過後，你在 Blender 做（要打開哪個檔案，寫在製作紀錄裡）'} ${m.motion.exists ? '' : '<span class="tag">還沒有</span>'}</dd>` : ''}
       <dt>步驟</dt><dd>${m.steps === null ? '<span class="help">沒有設定（舊規格，照原本的方式檢查）</span>' : Object.entries(m.steps).map(([k, w]) => `<span class="tag">${esc(OV.steps.names[k] || k)}：${esc(OV.steps.who[w] || w)}</span>`).join(' ') || '只做粗模'}</dd>
       <dt>風格</dt><dd>${m.style ? `<span class="tag">${esc(m.style)}</span>` : '沒有指定，照 spec.md 寫的做'} <span class="help">在 spec.json 的 <code>style</code> 改，可以寫：${Object.entries(OV.steps.styles).map(([k, s]) => `${esc(k)}（${esc(s.name)}）`).join('、')}</span></dd>
+      ${m.character ? '<dt>種類</dt><dd><span class="tag">角色</span> <span class="help">AI 會另外拿到角色的做法和審查標準</span></dd>' : ''}
       <dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
       <dt>發布</dt><dd>${relText(m.released)}</dd></dl>
     ${m.todo.length ? `<div class="notice">${m.todo.join('、')} 還有【】沒填，AI 會照著範本文字做，請先填好。</div>` : ''}
@@ -771,6 +775,9 @@ function renderModelHead() {
         <div class="row push"><button class="b p" onclick="release()">發布</button>
           <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
     </div>
+    ${m.person ? `<div class="card"><h3>產生人物（不用 AI）</h3>
+      <p class="help">先在下方「person.json 人物設定」寫性別、年齡、身高、頭髮、衣服，存檔後按「產生人物」。會用 Blender 的 MPFB 外掛做出一個穿好衣服的人，當成這個模型的高模，來源和授權也會填好；原本的高模會搬到 _old，不會刪除。要先安裝外掛和素材包，方法在 docs/characters.md。</p>
+      <div class="row"><button class="b p" onclick="cmd({cmd: 'person', name: CUR_MODEL})">產生人物</button><button class="b" onclick="cmd({cmd: 'person', list: true})">列出可以選的頭髮、衣服、皮膚</button></div></div>` : ''}
     ${m.inputs ? '<div class="card" id="m-inputs"></div>' : ''}
     <div class="card"><div class="card-head"><h3>參考圖（給 AI 看的，不會放進遊戲）</h3><span class="spacer"></span>${pickButton('ref', '.png,.jpg,.jpeg,.webp')}</div>
     ${m.refs.length ? `<div class="shots">${m.refs.map(r => `<figure><img src="${refUrl(m.name, r.file)}" alt="${esc(r.file)}" onclick="zoom(this.src)">
@@ -896,7 +903,7 @@ async function addCheck(model, inputId) {
 let N_STEPS = {};
 const newSource = () => document.querySelector('[name=n-source]:checked').value;
 function openNewModel() {
-  N_STEPS = {}; renderSteps();
+  N_STEPS = {}; $('n-char').checked = false; renderSteps();
   $('n-style').innerHTML = '<option value="">不指定（照 spec.md 寫的做）</option>' + Object.entries(OV.steps.styles).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)}</option>`).join('');
   $('n-style-pics').innerHTML = Object.entries(OV.steps.styles).filter(([, s]) => s.picture).map(([k, s]) =>
     `<figure data-style="${esc(k)}"><button type="button" aria-label="選${esc(s.name)}" onclick="$('n-style').value = this.parentNode.dataset.style; styleTip()"><img src="/style/${encodeURIComponent(k)}?t=${TOKEN}" alt=""></button><figcaption>${esc(s.name)} <a href="#" onclick="zoom(this.closest('figure').querySelector('img').src); return false">放大</a></figcaption></figure>`).join('');
@@ -905,7 +912,13 @@ function openNewModel() {
 function styleTip() {
   const s = OV.steps.styles[$('n-style').value];
   document.querySelectorAll('#n-style-pics figure').forEach(f => f.classList.toggle('on', f.dataset.style === $('n-style').value));
-  $('n-style-tip').textContent = s ? s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。';
+  const who = $('n-char').checked, tip = who && s && s.char_tip;       // 角色有自己的建議，沒寫就用一般的
+  $('n-style-tip').textContent = (s ? tip || s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。');
+  if (who) $('n-style-tip').insertAdjacentHTML('beforeend', '\n<button type="button" class="b" onclick="characterSteps()">照角色常用的勾步驟</button>');
+}
+function characterSteps() {       // 寫實的人用現成人體素材當高模（見 agents/model-styles.md），其他風格從頭做
+  const real = $('n-style').value === 'realistic' && newSource() === 'script';
+  N_STEPS = real ? {high: 'asset', retopo: '', uv: '', texture: 'script', rig: '', anim: ''} : {rig: '', anim: ''}; renderSteps();
 }
 function pickSteps(preset) { N_STEPS = {}; OV.steps.presets[preset][1].forEach(k => N_STEPS[k] = ''); renderSteps(); }
 function toggleStep(k, on) { if (on) N_STEPS[k] = ''; else delete N_STEPS[k]; renderSteps(); }
@@ -919,7 +932,7 @@ function renderSteps() {
   $('n-steps-help').textContent = Object.keys(N_STEPS).length ? '工具會照勾選的項目檢查：勾了沒做、沒勾卻做了，都不會過。' : '都不勾：只做模型的形狀和顏色。';
 }
 async function newModel() {
-  try { const r = await api('/api/newmodel', {steps: N_STEPS, style: $('n-style').value, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
+  try { const r = await api('/api/newmodel', {steps: N_STEPS, style: $('n-style').value, character: $('n-char').checked, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
     $('dlg-new').close(); await loadOverview(); pickModel(r.created); goTab('models');
   } catch (e) { alert(e.message); }
 }

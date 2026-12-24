@@ -147,7 +147,8 @@ def describe():
         if o.type == 'MESH':
             p = [o.matrix_world @ v.co for v in o.data.vertices]
             out.append({'name': o.name, 'vertices': len(p), 'parent': o.parent.name if o.parent else None, 'origin': [round(x, 4) for x in o.matrix_world.translation],
-                        'min': [round(min(v[i] for v in p), 4) for i in range(3)], 'max': [round(max(v[i] for v in p), 4) for i in range(3)]})
+                        'min': [round(min(v[i] for v in p), 4) for i in range(3)], 'max': [round(max(v[i] for v in p), 4) for i in range(3)],
+                        'groups': [g.name for g in o.vertex_groups]})
     return out
 
 

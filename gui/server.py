@@ -100,7 +100,7 @@ def shots_spec_path():
     return p if inside(p, p0) and p.suffix == '.json' else None
 
 
-MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md')
+MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md', 'person.json')
 MODEL_READONLY = ('build_model.py', 'motion.py', 'reopen.md')
 
 
@@ -387,7 +387,7 @@ def overview():
     uses = c.get('uses_models', [])
     import model_steps as S              # gates/model_steps.py（協調器已經把 gates/ 加進搜尋路徑）
     out['steps'] = {'names': S.STEPS, 'who': S.WHO, 'presets': {k: [v[0], v[1]] for k, v in S.PRESETS.items()},
-                    'styles': {k: {'name': v['name'], 'tip': v['tip'], 'picture': style_picture(O, k) is not None} for k, v in O.model_styles().items()},
+                    'styles': {k: {'name': v['name'], 'tip': v['tip'], 'char_tip': v['char_tip'], 'picture': style_picture(O, k) is not None} for k, v in O.model_styles().items()},
                     'choices': {src: {k: S.choices(k, src) for k in S.STEPS} for src in O.SOURCES}}
     models = []
     for name in model_names():
@@ -402,7 +402,7 @@ def overview():
         mf = O.motion_file(d)
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
-        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
+        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'character': O.is_character(d), 'person': (d / 'person.json').exists(), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
@@ -596,12 +596,16 @@ def do_cmd(b):
             raise ValueError('排隊的模型名稱不正確')
         args = ['model', *names] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args), names)}
-    if cmd in ('model', 'lab', 'release', 'unrelease'):
+    if cmd == 'person' and b.get('list'):
+        return {'started': True, 'id': start_job(['person', '--list'], 'person --list')}
+    if cmd in ('model', 'lab', 'release', 'unrelease', 'person'):
         if not (isinstance(name, str) and NAME_RE.match(name) and name in model_names()):
             raise ValueError('模型名稱不正確')
     if cmd == 'model':
         args = ['model', name] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args), [name])}
+    if cmd == 'person':                       # 照 person.json 產生寫實的人，不用 AI
+        return {'started': True, 'id': start_job(['person', name], f'person {name}', [name])}
     if cmd in ('code', 'run'):
         args = [cmd] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args))}
@@ -716,6 +720,11 @@ SPEC_JSON = {
     ]
 }
 
+# 角色的檢查上限：道具的上限對人來說太低。ASSET 是用現成人體素材做的（身體、衣服、鞋子、頭髮、眼睛各有自己的圖片，髮絲和衣服的 UV 會重疊）
+CHARACTER_CHECKS = {'max_triangles': 15000, 'max_materials': 12, 'max_meshes': 24}
+CHARACTER_ASSET = {'max_triangles': 26000, 'max_materials': 8, 'max_meshes': 8, 'max_texture': 2048, 'max_uv_overlap': 0.35}
+CHARACTER_VIEW = {"name": "7-face", "dir": [0.3, 0.1, 1], "dist": 0.9, "target": [0, "【眼睛的高度】", 0], "describe": "【臉的近看應該看到什麼】"}
+
 
 def new_model(b):
     name = (b.get('name') or '').strip()
@@ -731,6 +740,12 @@ def new_model(b):
         if style not in O.model_styles():
             raise ValueError(f'沒有「{style}」這種風格')
         spec = {k: v for key, val in spec.items() for k, v in ([(key, val), ('style', style)] if key == 'source' else [(key, val)])}      # 寫在 source 後面
+    who = bool(b.get('character'))
+    person = who and style == 'realistic' and source == 'script' and spec['steps'].get('high') == 'asset'
+    if who:
+        spec = {k: v for key, val in spec.items() for k, v in ([('character', True), (key, val)] if key == 'steps' else [(key, val)])}
+        spec['checks'], spec['views'] = dict(CHARACTER_ASSET if person else CHARACTER_CHECKS), [*spec['views'], CHARACTER_VIEW]
+        spec['contract']['collision'] = False          # 會動的角色，碰撞通常由遊戲程式放一個膠囊，不用模型做
     bad = O.step_problems(spec)
     if bad:
         raise ValueError('\n'.join(bad))
@@ -746,6 +761,9 @@ def new_model(b):
     if {'manual', 'asset'} & set(spec['steps'].values()):
         import model_steps as S
         write_text(d / 'inputs' / S.SOURCES_MD, SOURCES_MD.format(title=title, head=S.SOURCES_HEAD))
+    if person:
+        import person as PN                            # gates/person.py
+        write_text(d / PN.FILE, json.dumps(PN.START, ensure_ascii=False, indent=2) + '\n')
     if b.get('add_to_uses'):
         uses = list(cfg().get('uses_models', []))
         if name not in uses:

@@ -133,6 +133,13 @@ try:
     check('風格示範圖：自己加的、自己改掉的風格沒有圖，一樣可以選', {k: s['picture'] for k, s in own.items()} == {'lowpoly': True, 'cartoon': False, 'realistic': True, 'clay': False} and http_status('/style/cartoon')[0] == 404
           and api('/api/newmodel', {'name': 'gm6', 'style': 'clay'})[0] == 200, own)
     mine.unlink() if old_mine is None else mine.write_text(old_mine, 'utf-8')
+    api('/api/newmodel', {'name': 'gm7', 'style': 'cartoon', 'character': True, 'steps': {'rig': 'script', 'anim': 'script'}})
+    api('/api/newmodel', {'name': 'gm8', 'style': 'realistic', 'character': True, 'steps': {'high': 'asset', 'retopo': 'script', 'uv': 'script', 'texture': 'script'}})
+    s7, s8 = (json.loads((PJ / 'models' / n / 'spec.json').read_text('utf-8')) for n in ('gm7', 'gm8'))
+    who = {m['name']: (m['character'], m['person']) for m in api('/api/overview')[1]['models']}
+    check('新增模型：標成角色會寫進規格、上限放寬、多一張臉的近看；用現成人體素材的還會放好人物設定；沒標的跟以前一樣', s7['character'] is s8['character'] is True and s7['contract']['collision'] is False and s4['contract']['collision'] is True and 'character' not in s4 and s4['checks'] == gspec['checks'] and len(s4['views']) == 6
+          and len(s7['views']) == 7 and s7['checks']['max_triangles'] == 15000 and s8['checks']['max_texture'] == 2048 and O.step_problems(s8) == [] and who['gm4'] == (False, False) and who['gm7'] == (True, False) and who['gm8'] == (True, True), (s7, s8, who))
+    check('人物設定可以在介面改；產生人物只收已經有的模型', api('/api/file', {'path': 'models/gm8/person.json', 'content': '{}'})[0] == 200 and api('/api/cmd', {'cmd': 'person', 'name': 'nope'})[0] == 400)
     code_, _ = api('/api/file', {'path': 'models/gm3/inputs/SOURCES.md', 'content': 'x'})
     check('介面可以改 inputs/SOURCES.md，不能改 inputs/ 的其他檔案', code_ == 200 and api('/api/file', {'path': 'models/gm3/inputs/a.md', 'content': 'x'})[0] == 403)
     rm(PJ / 'models' / 'gm3')

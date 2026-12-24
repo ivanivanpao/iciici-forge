@@ -27,7 +27,7 @@
 
 第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
 
-**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
+**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
 
 ## 怎麼下指令
 
@@ -62,10 +62,23 @@
    - `source`：`script` 由 AI 寫腳本，`manual` 由使用者在 Blender 做。
    - `style`：風格代號，空字串是不指定。`steps`：要多做的步驟，例如 `{'uv': 'script', 'texture': 'asset'}`。可以填什麼，看 [docs/conventions.md](docs/conventions.md) 的「風格」和「可選步驟」。
    - `add_to_uses`：遊戲會用到就填 `True`。
+   - `character`：是角色（人、動物）才加 `'character': True`，AI 會另外拿到角色的做法和審查標準。道具不要加。見下面「做角色」。
 2. 把 `models/<名稱>/spec.md`、`spec.json` 裡的【】填完，請使用者看過。尺寸單位是公尺，Y 向上。
 3. `model <名稱> --dry-run --rounds 1`：先乾跑，確認流程會動。還沒有 `build_model.py` 時關卡不會過，這是正常的。
 4. 問過之後 `model <名稱>`（`--rounds N` 限制輪數；寫多個名稱就排隊做）。
 5. 通過後 `lab <名稱>` 給使用者看，他說可以才 `release <名稱>`。`--allow-dry-run` 只供測試工具用，不要加。
+
+### 做角色（人、動物）
+
+順序跟「做一個模型」一樣，只多這幾點，細節看 [docs/characters.md](docs/characters.md)：
+
+- 建立時加 `'character': True`。要會動，`steps` 加 `'rig': 'script', 'anim': 'script'`，並在 `spec.json` 的 `contract.animations` 寫動作名稱。
+- 低面數（`lowpoly`）、卡通（`cartoon`）可以讓 AI 從頭做。
+- **寫實（`realistic`）的人不要叫 AI 從頭做**，試過像假人。`steps` 寫 `{'high': 'asset', 'retopo': 'script', 'uv': 'script', 'texture': 'script', 'rig': 'script', 'anim': 'script'}`，再用現成的人體素材產生：
+  1. `person --list`：看有哪些頭髮、衣服、皮膚可以選。說缺少 MPFB 或素材包時，請使用者照 docs/characters.md 安裝，不要自己下載。
+  2. 照使用者要的樣子改 `models/<名稱>/person.json`（性別、年齡、身高、頭髮、衣服）。
+  3. `person <名稱>`：產生 `inputs/high.blend`，填好來源和授權，舊的搬到 `inputs/_old/`。不叫 AI。有印出授權的提醒，要轉告使用者。
+  4. 請使用者用 Blender 打開 `inputs/high.blend` 看過，再問要不要跑 `model`。
 
 ### 寫遊戲程式
 

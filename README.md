@@ -87,6 +87,7 @@ setx GUT_DIR "C:\你的路徑\Gut-9.7.1\addons\gut"
 - Godot 要指向檔名帶 `_console` 的那一個，否則讀不到它的輸出。
 - `GUT_DIR` 指向解壓縮後裡面的 `addons\gut` 資料夾。新增專案時會複製一份進你的遊戲（授權檔也一起）。
 - 要匯出成執行檔的話，在 Godot 選單「編輯器 > 管理匯出範本」下載跟你的 Godot 同版本的範本（下載約 1.4 GB，做遊戲時用不到）。
+- 想做**寫實的人**，要另外在 Blender 安裝免費的 MPFB 外掛和素材包，見 [docs/characters.md](docs/characters.md)。其他模型用不到。
 - Godot、Blender 不想用環境變數，也可以在專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先於環境變數）。
 
 > 電腦裡如果設了環境變數 `ANTHROPIC_API_KEY`，`claude -p` 會改用它，變成按 API 用量計費。用訂閱就不要設。詳見 [docs/claude-code.md](docs/claude-code.md)。
@@ -145,6 +146,7 @@ git pull
 | [CLAUDE.md](CLAUDE.md) | 給 AI 看的操作說明：要做什麼、下哪個指令、沒過怎麼辦、哪些要先問你 |
 | [docs/usage.md](docs/usage.md) | 介面與所有指令的用法：做模型、發布、做遊戲、退件、跑測試 |
 | [docs/rules.md](docs/rules.md) | 各角色能看能改什麼、保護機制、停止規則 |
+| [docs/characters.md](docs/characters.md) | 做角色：三種風格的做法、寫實的人怎麼產生、試過的方法 |
 | [docs/conventions.md](docs/conventions.md) | 資料夾結構、模型與遊戲的約定、鏡頭清單 shots.json 格式 |
 | [docs/claude-code.md](docs/claude-code.md) | 協調器怎麼呼叫 Claude Code、登入與計費、審查結果格式、各角色選模型 |
 | [docs/limitations.md](docs/limitations.md) | 已知限制 |
