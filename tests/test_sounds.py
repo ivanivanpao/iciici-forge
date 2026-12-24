@@ -167,6 +167,8 @@ r = subprocess.run([PY, str(SB / 'gates' / 'export_gate.py'), '--game', str(play
 check('匯出後播著音樂也開得起來、關得掉', r.returncode == 0, r.stdout + r.stderr)
 c = O.credits_text(GAME)
 check('CREDITS.txt：有音樂的作者、網址、授權，合成的有註明，也有 Godot 的授權', all(x in c for x in ('Ann', 'https://example.org/song', 'CC-BY-4.0', '工具合成', 'Juan Linietsky', 'FreeType')), c[:800])
+save(now[0], {**now[1], 'source': {}}); c = O.credits_text(GAME); save(*now)
+check('CREDITS.txt：發布之後把清單上的來源清掉，還是列得出發布時的來源（以前會當掉）', 'https://example.org/song' in c and 'CC-BY-4.0' in c, c[:400])
 tpl = Path(os.environ.get('APPDATA', '/nonexistent')) / 'Godot' / 'export_templates' / '4.8.stable'
 if tpl.is_dir():
     rc, out = orch('export')

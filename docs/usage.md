@@ -202,7 +202,7 @@ python orchestrator.py model axe                         # 真的跑
 
 - `model axe`：對 `models/axe/` 跑模型迴圈
 - `--dry-run`：AI 的部分用假回覆，關卡是真的跑（不消耗訂閱額度，但**這種通過不能發布**）
-- `--rounds N`：最多幾輪（不寫用 `model_max_rounds`）；分外形、動作兩段的，每一段各算各的
+- `--rounds N`：最多幾輪，至少 1（不寫用 `model_max_rounds`）；分外形、動作兩段的，每一段各算各的
 
 結束後看 `workspace/model-axe-<時間>/REPORT.md`。
 
@@ -243,6 +243,7 @@ python orchestrator.py release axe      # 你滿意了才發布
 
 ```
 python orchestrator.py add-check "斧頭刀口要與握柄平行，不是垂直" --model axe
+python orchestrator.py add-check --model axe -- "-Z 方向不能有東西"      # 規則開頭是「-」時，前面加 --
 ```
 
 （`--model axe`：存進這個模型專屬的清單；不加就是存進遊戲的清單。寫法要「看圖就能判斷」，不要寫「要好看」。）

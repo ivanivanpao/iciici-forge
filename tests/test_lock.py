@@ -72,6 +72,8 @@ check('S2 鎖：編號被別的程式拿去用（啟動時間對不上）→ 判
 put_lock()
 rc, out = orch('add-check', 'a')
 check('S2 鎖：編號和啟動時間都對 → 還在跑，擋下', rc == 4 and LOCK.exists(), out)
+rc, out = orch('import', 'axe', 'nope.glb', '--list-clips')
+check('只列出動作（import --list-clips）不改東西：工作在跑時也能用', rc == 3 and '沒有匯入' in out, (rc, out))
 put_lock(host='別台電腦')
 rc, out = orch('add-check', 'a')
 check('S2 鎖：別台電腦留下的 → 判斷不出來，不清，請你確認', rc == 4 and '別台電腦' in out and '.lock' in out and LOCK.exists(), out)

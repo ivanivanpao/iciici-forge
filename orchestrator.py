@@ -89,7 +89,16 @@ def merge_config(base, over):
 def load_config(p):
     """專案 p 實際使用的設定 = templates/flow.config.json（預設值）＋ 專案的 flow.config.json（你的設定）"""
     base = json.loads((TEMPLATES / 'flow.config.json').read_text('utf-8')) if (TEMPLATES / 'flow.config.json').exists() else {}
-    return merge_config(base, json.loads((p / 'flow.config.json').read_text('utf-8')))
+    f = p / 'flow.config.json'
+    try:
+        own = json.loads(f.read_text('utf-8-sig'))
+    except json.JSONDecodeError as e:
+        raise ValueError(f'設定檔 {f} 的第 {e.lineno} 行附近寫錯了（{e.msg}）。常見的是少了逗號或引號，或最後一項後面多了逗號。請用記事本打開修好')
+    except UnicodeDecodeError:
+        raise ValueError(f'設定檔 {f} 不是 UTF-8 編碼，讀不懂。請用記事本打開，「另存新檔」的編碼選 UTF-8')
+    if not isinstance(own, dict):
+        raise ValueError(f'設定檔 {f} 最外層要是物件 {{…}}')
+    return merge_config(base, own)
 
 
 def agent_md(name):
@@ -287,7 +296,10 @@ def git(*args, cwd=None):
 
 def read(p, default=''):
     p = Path(p)
-    return p.read_text('utf-8') if p.exists() else default
+    try:
+        return p.read_text('utf-8-sig') if p.exists() else default       # utf-8-sig：有些程式存檔時會在最前面多放一個看不見的記號（BOM），要略過
+    except UnicodeDecodeError:
+        raise ValueError(f'{rel(p)} 不是 UTF-8 編碼，讀不懂。請用記事本打開，「另存新檔」的編碼選 UTF-8')
 
 
 def sha256(p):
@@ -491,7 +503,8 @@ def recover_note():
     changed, keep = recover_protect()
     if changed:
         log('上次中途被停止，來不及還原：已把這些受保護的檔案改回停止前的內容：' + '、'.join(changed))
-        log(f'  改回來之前的版本存在 {rel(keep)}（如果那是你停止後自己改的，從那裡拿回來）')
+        if keep:                                     # 都是被刪掉的，就沒有「改回來之前的版本」
+            log(f'  改回來之前的版本存在 {rel(keep)}（如果那是你停止後自己改的，從那裡拿回來）')
     return changed, keep
 
 
@@ -1359,6 +1372,12 @@ def code_review(diff, task_text, cwd, dry, slot):
 # =====================================================================
 # 模型工坊：關卡 1A
 # =====================================================================
+def real_name(name):
+    """硬碟上真正的資料夾名稱。Windows 的檔名不分大小寫，打 swat 也找得到 Swat；但紀錄、鎖都用名稱比對，要統一成同一個寫法"""
+    have = [d.name for d in MODELS.iterdir() if d.is_dir()] if MODELS.is_dir() else []
+    return name if name in have else next((n for n in have if n.lower() == name.lower()), name)
+
+
 def model_dir(name):
     d = MODELS / name
     if not d.is_dir() or not (d / 'spec.json').exists():
@@ -2572,7 +2591,7 @@ def sound_list():
     if not sounds_on():
         return []
     try:
-        return clean_sounds(json.loads(sounds_file().read_text('utf-8'))['sounds'])
+        return clean_sounds(json.loads(read(sounds_file()))['sounds'])
     except (KeyError, TypeError, json.JSONDecodeError) as e:
         raise ValueError(f'sounds/sounds.json 的格式不對：{type(e).__name__}: {e}')
 
@@ -3315,7 +3334,8 @@ def credits_text(game):
     L = [f'{PNAME}', '', '== 音效 Sounds ==', '']
     for s in sound_list():
         f, r = sound_audio(s['name']), sound_released(s['name'])
-        src = r['source'] if f and sha256(f) != r['sha256'] else s['source']       # 換了音檔但還沒發布：遊戲裡還是舊的，要列舊的來源
+        old = r and (sound_source_problems(s) or f and sha256(f) != r['sha256'])   # 換了音檔但還沒發布（遊戲裡還是舊的），或清單的來源被清掉了：列發布時記下的來源
+        src = r['source'] if old else s['source']
         t = src.get('type')
         L += [f"{s['name']}（{s['when']}）" if s['when'] else s['name']]
         L += ['  由開發工具合成，沒有使用外部素材'] if t == 'synth' else [f"  {SOUND_SOURCES[t][0]}", *(f"  {SOUND_FIELDS[k]}：{src[k]}" for k in SOUND_FIELDS if src.get(k) and k != 'receipt')]
@@ -4500,7 +4520,7 @@ def feedback_apply(args):
         if i['type'] == 'scenario':
             f = acceptance_dir() / f"{i['name']}.gd"
             old = git(*['show', f"{st['commit']}:./acceptance/{i['name']}.gd"])
-            if f.exists() != bool(i['replaces']) or (f.exists() and (old[0] != 0 or read(f).strip() != old[1].strip())):
+            if f.exists() != bool(i['replaces']) or (f.exists() and (old[0] != 0 or read(f).strip() != old[1].lstrip('\ufeff').strip())):
                 raise RuntimeError(f"acceptance/{i['name']}.gd 在整理意見之後改過，請重新整理意見")
             new[f] = scenario_code(i)
     have = {p.stem for d in (acceptance_dir(), PROJECT / 'test' / 'scenarios') for p in d.glob('*.gd')} | {f.stem for f in new}
@@ -4563,12 +4583,15 @@ def feedback_state():
 
 
 def cmd_add_check(args):
+    text = ' '.join(args.text.split())               # 清單一條一行
+    if not text:
+        sys.exit('規則是空的，沒有加入。')
     p = (MODELS / args.model / 'checklist.md') if args.model else (P / 'checks' / 'visual-checklist.md')
     if args.model:
         model_dir(args.model)
     with user_write(p), p.open('a', encoding='utf-8') as f:
-        f.write(f"\n- {args.text}（{datetime.date.today()} 加入）")
-    log('已加入驗收清單：', rel(p), '←', args.text)    # rel：模型資料夾設在工具資料夾外面也能顯示
+        f.write(f"\n- {text}（{datetime.date.today()} 加入）")
+    log('已加入驗收清單：', rel(p), '←', text)    # rel：模型資料夾設在工具資料夾外面也能顯示
 
 
 def cmd_new_project(args):
@@ -4591,6 +4614,12 @@ def cmd_use(args):
     log(f'目前專案：{args.name}')
 
 
+def rounds_number(v):
+    if not re.fullmatch(r'\d+', v) or int(v) < 1:
+        raise argparse.ArgumentTypeError(f'輪數要是 1 以上的整數，收到 {v}')
+    return int(v)
+
+
 def main():
     ap = argparse.ArgumentParser(description='iciici Forge：遊戲開發自動流程協調器（模型工坊 → 發布 → 遊戲整合）')
     common = argparse.ArgumentParser(add_help=False)
@@ -4599,13 +4628,13 @@ def main():
     np_ = sub.add_parser('new-project'); np_.add_argument('name'); np_.add_argument('--game', default='game', help='遊戲資料夾名稱（預設 game）')
     np_.add_argument('--path', help='專案要放的資料夾（完整路徑，空的或還不存在的）；不寫就放在 projects/<專案名>/')
     sub.add_parser('use').add_argument('name')
-    m = sub.add_parser('model', parents=[common]); m.add_argument('name', nargs='+', help='模型名稱；寫多個就照順序排隊做'); m.add_argument('--rounds', type=int); m.add_argument('--dry-run', action='store_true')
+    m = sub.add_parser('model', parents=[common]); m.add_argument('name', nargs='+', help='模型名稱；寫多個就照順序排隊做'); m.add_argument('--rounds', type=rounds_number); m.add_argument('--dry-run', action='store_true')
     for k in ('lab', 'unrelease'):
         sub.add_parser(k, parents=[common]).add_argument('name')
     rl = sub.add_parser('release', parents=[common]); rl.add_argument('name'); rl.add_argument('--allow-dry-run', action='store_true')
     sub.add_parser('status', parents=[common])
     for k in ('code', 'run'):
-        r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=int); r.add_argument('--dry-run', action='store_true')
+        r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=rounds_number); r.add_argument('--dry-run', action='store_true')
     sub.add_parser('gates', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), default='placeholder', help='placeholder 用方塊（預設）、real 用已發布的模型')
     sub.add_parser('export', parents=[common])
     sub.add_parser('play', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), help='placeholder 方塊版、real 真模型版；不寫就是最近通過的那一版')
@@ -4647,12 +4676,16 @@ def dispatch(a):
         set_project(name)
     except ValueError as e:
         sys.exit(f"{e}。\n現有的專案：{'、'.join(project_names()) or '（沒有）'}")
+    if a.cmd in ('model', 'lab', 'release', 'unrelease', 'person', 'import') and a.name:
+        a.name = real_name(a.name) if isinstance(a.name, str) else [real_name(n) for n in a.name]
+    if a.cmd == 'add-check' and a.model:
+        a.model = real_name(a.model)
     log(f'專案：{name}')
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
            'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person, 'import': cmd_import, 'find': cmd_find}[a.cmd]
-    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
+    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list) or (a.cmd == 'import' and a.list_clips):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
     if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
         with JobLock(f"{a.cmd} {getattr(a, 'verdict', None) or a.action}", name):

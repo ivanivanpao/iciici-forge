@@ -21,7 +21,7 @@ args = sys.argv[sys.argv.index('--') + 1:]
 src, out, spec_file = [Path(a).resolve() for a in args[:3]]
 stage = args[3] if len(args) > 3 else 'full'
 inputs = Path(args[4]).resolve() if len(args) > 4 else spec_file.parent / 'inputs'
-spec = json.loads(spec_file.read_text('utf-8'))
+spec = json.loads(spec_file.read_text('utf-8-sig'))
 steps = spec.get('steps')                    # None：沒有 steps 的舊規格，照舊檢查
 clips = spec['contract'].get('animations') or {} if 'anim' in (steps or {}) and stage != 'shape' else {}
 

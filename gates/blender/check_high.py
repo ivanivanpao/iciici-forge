@@ -118,7 +118,7 @@ def main():
                      'materials': [m.name for m in o.data.materials if m]})
     out = {'objects': info, 'triangles': sum(i['triangles'] for i in info)}
     if len(args) > 3 and high:
-        glb, spec, shot = Path(args[3]).resolve(), json.loads(Path(args[4]).read_text('utf-8')), Path(args[5]).resolve()
+        glb, spec, shot = Path(args[3]).resolve(), json.loads(Path(args[4]).read_text('utf-8-sig')), Path(args[5]).resolve()
         had = set(bpy.context.scene.objects)
         bpy.ops.import_scene.gltf(filepath=str(glb))
         low = [o for o in bpy.context.scene.objects if o not in had and o.type == 'MESH' and not o.name.split('.')[0].endswith(('-colonly', '-convcolonly'))]

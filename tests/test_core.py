@@ -160,6 +160,49 @@ for n in ('model-box-20260101-000000', 'model-box-20260101-000000-2', 'model-box
     rm(PJ / 'workspace' / n)
 rm(wa); rm(wb)
 
+# ---------- 檔案寫壞、編碼不同、名稱大小寫不同 ----------
+gone, snap = PJ / 'gone.md', O.PROTECT_DIR / 'snapshot'
+(snap / 'files').mkdir(parents=True); (snap / 'files' / '0.bin').write_bytes(b'old'); (snap / 'manifest.json').write_text(json.dumps({str(gone): '0.bin'}), 'utf-8')
+got = O.recover_note()
+check('上次中途被停止、受保護的檔案是被刪掉的：照樣放回來，下一個工作開得起來', got == (['projects/t/gone.md'], None) and gone.read_bytes() == b'old', got)
+gone.unlink()
+raw = CFG_FILE.read_text('utf-8')
+CFG_FILE.write_text(raw.replace('"max_rounds"', 'max_rounds"', 1), 'utf-8'); rc, out = orch('status')
+line_ = next(i for i, l in enumerate(raw.splitlines(), 1) if '"max_rounds"' in l)
+check('設定檔寫壞了：說是哪個檔案、第幾行', rc != 0 and 'flow.config.json' in out and f'第 {line_} 行' in out and 'Traceback' not in out, out)
+CFG_FILE.write_bytes('{"notify_cmd": "通知"}'.encode('cp950')); rc, out = orch('status')
+check('設定檔不是 UTF-8：說怎麼改', rc != 0 and 'flow.config.json' in out and '記事本' in out and 'Traceback' not in out, out)
+CFG_FILE.write_text(raw, 'utf-8-sig'); rc, out = orch('status')
+check('設定檔開頭有 BOM：照常能用', rc == 0, out)
+CFG_FILE.write_text(raw, 'utf-8')
+bs = PJ / 'models' / 'box' / 'spec.json'; spec_was = bs.read_bytes(); bs.write_bytes(b'\xef\xbb\xbf' + spec_was)
+import game_gate as GG
+sf = TMP / 'shots-bom.json'; sf.write_text('{"shots": [{"name": "a", "scenario": "start", "describe": "x"}]}', 'utf-8-sig')
+check('spec.json、shots.json 開頭有 BOM：照常能用', O.spec_problems(bs.parent) == [] and not any('格式不對' in e for e in GG.load_shots(GAME, sf)[1]), (O.spec_problems(bs.parent), GG.load_shots(GAME, sf)))
+bs.write_bytes(spec_was)
+odd = TMP / 'odd.md'; odd.write_bytes('任務'.encode('cp950'))
+try:
+    O.read(odd); said = ''
+except ValueError as e:
+    said = str(e)
+check('你寫的檔案不是 UTF-8：說是哪個檔案、怎麼改', 'odd.md' in said and 'UTF-8' in said and '記事本' in said, said)
+
+rc, out = orch('model', 'BOX', '--rounds', '1', '--dry-run')
+check('模型名稱的大小寫打得不一樣：紀錄用資料夾真正的名稱，之後找得到', O.latest_model_run('box') is not None and not any(p.name.startswith('model-BOX') for p in (PJ / 'workspace').iterdir()) and '模型 box' in out, out[-400:])
+ok_ = PJ / 'workspace' / 'model-box-20990101-000000'; ok_.mkdir(); (ok_ / 'status.json').write_text(json.dumps({'state': 'approved', 'dry_run': True}), 'utf-8')
+rc, out = orch('release', 'Box')
+check('發布時大小寫打得不一樣：找得到那一次的紀錄（這裡是乾跑通過的，所以說不能發布）', rc != 0 and 'dry-run' in out, out)
+rm(ok_)
+check('沒有這個模型：名稱原樣，照舊說找不到', O.real_name('nope') == 'nope' and O.real_name('BOX') == 'box')
+n_ = len(list((PJ / 'workspace').iterdir()))
+bad = [orch('model', 'box', '--dry-run', '--rounds', v)[0] for v in ('0', '-1', 'x')] + [orch('code', '--dry-run', '--rounds=0')[0]]
+check('輪數寫 0、負數或不是數字：不開始（以前寫 0 會變成跑預設的輪數）', bad == [2] * 4 and len(list((PJ / 'workspace').iterdir())) == n_, bad)
+vc_ = PJ / 'checks' / 'visual-checklist.md'; before = vc_.read_bytes()
+rc, out = orch('add-check', '  ')
+check('add-check 空白的規則：不加入', rc != 0 and vc_.read_bytes() == before, out)
+rc, out = orch('add-check', '--model', 'BOX', '--', '-刀口要\n平行')
+check('add-check 規則可以用「-」開頭，換行併成一行', rc == 0 and '\n- -刀口要 平行（' in (PJ / 'models' / 'box' / 'checklist.md').read_text('utf-8'), out)
+
 # 給 AI 看的操作說明（CLAUDE.md）：指令和參數要跟工具實際有的一樣，新增模型的那一行要真的能用
 guide = (REAL / 'CLAUDE.md').read_text('utf-8')
 cli = lambda *a: subprocess.run([PY, str(SB / 'orchestrator.py'), *a, '--help'], cwd=SB, capture_output=True, text=True, encoding='utf-8', env=ENV, timeout=60).stdout

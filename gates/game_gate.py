@@ -19,7 +19,7 @@ SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文
 def load_shots(game, spec):
     """讀鏡頭清單，回傳 (截圖清單, 錯誤清單)"""
     try:
-        shots = json.loads(spec.read_text('utf-8'))['shots']
+        shots = json.loads(spec.read_text('utf-8-sig'))['shots']
         bad = [f'第 {i} 筆的 {k} 沒寫或格式不對' for i, s in enumerate(shots, 1) for k in ('name', 'scenario')
                if not (isinstance(s.get(k), str) and SHOT_NAME_RE.match(s[k]))]
     except OSError:

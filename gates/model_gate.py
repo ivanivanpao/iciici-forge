@@ -249,7 +249,7 @@ def main():
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json', 'bake.json', 'high.json', 'high.png', 'high.blend'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)
-    spec = for_stage(json.loads(Path(a.spec).read_text('utf-8')), a.stage)
+    spec = for_stage(json.loads(Path(a.spec).read_text('utf-8-sig')), a.stage)
     shape = Path(a.shape).resolve() / 'model.glb' if a.shape else None
     home = Path(a.home or Path(a.spec).parent).resolve()
     res = {'ok': False, 'errors': [], 'failed_checks': [], 'passed_checks': [], 'stats': None, 'shots': [], 'violations': []}
