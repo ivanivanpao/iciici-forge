@@ -28,6 +28,8 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
 (async () => {
   const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); }, r = {};
   await wait(() => OV && document.querySelector('.mcard'));
+  const intro = $('intro'); r.intro = [!!intro && !intro.hidden, $('intro-on').checked]; if (intro) intro.click(); await wait(() => !$('intro')); r.introGone = !$('intro');
+  $('intro-on').click(); r.introOff = localStorage.getItem('gdf-intro'); $('intro-on').click();
   r.tabs = [...document.querySelectorAll('#nav button')].map(b => b.dataset.tab);
   r.env = [...document.querySelectorAll('#env .tag')].map(x => x.textContent + (x.classList.contains('ok') ? '+' : '-'));
   r.stages = [...document.querySelectorAll('.stage')].map(x => x.innerText.replace(/\\s+/g, ' ').trim());
@@ -58,6 +60,11 @@ try:
         except urllib.error.HTTPError as e:
             return e.code, None
     check('#4 執行紀錄裡的網頁檔不會被提供出去；報告照常看得到', http_status('/ws/lab/t.html')[0] == 404 and http_status('/ws/lab/t.md')[0] == 200, http_status('/ws/lab/t.html'))
+    check('logo、啟動動畫：網頁拿得到；資料夾裡的其他檔案、外面的檔案拿不到', [http_status(f'/brand/{f}', token_q=False) for f in ('logo.png', 'icon.png', 'intro.mp4')] == [(200, 'image/png'), (200, 'image/png'), (200, 'video/mp4')]
+          and http_status('/brand/LICENSE.md')[0] == 404 and http_status('/brand/..%2Fserver.py')[0] == 404 and http_status('/brand/../server.py')[0] in (403, 404) and '__START__' not in html, None)
+    with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/brand/intro.mp4', headers={'Range': 'bytes=4-7'})) as part:
+        got = (part.status, part.read(), part.headers.get('Content-Range'))
+    check('啟動動畫可以分段讀取（瀏覽器播影片會跳著讀）', got[:2] == (206, b'ftyp') and got[2].startswith('bytes 4-7/'), got)
     ov = json.loads(urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/api/overview', headers={'X-Token': token})).read())
     refm = {m['name']: m['refs'] for m in ov['models']}
     check('#13 介面總覽列出模型的參考圖', refm.get('refcar') == [{'file': 'ref.png', 'skip': None}] and refm.get('box') == [], refm)
@@ -220,6 +227,7 @@ try:
     r = json.loads(html_.unescape(m_[1])) if m_ else {}
     check('S4 網頁打得開、沒有任何錯誤', r and r['errors'] == [], r.get('errors') if r else dom[-1500:])
     r = r or dict.fromkeys(('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved', 'tabs', 'env', 'stages', 'model', 'boxHead', 'manualHead', 'manualFiles', 'code', 'run', 'order', 'pick', 'queue', 'settings'), '')
+    check('啟動動畫：打開就播，點一下就進主畫面；設定頁可以關，預設開', r.get('intro') == [True, True] and r.get('introGone') is True and r.get('introOff') == 'off', {k: r.get(k) for k in ('intro', 'introGone', 'introOff')})
     check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型', r['model'] == 'box', r['model'])
     check('素材的欄位：一個檔案一組；換到別的模型再回來，沒存的修改還在；存檔後可以開工', r['srcNames'] == ['wood.png'] and r['srcLicense'] == '' and r['noInputs'] is True and r['srcKept'] == 'CC0' and r['srcSaved'] and r['srcSaved']['problems'] == []
           and r['srcSaved']['rows']['wood.png']['license'] == 'CC0', {k: r[k] for k in ('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved')})

@@ -27,6 +27,8 @@ GUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 TOKEN = secrets.token_urlsafe(24)
+START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
+BRAND = {'logo.png': 'image/png', 'icon.png': 'image/png', 'intro.mp4': 'video/mp4'}       # gui/brand/ 裡提供給網頁的檔案
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')     # 模型名稱：英數字、底線、連字號
 ALLOWED_HOSTS = set()                                          # 啟動後依實際埠號填入
 
@@ -805,6 +807,16 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _send_part(self, data, ctype):
+        """送檔案，支援分段讀取（Range）：瀏覽器播影片時會跳過用不到的部分，只要求後面那一段"""
+        m = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range') or '')
+        if not m:                                     # 沒要求分段，或是用不到的寫法：整個送
+            return self._send(200, data, ctype, {'Accept-Ranges': 'bytes'})
+        a, b = int(m[1]), min(int(m[2] or len(data)), len(data) - 1)
+        if a > b:
+            return self._send(416, b'', ctype, {'Content-Range': f'bytes */{len(data)}'})
+        self._send(206, data[a:b + 1], ctype, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{len(data)}'})
+
     def _guard(self, need_token=True, token_in_query=False):
         if self.headers.get('Host') not in ALLOWED_HOSTS:
             self._send(403, {'error': 'Host 不允許'}); return False
@@ -826,8 +838,18 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/':
             if not self._guard(need_token=False):
                 return
-            html = (GUI / 'index.html').read_text('utf-8').replace('__TOKEN__', TOKEN)
+            html = (GUI / 'index.html').read_text('utf-8').replace('__TOKEN__', TOKEN).replace('__START__', START)
             return self._send(200, html, 'text/html; charset=utf-8')
+        if u.path.startswith('/brand/'):              # logo 和啟動動畫，不是機密，不用 token
+            if self._guard(need_token=False):
+                name = u.path[7:]
+                try:
+                    self._send_part((GUI / 'brand' / name).read_bytes(), BRAND[name]) if name in BRAND else self._send(404, {'error': '找不到'})
+                except ConnectionError:               # 影片還沒傳完就按了跳過
+                    pass
+                except OSError:
+                    self._send(404, {'error': '找不到'})
+            return
         if u.path.startswith('/ws/'):
             return self._serve_ws(unquote(u.path[4:]))
         if u.path.startswith('/style/'):              # 風格的示範圖；圖片無法帶標頭，所以 token 放網址
@@ -1000,6 +1022,7 @@ def main():
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
     a = ap.parse_args()
+    ThreadingHTTPServer.request_queue_size = 64       # 預設只讓 5 個連線排隊；網頁一打開會同時要影片、圖片和資料，超過就被拒絕
     srv = None
     for port in range(a.port, a.port + 20):           # 埠號被占用就往後找
         try:

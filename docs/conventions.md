@@ -12,7 +12,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── orchestrator.py             ← 協調器（所有指令的入口）
 ├── gui.bat                     ← 雙擊啟動圖形化介面
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
-├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁）
+├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、brand/ logo 和啟動動畫）
 ├── requirements.txt            ← 需要的 Python 套件（目前沒有）
 ├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
 ├── gates/

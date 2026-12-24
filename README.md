@@ -156,3 +156,7 @@ git pull
 - 審查者是 AI，會漏看；最後一關一定是你親自看、親自玩。
 
 其他限制見 [docs/limitations.md](docs/limitations.md)。
+
+## 授權
+
+工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。
