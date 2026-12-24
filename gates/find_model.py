@@ -32,7 +32,9 @@ RIGGED = {'rigged', 'rig', 'rigged-character', 'riggedcharacter', 'mixamo'}
 FAMOUS = ('super mario', 'mario', 'luigi', 'zelda', 'pokemon', 'pikachu', 'sonic the hedgehog', 'kirby', 'minecraft', 'fortnite', 'roblox', 'among us', 'overwatch', 'league of legends',
           'genshin', 'genshin impact', 'honkai', 'elden ring', 'dark souls', 'hollow knight', 'undertale', 'fnaf', 'five nights at freddys', 'warhammer', 'final fantasy', 'resident evil', 'halo', 'naruto', 'dragon ball',
           'goku', 'one piece', 'luffy', 'demon slayer', 'attack on titan', 'evangelion', 'gundam', 'hatsune miku', 'doraemon', 'totoro', 'ghibli', 'hello kitty', 'sailor moon', 'jojo', 'chainsaw man',
-          'jujutsu kaisen', 'star wars', 'marvel', 'spiderman', 'spider man', 'iron man', 'batman', 'superman', 'disney', 'mickey mouse', 'harry potter', 'hogwarts', 'transformers', 'shrek', 'lego')
+          'jujutsu kaisen', 'star wars', 'marvel', 'spiderman', 'spider man', 'iron man', 'batman', 'superman', 'disney', 'mickey mouse', 'harry potter', 'hogwarts', 'transformers', 'shrek', 'lego',
+          # 《龍與地下城》和它專有的怪物。不收 dnd：很多普通的哥布林、寶箱也會標，會誤擋
+          'dungeons and dragons', 'dungeons dragons', 'dungeon and dragons', 'beholder', 'mind flayer', 'illithid', 'displacer beast', 'githyanki', 'githzerai', 'umber hulk', 'yuan ti', 'carrion crawler')
 FILLER = {'low', 'poly', 'lowpoly', 'model', 'models', 'the', 'and', 'with', 'for', 'game', 'ready', 'asset', 'assets', 'stylized', 'cartoon', 'realistic', 'simple', 'cute', 'old', 'free'}   # 太常見，拿來比對素材包會全部都中
 
 

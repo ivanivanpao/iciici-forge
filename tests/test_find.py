@@ -64,6 +64,9 @@ check('授權、作者、面數照網站的資料填；查不到的面數是空�
 check('網站的文字和網址先整理過：會弄壞表格的字、不是那個網站的網址都不留', name['Low Poly Barrel']['author'] == '小-明' and name['Robot Barrel']['url'].startswith('https://sketchfab.com/models/') and not any('..' in c['id'] for c in got), name['Robot Barrel']['url'])
 check('知名作品提醒授權可疑；AI 做的會標出來；普通的沒有提醒', '授權可疑' in name['Barrel of Pikachu']['warns'][0] and 'AI 做的' in name['Robot Barrel']['warns'][0] and name['Low Poly Barrel']['warns'] == [], [c['warns'] for c in got])
 check('知名作品：一般的字不會誤判', FM.famous('Marble halogen lamp', ['legolas-free', 'sonicwall'], '') == [] and FM.famous('Hero', ['starwars'], '') and FM.famous('Hero', [], 'my fan art of X'))
+dnd = [('Animated Beholder (Dungeons & Dragons)', []), ('Eye Monster', ['dungeons-and-dragons']), ('Eye Monster', ['dungeonsanddragons']), ('Dungeon and dragons board game', []), ('Mind Flayer', []), ('Yuan-Ti', [])]
+usual = [('Dungeon', []), ('Goblin', ['dnd', 'dungeon', 'dragon']), ('Dragon Dungeon Door', ['fantasy', 'monster']), ('Bestiary - Dungeon Monsters Kit', [])]
+check('知名作品：《龍與地下城》和它專有的怪物會提醒；一般的地城、龍、哥布林不會', all(FM.famous(n, t, '') for n, t in dnd) and not any(FM.famous(n, t, '') for n, t in usual), [(n, FM.famous(n, t, '')) for n, t in dnd + usual])
 check('Poly Haven：不相關的（分數低）不列，標成可以自動下載', name['Barrel 01']['auto'] and name['Barrel 01']['license'] == 'CC0' and 'Far' not in name)
 check('Quaternius：每一包的授權分開核對，CC0 和 QAL 都列，查不到的不列；知道有沒有動作', name['Medieval Props']['pack'] == 7 and name['Medieval Props']['moves'] is False and name['Medieval Props']['formats'] == ['FBX', 'glTF'] and 'Cars' not in name
       and gone['quaternius'] == {'查不到授權': 1}, gone)
