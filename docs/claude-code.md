@@ -75,5 +75,7 @@ Claude Code 會自動讀工作資料夾和所有上層資料夾的 `CLAUDE.md`�
 | `game_dev` | 遊戲開發者 |
 | `game_visual` | 遊戲視覺審查者 |
 | `game_code` | 遊戲程式審查者 |
+| `feedback` | 試玩意見整理者 |
+| `find` | 找模型的助手（只想關鍵字、挑選，可以用便宜的模型） |
 
 查找順序：`models.<代號>` → 沒填（`null`）就用 `model` → 再沒填就用 Claude Code 預設。每次呼叫時終端機會印出該角色用的是哪個模型。

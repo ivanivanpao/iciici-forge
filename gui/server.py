@@ -308,8 +308,11 @@ def start_import(b):
             raise ValueError('請選一個模型，並填最多幾個三角形')
         return {'created': name, 'id': start_job(['import', name, *fewer], f'import {name}', [name])}
     import import_model as IM
-    f = Path(str(b.get('file') or '')).name
-    if batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
+    f, found = Path(str(b.get('file') or '')).name, b.get('found')
+    if found:                                                  # 找模型挑的，工具自己下載：不用選檔
+        if not re.fullmatch(r'find-[\d-]+:\d{1,2}', str(found)) or not O.found_item(found)['auto']:
+            raise ValueError('這一個不能自動下載，請到它的網頁下載後再選檔案')
+    elif batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
         raise ValueError('請先選擇模型檔')
     if not NAME_RE.match(name):
         raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
@@ -326,9 +329,9 @@ def start_import(b):
             return {'exists': name}
     else:
         new_model({**{k: b.get(k) for k in ('name', 'title', 'style', 'character', 'add_to_uses')}, 'source': 'manual'})
-    args = ['import', name, str(IMPORTS[batch] / f), *fewer, *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
+    args = ['import', name, *([f'--found={found}'] if found else [str(IMPORTS[batch] / f)]), *fewer, *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
             '--by', 'longest' if b.get('by') == 'longest' else 'height', *(['--keep-place'] if b.get('place') is False else []), *(['--no-collision'] if b.get('collision') is False else []), *(['--replace'] if b.get('replace') else [])]
-    return {'created': name, 'id': start_job(args, f'import {name}', [name], lambda: drop_import(batch))}
+    return {'created': name, 'id': start_job(args, f'import {name}', [name], None if found else lambda: drop_import(batch))}
 
 
 def model_dir(name):
@@ -730,6 +733,13 @@ def do_cmd(b):
         if act not in ('synth', 'check', 'release') or not orch().SOUND_NAME_RE.match(str(name)):
             raise ValueError('音效的參數不正確')
         return run_quick(['sound', act, name] + (['--recipe', str(b.get('recipe')), '--seed', str(int(b.get('seed') or 0))] if act == 'synth' else []))
+    if cmd == 'find':                         # 找現成的模型；ai 才會用到額度
+        text, faces = ' '.join(str(b.get('text') or '').split()).lstrip('-'), b.get('faces')
+        if not 1 <= len(text) <= 200:
+            raise ValueError('請寫要找什麼（200 字以內）')
+        if faces is not None and (type(faces) is not int or not 20 <= faces <= 10000000):
+            raise ValueError('最多幾個面要填 20 到 10000000 的整數')
+        return {'started': True, 'id': start_job(['find', text, *([] if b.get('ai') else ['--no-ai']), *([f'--faces={faces}'] if faces else [])], 'find ' + text)}
     if cmd == 'export':
         return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
@@ -883,7 +893,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'run'
+        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'find' if d.name.startswith('find-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
                      'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -988,6 +998,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/job':
                 since = int(q.get('since', 0))
                 return self._send(200, job_info(q.get('id'), since))
+            if u.path == '/api/find':                    # 最近一次找模型的結果
+                pdir()
+                return self._send(200, {'found': orch().find_latest()})
             if u.path == '/api/runs':
                 return self._send(200, list_runs())
             if u.path == '/api/run':
@@ -1009,9 +1022,9 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(404, {'error': '找不到'})
         p = (ws / rel).resolve()
-        if not inside(p, ws) or not p.is_file() or p.suffix not in ('.png', '.md', '.json'):
+        if not inside(p, ws) or not p.is_file() or p.suffix not in ('.png', '.jpg', '.webp', '.md', '.json'):
             return self._send(404, {'error': '找不到'})
-        ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8'}.get(p.suffix, 'image/png')
+        ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg', '.webp': 'image/webp'}.get(p.suffix, 'image/png')
         self._send(200, p.read_bytes(), ctype)
 
     def _serve_picture(self, kind, rel):

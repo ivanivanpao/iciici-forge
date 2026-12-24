@@ -31,7 +31,7 @@ shots_md = (Path.cwd() / 'shots.md').read_text('utf-8') if tools == 'Read' and (
 style_md = (Path.cwd() / 'style.md').read_text('utf-8') if tools == 'Read' and (Path.cwd() / 'style.md').exists() else None
 with open(os.environ['FAKE_LOG'], 'a', encoding='utf-8') as f:
     f.write(json.dumps({'mode': mode, 'tools': tools, 'allowed': allowed, 'cwd': os.getcwd(), 'hook': hook, 'excludes': excludes,
-                        'rules': os.environ.get('FLOW_GUARD_RULES'), 'retry': retry, 'prompt': prompt, 'files': files, 'shots_md': shots_md, 'style_md': style_md}, ensure_ascii=False) + '\n')
+                        'rules': os.environ.get('FLOW_GUARD_RULES'), 'retry': retry, 'strict': '--strict-mcp-config' in args, 'prompt': prompt, 'files': files, 'shots_md': shots_md, 'style_md': style_md}, ensure_ascii=False) + '\n')
 
 
 def review(verdict, defects, body='## 我最不確定的 3 件事\n- （假的審查者）'):
@@ -126,6 +126,9 @@ if mode == 'acceptEdits':                       # 開發者
         time.sleep(120)
     print('## 這一輪做了什麼\n- （假的開發者）')
 elif prompt.startswith('# 角色：試玩意見整理者'):   # 測試把要回的內容依序放在 FAKE_FB 資料夾，一次拿走一份
+    f = sorted(Path(os.environ['FAKE_FB']).glob('*.md'))[0]
+    print(f.read_text('utf-8')); f.unlink()
+elif prompt.startswith('# 角色：找模型的助手'):   # 一樣從 FAKE_FB 一次拿走一份
     f = sorted(Path(os.environ['FAKE_FB']).glob('*.md'))[0]
     print(f.read_text('utf-8')); f.unlink()
 elif tools == 'Read':                            # 視覺審查者

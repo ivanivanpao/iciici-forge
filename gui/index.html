@@ -201,6 +201,7 @@ audio{height:34px;max-width:100%}
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .shots figure{margin:0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel-2)}
 .shots img{width:100%;display:block;cursor:zoom-in;background:#0b0c0e}
+#fd-list .shots img{height:170px;object-fit:contain}
 .shots figcaption{padding:7px 10px;font-size:12px;border-top:1px solid var(--line)}
 
 /* 下方輸出面板 */
@@ -351,7 +352,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
           <button class="b" onclick="askFeedback()">重新整理（用 AI）</button></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="openImport()">匯入模型</button><button class="b" onclick="openNewModel()">＋ 新增模型</button></div>
+        <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="openFind()">找現成的模型</button><button class="b" onclick="openImport()">匯入模型</button><button class="b" onclick="openNewModel()">＋ 新增模型</button></div>
         <div id="ov-models"></div>
       </div>
     </div>
@@ -365,6 +366,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
         <div class="list" id="m-list"></div>
         <button class="b" style="width:100%;justify-content:center" onclick="openNewModel()">＋ 新增模型</button>
         <button class="b" style="width:100%;justify-content:center;margin-top:8px" onclick="openImport()">匯入模型</button>
+        <button class="b" style="width:100%;justify-content:center;margin-top:8px" onclick="openFind()">找現成的模型</button>
         <div class="card" style="margin-top:14px"><h3>排隊做多個模型</h3>
           <p class="help">照勾選的順序，一次做一個。沒過的會記下原因、繼續下一個；<b>不會自動發布</b>。</p>
           <div id="q-pick"></div>
@@ -496,10 +498,20 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   <p class="help">現在的 source.blend 會搬到 _old 資料夾，不會刪除。做好之後要重新通過檢查才能發布。</p>
   <div class="row"><button class="b p" onclick="makeFewer()">開始</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
+<dialog id="dlg-find" style="width:min(1080px,94vw)">
+  <h2>找現成的模型</h2>
+  <div class="row"><input type="text" id="fd-text" maxlength="200" style="flex:1;min-width:240px" placeholder="例如 低面數的木桶" onkeydown="if (event.key === 'Enter') event.preventDefault()">
+    最多 <input type="number" id="fd-faces" min="20" step="100" style="width:100px" placeholder="不限"> 個面</div>
+  <div class="row" style="margin-top:8px"><button class="b p" id="fd-ai" onclick="findModel(true)">請 AI 找（會用到額度）</button><button class="b" id="fd-plain" onclick="findModel(false)">直接搜尋（不用 AI，寫英文比較準）</button>
+    <button class="b" onclick="this.closest('dialog').close()">關閉</button><span class="muted" id="fd-msg"></span></div>
+  <p class="help">會查 Poly Haven、Sketchfab、Quaternius，只列 CC0 和 CC BY 的。授權、作者、面數是程式從網站查的，查不到就寫不確定。挑一個匯入之後，一樣要通過檢查、你看過並發布。</p>
+  <div id="fd-list"></div>
+</dialog>
 <dialog id="dlg-imp">
   <h2>匯入模型</h2>
+  <div class="notice" id="i-found" hidden></div>
   <div class="form" style="grid-template-columns:120px 460px">
-    <label>模型檔</label><div><button class="b" onclick="$('i-files').click()">選擇檔案</button> <span id="i-picked" class="muted" style="margin-left:8px">還沒選</span>
+    <label>模型檔</label><div><button class="b" id="i-pick" onclick="$('i-files').click()">選擇檔案</button> <span id="i-picked" class="muted" style="margin-left:8px">還沒選</span>
       <input type="file" id="i-files" multiple hidden accept=".glb,.gltf,.fbx,.obj,.blend,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga,.bmp,.tif,.tiff" onchange="pickImport()">
       <div class="help">.glb、.gltf、.fbx、.obj、.blend。旁邊有另外的貼圖、.mtl、.bin，就一起選。原始檔不會被改。</div></div>
     <label>代號（英文）</label><input type="text" id="i-name" placeholder="例如 chair">
@@ -1005,13 +1017,22 @@ async function newModel() {
 // ---------- 匯入模型 ----------
 const MODEL_EXT = /\.(glb|gltf|fbx|obj|blend)$/i;
 let IMP = [];                                          // 選好的檔案
-function openImport(name) {
+let FOUND = null;                                      // 從「找現成的模型」挑的那一個；auto 的由工具下載，不用選檔
+function openImport(name, found) {
+  FOUND = found || null; $('i-found').hidden = !FOUND; $('i-pick').disabled = !!(FOUND && FOUND.auto);
   const m = name && OV.models.find(x => x.name === name);
   IMP = []; $('i-files').value = ''; $('i-picked').textContent = '還沒選'; $('i-msg').textContent = ''; $('i-go').disabled = false;
   for (const k of ['title', 'size', 'source', 'author', 'license']) $('i-' + k).value = '';
   $('i-mine').checked = $('i-char').checked = false; importMine();
   $('i-name').value = name || ''; $('i-name').disabled = $('i-title').disabled = $('i-char').disabled = $('i-uses').disabled = !!m;
   document.querySelector('[name=i-use][value=game]').checked = document.querySelector('[name=i-by][value=auto]').checked = true; $('i-faces').value = ''; importUse();
+  if (FOUND) {
+    const id = FOUND.name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 40);
+    $('i-name').value = id; $('i-source').value = `「${FOUND.name}」${FOUND.url}`; $('i-author').value = FOUND.author; $('i-license').value = FOUND.license;
+    if (FOUND.auto) $('i-picked').textContent = '按匯入後，工具會從 Poly Haven 下載';
+    $('i-found').innerHTML = (FOUND.auto ? '' : `先到 ${findLink(FOUND.url, '這個模型的網頁')} 下載（可以選的話選 glTF 或 GLB；是壓縮檔就先解開），再按「選擇檔案」。<br>`) +
+      '來源、作者、授權已經照網站填好，請確認跟網頁寫的一樣。' + FOUND.warns.map(w => '<br>注意：' + esc(w)).join('');
+  }
   $('dlg-imp').showModal();
 }
 function importUse() { $('i-fewer').style.display = document.querySelector('[name=i-use]:checked').value === 'fewer' ? '' : 'none'; }
@@ -1036,11 +1057,12 @@ function pickImport() {
 }
 async function importModel() {
   const main = IMP.filter(f => MODEL_EXT.test(f.name)), v = k => $('i-' + k).value.trim(), mine = $('i-mine').checked;
-  if (main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
+  const auto = FOUND && FOUND.auto;
+  if (!auto && main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
   if (!v('name')) return alert('請填代號');
   if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
   const fewer = document.querySelector('[name=i-use]:checked').value === 'fewer' ? fewerFields('i') : {}; if (!fewer) return;
-  const body = {...fewer, file: main[0].name, name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
+  const body = {...fewer, ...(auto ? {found: FOUND.ref} : {file: main[0].name}), name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
     character: $('i-char').checked, add_to_uses: $('i-uses').checked, mine, source: mine ? '' : v('source'), author: mine ? '' : v('author'), license: mine ? '' : v('license')};
   $('i-go').disabled = true;
   try {
@@ -1059,6 +1081,50 @@ async function importModel() {
     $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);
   } catch (e) { alert(e.message); }
   finally { $('i-go').disabled = false; $('i-msg').textContent = ''; }
+}
+
+// ---------- 找現成的模型 ----------
+const FD_SITES = {polyhaven: 'Poly Haven', sketchfab: 'Sketchfab', quaternius: 'Quaternius'};
+let FD = null, fdJob = '';                             // FD：最近一次的結果；fdJob：正在找的工作
+const findLink = (url, text) => /^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text);
+async function openFind() {
+  $('dlg-find').showModal(); $('fd-text').focus();
+  if (!fdJob) await loadFind();
+}
+async function loadFind() {
+  try { FD = (await api('/api/find')).found; } catch (e) { return flash($('fd-msg'), e.message, 'bad'); }
+  if (FD && !$('fd-text').value) { $('fd-text').value = FD.text; $('fd-faces').value = FD.faces || ''; }
+  renderFind();
+}
+function renderFind() {
+  if (!FD) { $('fd-list').innerHTML = ''; return; }
+  const cards = FD.items.map((c, i) => `<figure>${c.preview ? `<img src="${wsUrl(FD.run + '/previews/' + c.preview)}" alt="${esc(c.name)}" onclick="zoom(this.src)">` : '<div class="muted" style="padding:50px 0;text-align:center">沒有預覽圖</div>'}
+    <figcaption><b>${esc(c.name)}</b><br><span class="tag ok">${esc(c.license)}</span> <span class="tag">${FD_SITES[c.site]}</span><br>作者：${esc(c.author || '不確定')}<br>
+    ${Object.entries(c.facts).map(([k, v]) => esc(k + '：' + v)).join('，')}${c.why ? `<br>${esc(c.why)}` : ''}${c.warns.map(w => `<div class="notice">${esc(w)}</div>`).join('')}
+    <div class="row" style="margin-top:8px"><button class="b p" data-n="${i}" onclick="pickFound(+this.dataset.n)">匯入這個</button>${findLink(c.url, '看網頁')}</div>
+    ${c.auto ? '' : '<span class="muted">要自己到網頁下載</span>'}</figcaption></figure>`).join('');
+  const more = [...Object.entries(FD.failed).map(([s, why]) => `${FD_SITES[s]} 沒查成：${why}`),
+    ...Object.entries(FD.skipped).flatMap(([s, g]) => Object.entries(g).map(([why, n]) => `${FD_SITES[s]} 略過 ${n} 個：${why}`)), ...FD.notes];
+  $('fd-list').innerHTML = `<h3>「${esc(FD.text)}」找到 ${FD.items.length} 個</h3><p class="help">關鍵字：${esc(FD.queries.join('、'))}</p>` + (cards ? `<div class="shots">${cards}</div>` : '<p class="muted">沒有找到符合的，換個說法再試試。</p>') +
+    `<p class="help">這兩個網站不能用程式查，請自己看：${FD.links.map(l => `${findLink(l.url, '到 ' + l.site + ' 找')}（${esc(l.why)}）`).join('；')}。下載後按「匯入模型」。</p>` + more.map(x => `<p class="help">${esc(x)}</p>`).join('');
+}
+function pickFound(i) { const c = FD.items[i]; $('dlg-find').close(); openImport('', {...c, ref: `${FD.run}:${i + 1}`}); }
+async function findModel(ai) {
+  const text = $('fd-text').value.trim(), faces = $('fd-faces').value ? +$('fd-faces').value : null;
+  if (!text) return alert('請寫要找什麼，例如「低面數的木桶」');
+  const lock = on => { $('fd-ai').disabled = $('fd-plain').disabled = on; };
+  lock(true);
+  try {
+    fdJob = (await api('/api/cmd', {cmd: 'find', text, faces, ai})).id;
+    let j, last = '';
+    do {
+      await new Promise(r => setTimeout(r, 1000));
+      j = await api('/api/job?since=0&id=' + fdJob); last = j.lines.filter(l => l.trim()).pop() || last;
+      $('fd-msg').className = 'muted'; $('fd-msg').textContent = j.running ? last || '找尋中…' : '';
+    } while (j.running);
+    if (j.rc) alert(j.lines.filter(l => l.startsWith('沒有完成')).pop() || last); else await loadFind();
+  } catch (e) { alert(e.message); }
+  finally { fdJob = ''; lock(false); $('fd-msg').textContent = ''; }
 }
 
 // ---------- 試玩 ----------
@@ -1299,7 +1365,7 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩', feedback: '整理意見'};
+  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩', feedback: '整理意見', find: '找模型'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
     <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
@@ -1339,7 +1405,7 @@ function zoom(src) { $('zoom-img').src = src; $('zoom').showModal(); }
 // ---------- 設定 ----------
 // 每個欄位：[設定路徑, 標籤, 型別, 說明]；型別 text / num / bool / model / list
 const SLOTS = [['model_dev', '模型開發者'], ['model_visual', '模型視覺審查者'], ['model_code', '模型程式審查者'],
-  ['game_dev', '遊戲開發者'], ['game_visual', '遊戲視覺審查者'], ['game_code', '遊戲程式審查者'], ['feedback', '試玩意見整理者']];
+  ['game_dev', '遊戲開發者'], ['game_visual', '遊戲視覺審查者'], ['game_code', '遊戲程式審查者'], ['feedback', '試玩意見整理者'], ['find', '找模型的助手']];
 const FIELDS = [
   ['#', 'AI 模型（留空＝沿用上一層：角色 → 全部 → Claude Code 預設）'],
   ['model', '全部角色（預設）', 'model', '角色沒有單獨設定時用這個'],

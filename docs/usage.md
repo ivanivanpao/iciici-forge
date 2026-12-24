@@ -28,7 +28,7 @@
 | 分頁 | 能做什麼 |
 |---|---|
 | 總覽 | 模型、程式、組合三邊的狀態，「下一步」該做什麼（會提醒哪些檔案還有【】沒填、哪一版還沒試玩）；試玩，並決定要不要收下這一版。左下角「環境」顯示 Godot、Blender、GUT、Claude Code 找不找得到 |
-| ① 模型 | 新增模型（選 AI 寫腳本，或自己在 Blender 做）；編輯 spec.md／spec.json／checklist.md／human-feedback.md；選參考圖和素材圖片、填素材的來源和授權；做模型（可乾跑）；排隊做多個模型；開檢視器；發布／撤回；加規則 |
+| ① 模型 | 新增模型（選 AI 寫腳本，或自己在 Blender 做）；找現成的模型；匯入模型；編輯 spec.md／spec.json／checklist.md／human-feedback.md；選參考圖和素材圖片、填素材的來源和授權；做模型（可乾跑）；排隊做多個模型；開檢視器；發布／撤回；加規則 |
 | ② 程式 | 看程式能不能開始、過了沒；編輯 prompt.md／TASK.md／human-feedback.md／驗收清單／shots.json；寫程式（可乾跑）；只跑檢查；加規則 |
 | ③ 組合 | 看能不能組合、還缺什麼；組合（可乾跑）；用真模型只跑檢查；匯出執行檔 |
 | 音效 | 列出遊戲要用的聲音：用工具合成或選檔案、填來源和授權、檢查、試聽、發布 |
@@ -114,9 +114,35 @@ python orchestrator.py status
 - `script`（預設）：AI 寫 `build_model.py`，反覆改到通過。
 - `manual`：你在 Blender 做好，存成 `models/<名稱>/source.blend`。跑 `model` 時不叫模型 AI，只檢查一次並給視覺審查者看；沒過就在報告列出問題，由你改完再跑一次。
 
+**找現成的模型**：按「找現成的模型」，寫要什麼（例如「低面數的木桶」），需要的話填最多幾個面，再選一種：
+
+- **請 AI 找**：AI 把你的話變成英文關鍵字，程式去網站查，AI 再從查到的裡面挑最多 8 個並說明理由。一次叫 2～4 次 AI。
+- **直接搜尋**：不用 AI，直接拿你寫的字去查，照網站自己的排名列出來。寫英文比較找得到。
+
+每個候選有預覽圖、授權、作者、面數、有沒有骨架和動作、網頁連結；網站沒寫的會寫「不確定」。看好了按「匯入這個」，來源、作者、授權會自動填進匯入視窗，請對照網頁確認一次。之後跟匯入的模型一樣：檢查、你看過、發布。
+
+| 網站 | 怎麼查 | 檔案 |
+|---|---|---|
+| [Poly Haven](https://polyhaven.com) | 公開 API，全部 CC0 | 按匯入就自動下載（1k 貼圖） |
+| [Sketchfab](https://sketchfab.com) | 公開 API，只列 CC0 和 CC BY | 要登入，自己下載 |
+| [Quaternius](https://quaternius.com) | 讀素材包清單和每一包的授權，只列 CC0；一次是一整包 | 自己下載，解開後選一個模型檔 |
+| [Kenney](https://kenney.nl)、[Fab](https://www.fab.com) | 網站不准程式讀取，只給搜尋連結 | 自己看、自己下載 |
+
+- 授權由程式照網站的資料核對，不是 AI 說的。NC（不能商用）、ND（不能修改）、Sketchfab 的商店授權、Quaternius 的 QAL、作者標明不准給 AI 用的，都不列，並說明略過幾個。
+- 名稱或標籤像知名作品的會提醒「授權可疑」：上傳的人標 CC0，不代表他有權利授權。名單列不完，沒提醒不等於安全。
+- 工具不會替你登入，也不會繞過下載限制。AI 沒有任何工具，不能上網，也碰不到你的檔案。
+- 會連到上面前三個網站，送出去的只有關鍵字和工具名稱（iciici-forge）。
+
+```
+python orchestrator.py find "低面數的木桶"                       # 請 AI 找（會用到額度）
+python orchestrator.py find "wooden barrel" --no-ai --faces 3000   # 直接搜尋，最多 3000 個面
+python orchestrator.py import barrel --found 2                     # 匯入第 2 個（Poly Haven 的）
+python orchestrator.py import barrel "D:/下載/barrel.glb" --found 2   # 自己下載的，一樣自動填來源和授權
+```
+
 **匯入做好的模型**：網路上下載的、Tripo 或 Meshy 做的、自己在別的軟體做的，按「匯入模型」選檔案（`.glb`、`.gltf`、`.fbx`、`.obj`、`.blend`），不用先開 Blender。旁邊有另外的貼圖、`.mtl`、`.bin` 就一起選。
 
-1. 填代號、來源、作者、授權（自己做的勾「我自己做的」）。會寫進 `inputs/SOURCES.md`，匯出遊戲時列進 `CREDITS.txt`。
+1. 填代號、來源、作者、授權（自己做的勾「我自己做的」）。會寫進 `inputs/SOURCES.md`，匯出遊戲時列進 `CREDITS.txt`；CC BY 的會多附授權條款的網址，並註明改過。
 2. 填實際大小。網路上的模型單位常常不對，差 100 倍很常見；不填就照檔案原本的大小。
 3. 工具用 Blender 在背景轉檔，不用 AI：底部放到地板並置中、套用縮放、沒有材質的補灰色、太大的貼圖縮到上限、加一個簡單的碰撞外形，存成 `source.blend`。`spec.json` 的大小、碰撞、步驟、動作照量到的填。
 4. 看輸出列的提醒（面數超過上限、缺貼圖、動作改了名稱…），把 `spec.md`、`spec.json` 剩下的【】填好，按「檢查模型」。之後跟自己做的模型一樣：你看過、發布，遊戲才能用。

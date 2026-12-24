@@ -26,6 +26,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 │   ├── try_gate.py             ← 試跑試玩意見整理出來的情境草稿（只回報，不判定過關）
 │   ├── sound_gate.py、sound_probe.gd  ← 音檔檢查（在 Godot 裡量長度、音量、破音、開頭空白）
 │   ├── synth.py                ← 合成短音效
+│   ├── find_model.py           ← 到素材網站找現成的模型、核對授權（要連哪些網站、收哪些授權寫在這裡）
 │   ├── godot_licenses.gd       ← 匯出時拿 Godot 的授權文字
 │   ├── export_gate.py          ← 匯出成執行檔，並開一次確認
 │   └── guard.py                ← 改檔守門員（hook）：AI 開發者改不該改的檔案、或用 git 指令寫檔時，在執行之前就擋下
@@ -33,7 +34,8 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 │   ├── model-dev.md、motion-dev.md、reviewer-model-visual.md      ← 模型工坊用
 │   ├── model-steps.md          ← 每個可選步驟的做法，只把有勾的附給模型開發者
 │   ├── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
-│   └── feedback.md             ← 把試玩意見整理成驗收條件
+│   ├── feedback.md             ← 把試玩意見整理成驗收條件
+│   └── finder.md               ← 找現成模型時想關鍵字、挑選
 ├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、game/（最小的 Godot 遊戲）
 │                                  設定也拿它當預設值，你的設定少了哪項就用這裡的
 │
@@ -78,6 +80,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
             ├── <時間>/         ← 組合：同上；shots/r01-placeholder/ 是用方塊的截圖
             ├── sound-checks.json ← 每個音檔最近一次檢查的結果
             ├── feedback-<時間>/ ← 試玩意見：status.json（草稿和你的決定）、try/（試跑紀錄）、before/（改之前的驗收標準）、REPORT.md
+            ├── find-<時間>/    ← 找模型：status.json（候選）、previews/（預覽圖）、REPORT.md
             ├── export-<時間>/  ← 匯出的紀錄：export.log、run.log、export-result.json
             ├── queue-<時間>/   ← 模型排隊：status.json、REPORT.md（總表）
             ├── code-approved.json、game-approved.json  ← 最近一次通過的是哪一份程式、接合規格和模型

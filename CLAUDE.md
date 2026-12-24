@@ -18,7 +18,7 @@
 
 | 動作 | 指令 | 問的時候要說 |
 |---|---|---|
-| 會花 AI 額度的實跑 | `model`、`code`、`run`、`feedback`（整理意見） | 做什麼、最多幾輪。每一輪通常叫 2～3 次 AI，`feedback` 一次 1～4 次；有骨架或動作的模型分兩段，各算各的輪數 |
+| 會花 AI 額度的實跑 | `model`、`code`、`run`、`feedback`（整理意見）、`find`（找模型，沒加 `--no-ai`） | 做什麼、最多幾輪。每一輪通常叫 2～3 次 AI，`feedback` 一次 1～4 次，`find` 一次 2～4 次；有骨架或動作的模型分兩段，各算各的輪數 |
 | 發布、撤回模型 | `release`、`unrelease` | 先請使用者用 `lab` 看過；撤回會讓遊戲不能組合 |
 | 發布音效 | `sound release` | 先請使用者聽過 |
 | 收下或不要這一版遊戲 | `playtest good`、`change`、`reject`、`skip` | 先請使用者用 `play` 玩過；`good`、`change` 會合併進他的分支 |
@@ -27,7 +27,7 @@
 
 第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
 
-**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`、`import`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
+**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`、`import`、`find --no-ai`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
 
 ## 怎麼下指令
 
@@ -68,6 +68,18 @@
 3. `model <名稱> --dry-run --rounds 1`：先乾跑，確認流程會動。還沒有 `build_model.py` 時關卡不會過，這是正常的。
 4. 問過之後 `model <名稱>`（`--rounds N` 限制輪數；寫多個名稱就排隊做）。
 5. 通過後 `lab <名稱>` 給使用者看，他說可以才 `release <名稱>`。`--allow-dry-run` 只供測試工具用，不要加。
+
+### 找現成的模型
+
+使用者可以在介面按「找現成的模型」。你來做的話：
+
+1. `find "低面數的木桶"`：AI 想關鍵字、挑選，會用到額度，要先問。不想用額度就自己把要找的翻成英文，執行 `find "low poly wooden barrel" --no-ai`。要限制面數加 `--faces 3000`。
+2. 把候選唸給使用者聽：名稱、授權、作者、面數、「注意」和網址；預覽圖在 `workspace/find-<時間>/previews/`，用 Read 開來看。**由使用者挑，不要替他決定。** 寫「不確定」的就照實說不確定。
+3. 照「做一個模型」的第 1 步建立模型（`source` 填 `manual`），再執行 `import <名稱> --found 2`（第 2 個）。來源、作者、授權會自動填，請使用者確認。Poly Haven 的會自動下載；其他網站請使用者自己下載，再執行 `import <名稱> "<檔案>" --found 2`。
+4. 之後跟匯入的模型一樣，要通過檢查、使用者看過才發布。
+
+- 只列 CC0 和 CC BY。Kenney、Fab 不准程式讀取，只給搜尋連結。**不要自己去抓這些網站，也不要替使用者登入或下載。**
+- 有「授權可疑」的提醒要轉告使用者。
 
 ### 匯入使用者給的模型檔
 
@@ -121,6 +133,7 @@
 | `code` | `code-<時間>/` |
 | `run` | `<時間>/` |
 | `feedback` | `feedback-<時間>/` |
+| `find` | `find-<時間>/` |
 | `export` | `export-<時間>/` |
 
 細節在同一個資料夾：`messages/` 是每一輪 AI 說了什麼、檢查哪裡沒過，`shots/` 是截圖（用 Read 開來看），`status.json` 的 `state` 是結果。
