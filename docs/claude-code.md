@@ -58,12 +58,12 @@ Claude Code 會自動讀工作資料夾和所有上層資料夾的 `CLAUDE.md`�
 ```json
 "model": null,
 "models": {
-  "model_dev":    "claude-opus-5-5",
-  "model_visual": "claude-sonnet-5-5",
+  "model_dev":    "claude-opus-5-6",
+  "model_visual": "claude-sonnet-5-6",
   "model_code":   null,
-  "game_dev":     "claude-opus-5-5",
-  "game_visual":  "claude-sonnet-5-5",
-  "game_code":    "claude-sonnet-5-5"
+  "game_dev":     "claude-opus-5-6",
+  "game_visual":  "claude-sonnet-5-6",
+  "game_code":    "claude-sonnet-5-6"
 }
 ```
 
