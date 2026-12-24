@@ -27,7 +27,7 @@
 
 第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
 
-**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
+**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`、`import`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
 
 ## 怎麼下指令
 
@@ -68,6 +68,15 @@
 3. `model <名稱> --dry-run --rounds 1`：先乾跑，確認流程會動。還沒有 `build_model.py` 時關卡不會過，這是正常的。
 4. 問過之後 `model <名稱>`（`--rounds N` 限制輪數；寫多個名稱就排隊做）。
 5. 通過後 `lab <名稱>` 給使用者看，他說可以才 `release <名稱>`。`--allow-dry-run` 只供測試工具用，不要加。
+
+### 匯入使用者給的模型檔
+
+使用者可以在介面按「匯入模型」。你來做的話：先照「做一個模型」的第 1 步建立（`source` 填 `manual`），再執行 `import <名稱> "<檔案>" --source "來源" --author "作者" --license "授權" --size <公尺>`。不叫 AI，也不改原始檔。
+
+- 來源、作者、授權和實際大小要問使用者，不要自己猜；他自己做的加 `--mine`。
+- 已經有檔案時會停下。問過使用者再加 `--replace`，舊的搬到 `_old/`。
+- 印出來的提醒（面數超過上限、缺貼圖…）要轉告使用者。**不要自己調高上限**。
+- 之後照「做一個模型」的第 2 步繼續。
 
 ### 做角色（人、動物）
 

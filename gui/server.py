@@ -259,6 +259,69 @@ PICTURE_MAGIC = {'.png': b'\x89PNG\r\n\x1a\n', '.jpg': b'\xff\xd8\xff', '.jpeg':
 INPUT_MAX_BYTES = 40 * 1024 * 1024           # 素材圖片每張上限；參考圖的上限在協調器（REF_MAX_BYTES）
 
 
+# ---------- 匯入模型 ----------
+IMPORT_MAX_BYTES = 1024 * 1024 * 1024                          # 一次匯入的檔案加起來最多 1 GB
+IMPORTS = {}                                                   # 編號 → 選好的檔案放在哪個暫存資料夾；匯入結束就刪掉
+
+
+def receive_import(batch, name, size, stream):
+    """收一個從網頁選的檔案（模型檔，或跟它一起的貼圖、材質），直接寫到暫存資料夾，不整個讀進記憶體。batch 空的代表新的一批"""
+    import import_model as IM                                  # gates/import_model.py
+    from godot_common import own_temp
+    f = Path(str(name).replace('\\', '/')).name
+    if not f or f.startswith('.') or re.search(r'[<>:"|?*\x00-\x1f]', f) or Path(f).suffix.lower() not in IM.EXTS + IM.SIDE_EXTS:
+        raise ValueError(f"{f}：不收這種檔案。模型檔可以是 {'、'.join(IM.EXTS)}")
+    if batch and batch not in IMPORTS:
+        raise ValueError('這一批檔案已經不在了，請重新選擇檔案')
+    have = sum(p.stat().st_size for p in IMPORTS[batch].iterdir()) if batch else 0
+    if size <= 0 or have + size > IMPORT_MAX_BYTES:
+        raise ValueError(f'{f}：是空的，或全部加起來超過 {IMPORT_MAX_BYTES // 1024 ** 3} GB')
+    if not batch:
+        batch = secrets.token_hex(8); IMPORTS[batch] = own_temp('flow-gate-import-')
+    left = size
+    with (IMPORTS[batch] / f).open('wb') as o:
+        while left:
+            part = stream.read(min(left, 1 << 20))
+            if not part:
+                raise ValueError(f'{f}：檔案沒有傳完')
+            o.write(part); left -= len(part)
+    return {'batch': batch}
+
+
+def drop_import(batch):
+    from godot_common import drop_temp
+    d = IMPORTS.pop(batch, None)
+    if d:
+        drop_temp(d)
+
+
+def start_import(b):
+    """匯入模型：需要的話先建立模型，再用背景工作轉檔。同名的模型已經存在時，沒有 replace 就先不動，回傳 exists 讓網頁問你"""
+    O, batch, name = orch(), b.get('batch'), (b.get('name') or '').strip()
+    import import_model as IM
+    f = Path(str(b.get('file') or '')).name
+    if batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
+        raise ValueError('請先選擇模型檔')
+    if not NAME_RE.match(name):
+        raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
+    text, mine = {k: str(b.get(k) or '').strip() for k in ('source', 'author', 'license')}, bool(b.get('mine'))
+    if not mine and not all(text.values()):
+        raise ValueError('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」')
+    size = float(b['size']) if b.get('size') not in (None, '') else None
+    if size is not None and not 0.001 <= size <= 1000:
+        raise ValueError('大小要在 0.001 到 1000 公尺之間')
+    if O.max_jobs() == 1 and job_running():                    # 先看能不能開始，才不會建了模型卻沒有匯入
+        raise RuntimeError('有工作正在跑，等它結束再匯入')
+    if name in model_names():
+        if not b.get('replace'):
+            return {'exists': name}
+    else:
+        new_model({**{k: b.get(k) for k in ('name', 'title', 'style', 'character', 'add_to_uses')}, 'source': 'manual'})
+    args = ['import', name, str(IMPORTS[batch] / f), *(f'--{k}={v}' for k, v in text.items() if v), *(['--mine'] if mine else []), *([f'--size={size}'] if size else []),
+            '--by', 'longest' if b.get('by') == 'longest' else 'height', *(['--keep-place'] if b.get('place') is False else []), *(['--no-collision'] if b.get('collision') is False else []), *(['--replace'] if b.get('replace') else [])]
+    return {'created': name, 'id': start_job(args, f'import {name}', [name], lambda: drop_import(batch))}
+
+
 def model_dir(name):
     if name not in model_names():
         raise ValueError(f'找不到模型 {name}')
@@ -352,10 +415,10 @@ def save_sources(b):
 def inputs_state(O, d):
     """模型用到你或素材提供的檔案時：inputs/ 裡有什麼、還缺什麼；用不到是 None"""
     import model_steps as S
-    if not {'manual', 'asset'} & set((O.model_steps(d) or {}).values()):
+    if not {'manual', 'asset'} & set((O.model_steps(d) or {}).values()) and not (d / 'inputs' / S.SOURCES_MD).is_file():      # 匯入的模型沒有勾步驟，也要看得到來源和授權
         return None
     try:
-        steps = O.model_steps(d)
+        steps = O.model_steps(d) or {}
         files = [{'name': p.name, 'image': p.suffix.lower() in S.IMAGE_EXTS, 'v': int(p.stat().st_mtime)} for p in S.input_files(d) if p.name != S.SOURCES_MD]
         return {'files': files, 'rows': S.asset_rows(d), 'problems': S.input_problems(json.loads((d / 'spec.json').read_text('utf-8')), d), 'licenses': O.SOUND_LICENSES,
                 'pictures': steps.get('texture') in ('manual', 'asset') and O.source_kind(d) != 'manual', 'asset': 'asset' in steps.values()}
@@ -475,7 +538,8 @@ def child_env(**more):
     return dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', **more)
 
 
-def start_job(args, label, names=()):
+def start_job(args, label, names=(), after=None):
+    """在背景跑協調器的指令，回傳工作編號。after：跑完（或被停止）之後要做的事"""
     with LOCK:
         if CLOSING:
             raise RuntimeError('介面正在關閉，不能開始新的工作')
@@ -512,6 +576,8 @@ def start_job(args, label, names=()):
         p.wait()
         job['rc'] = p.returncode
         job['ended'] = datetime.datetime.now().isoformat(timespec='seconds')
+        if after:
+            after()
     threading.Thread(target=pump, daemon=True).start()
     return jid
 
@@ -981,6 +1047,9 @@ class H(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         try:
+            if u.path == '/api/import/upload':           # 模型檔可能很大：內容是檔案本身，不是 JSON
+                pdir(); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                return self._send(200, receive_import(q.get('batch'), q.get('name', ''), int(self.headers.get('Content-Length') or 0), self.rfile))
             b = self._body()
             if u.path == '/api/file':
                 p = resolve_file(b.get('path'), write=True)
@@ -1034,6 +1103,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'stopped': stop_job(b.get('id'))})
             if u.path == '/api/queue/remove':
                 return self._send(200, queue_remove(b.get('name')))
+            if u.path == '/api/import':
+                pdir()
+                return self._send(200, start_import(b))
             if u.path == '/api/newmodel':
                 return self._send(200, new_model(b))
             if u.path in ('/api/project/use', '/api/project/new'):

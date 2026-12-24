@@ -178,6 +178,29 @@ try:
     check('素材授權：拿掉一列；內容有 | 或換行、格式不對時不存', 'old.png' not in src.read_text('utf-8') and inp()['rows'] == {'wood.png': {'source': 'https://example.org/w', 'author': '小明', 'license': ''}}
           and [save({'wood.png': {'author': 'a|b'}}), save({'wood.png': {'author': 'a\nb'}}), save({'wood.png': {'x': 'a'}}), save([])] == [400] * 4, inp())
 
+    # ---------- 匯入模型 ----------
+    def upload(name, data, batch=''):
+        req = urllib.request.Request(f'http://127.0.0.1:{port}/api/import/upload?name={urllib.request.quote(name)}&batch={batch}', headers={'X-Token': token}, data=data)
+        try:
+            return json.loads(urllib.request.urlopen(req).read())
+        except urllib.error.HTTPError as e:
+            return e.code
+    obj = b'mtllib toy.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nusemtl red\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n'
+    up = upload('../toy.obj', obj); bid = up['batch'] if isinstance(up, dict) else ''
+    more = upload('toy.mtl', b'newmtl red\nKd 1 0 0\n', bid)
+    check('匯入模型：收得到模型檔和一起的材質檔；格式不收、是空的、編號不對都擋下', bid and more == {'batch': bid} and [upload('a.exe', b'x'), upload('a.glb', b''), upload('a.glb', b'x', 'nope')] == [400] * 3 and not list(SB.rglob('toy.obj')), (up, more))
+    imp = lambda **k: api('/api/import', {'batch': bid, 'file': 'toy.obj', 'name': 'toy', 'title': '玩具', 'size': '0.5', **k})
+    bad = [imp()[0], imp(mine=True, name='../x')[0], imp(mine=True, size='-1')[0], imp(mine=True, file='nope.obj')[0], imp(mine=True, name='')[0]]
+    check('匯入模型：沒填授權、名稱或大小不對、沒選檔案都擋下，沒有建立模型', bad == [400] * 5 and not (PJ / 'models' / 'toy').exists(), bad)
+    code_, r_ = imp(mine=True)
+    wait_for(lambda: not api('/api/job')[1]['running'], 120); j_ = api('/api/job')[1]
+    toy = json.loads((PJ / 'models' / 'toy' / 'spec.json').read_text('utf-8')); inp_ = next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'toy')
+    check('匯入模型：建好模型、轉好檔案、規格填好大小，模型頁看得到來源和授權', code_ == 200 and r_['created'] == 'toy' and j_['rc'] == 0 and inp_['has_source'] and inp_['source'] == 'manual' and toy['contract']['bbox_max'][1] == 0.5 and inp_['inputs']['rows']['toy.obj']['author'] == '自己', (r_, j_['lines'][-8:], toy))
+    check('匯入模型：用完的暫存檔會刪掉', wait_for(lambda: not list((TMP / 'temp').glob('flow-gate-import-*')), 10))
+    keep = (PJ / 'models' / 'toy' / 'source.blend').read_bytes(); bid = upload('toy.obj', obj)['batch']
+    check('匯入模型：同名的先問，沒有答應就不動', imp(mine=True)[1] == {'exists': 'toy'} and (PJ / 'models' / 'toy' / 'source.blend').read_bytes() == keep)
+    rm(PJ / 'models' / 'toy')
+
     # #23 名稱有引號、括號的資料夾（可能是 AI 建的）不會出現在介面上，避免變成網頁裡的程式碼
     bad_m, bad_r = PJ / 'models' / "x'),alert(1),('", PJ / 'workspace' / "r'),alert(1),('"
     bad_m.mkdir(); (bad_m / 'spec.json').write_text('{}', 'utf-8'); bad_r.mkdir()

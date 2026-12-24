@@ -43,7 +43,7 @@ from pathlib import Path
 if (_g := str(Path(__file__).resolve().parent / 'gates')) not in sys.path:
     sys.path.insert(1, _g)
 from godot_common import ANSI_RE, ERROR_RE, HEAP_CRASH, NO_CONSOLE, Leash, clean_temps, drop_temp, own_temp, rmtree, run_tree
-from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, set_asset_rows,
+from model_steps import (GLB_IMPORT, HIGH_FILE, IMAGE_EXTS, IMAGES_INSIDE, MOTION, SOURCES_HEAD, SOURCES_MD, STEPS, WHO, animation_problems, animations, asset_rows, given_high, high_fits, input_problems, limit_problems, limits as step_limits, set_asset_rows,
                          step_problems, steps_of, used_inputs)
 
 ROOT = Path(__file__).resolve().parent             # 工具本身
@@ -2776,6 +2776,100 @@ def cmd_person(args):
     return 0
 
 
+def import_steps(spec, r, mine):
+    """匯入的檔案裡有什麼，就勾什麼步驟"""
+    who, s = 'manual' if mine else 'asset', dict(steps_of(spec) or {})
+    if r['images']:
+        s.update(uv=who, **{'texture' if r['colored'] else 'bake': who})
+    if r['bones']:
+        s['rig'] = who
+    if r['clips']:
+        s['anim'] = who
+    return s
+
+
+def import_spec(spec, r, mine):
+    """匯入後把量到的內容填進規格。接合規格的大小還是範本的【】才填；你填過的不動"""
+    fit = person_box(spec, r)
+    if fit is spec:
+        return spec
+    c = {**fit['contract'], 'collision': r['collision']}
+    if r['clips']:
+        c['animations'] = {n: {'loop': v['loop'], 'seconds': [max(0.01, round(v['seconds'] - 0.05, 2)), round(v['seconds'] + 0.05, 2)]} for n, v in r['clips'].items()}
+    return {**fit, 'steps': import_steps(spec, r, mine), 'contract': c}
+
+
+def import_warnings(spec, r):
+    """匯入的模型跟規格的上限比，先說哪些檢查多半不會過。只提醒，不改上限"""
+    c, out = spec.get('checks') or {}, []
+    for k, v, what in (('max_triangles', r['triangles'], '三角形'), ('max_materials', r['materials'], '材質'), ('max_meshes', r['meshes'], '網格')):
+        if k in c and v > c[k]:
+            out.append(f'{what}有 {v} 個，上限是 {c[k]}，檢查不會過。可以在 Blender 減少，或調高這個模型的上限（spec.json 的 checks.{k}），由你決定')
+    box, now = person_box({'contract': {'bbox_min': '【】'}}, r)['contract'], spec['contract']
+    tol = now.get('tolerance', 0.05)
+    if any(abs(a - b) > tol for k in ('bbox_min', 'bbox_max') for a, b in zip(box[k], now[k])):
+        out.append(f"大小跟你在 spec.json 填的不同：匯入的是 {box['bbox_min']} 到 {box['bbox_max']}，規格是 {now['bbox_min']} 到 {now['bbox_max']}")
+    return out
+
+
+def cmd_import(args):
+    """把外面的模型檔（.glb、.gltf、.fbx、.obj、.blend）轉好，放成模型資料夾裡的 source.blend。不用 AI，也不改原始檔"""
+    import import_model as IM                    # gates/import_model.py
+    miss = tool_problems(('BLENDER',))
+    if miss:
+        print('\n'.join(miss)); return 3
+    src, out = Path(args.file), own_temp('flow-gate-')
+    try:
+        d = model_dir(args.name)
+        spec = json.loads(read(d / 'spec.json'))
+        if spec.get('source') != 'manual':
+            raise ValueError('這個模型是 AI 寫腳本做的，匯入的檔案用不到。請換一個代號，或在 spec.json 把 source 改成 "manual"')
+        if src.suffix.lower() not in IM.EXTS or not src.is_file():
+            raise ValueError(f"找不到這個檔案，或格式不收：{src.name}。可以匯入 {'、'.join(IM.EXTS)}")
+        if args.size is not None and not 0.001 <= args.size <= 1000:
+            raise ValueError('大小要在 0.001 到 1000 公尺之間')
+        to = source_file(d)
+        if to.exists() and not args.replace:
+            raise ValueError(f'已經有 {rel(to)}。要換掉就加 --replace（舊的會搬到 _old，不會刪除）')
+        info = {k: (getattr(args, k) or '').strip() for k in ('source', 'author', 'license')}
+        if not args.mine and not all(info.values()):
+            raise ValueError('別人做的模型要寫 --source（來源）、--author（作者）、--license（授權）三項；自己做的加 --mine')
+        key = re.sub(r'[|`【】\r\n]+', '-', src.name)
+        row = {**info, 'source': info['source'] or '自己做的', 'author': info['author'] or ('自己' if args.mine else '')}
+        set_asset_rows('', {key: row})                       # 有不能用的字就先說，不要等轉完才發現
+        write_json(out / 'options.json', {'height': args.size, 'by': args.by, 'place': not args.keep_place, 'collision': not args.no_collision, 'max_texture': step_limits(spec)['max_texture']})
+        log(f'Blender 轉換 {src.name} 中…')
+        rc, o = sh([sys.executable, str(ROOT / 'gates' / 'import_model.py'), f'--file={src.resolve()}', '--out', str(out), '--options', str(out / 'options.json')], ROOT, gate_wait(900), tool_env())
+        bad = json.loads(read(out / 'errors.json')) if (out / 'errors.json').exists() else ['匯入的程式當掉：' + tail(o, 800)]
+        if bad:
+            raise ValueError('\n  - '.join(['', *bad]))
+        r = json.loads(read(out / 'model.json'))
+        fit, sources = import_spec(spec, r, args.mine), d / 'inputs' / SOURCES_MD
+        rows = set_asset_rows(read(sources) or f'# 素材來源\n\n{SOURCES_HEAD}', {key: row})
+        old = [to.parent / '_old' / f'{to.stem}-{datetime.datetime.now():%Y%m%d-%H%M%S}.blend'] if to.exists() else []
+        sources.parent.mkdir(exist_ok=True)
+        with user_write(to, sources, *old, d / 'spec.json'):
+            for f in old:
+                f.parent.mkdir(exist_ok=True)
+                shutil.move(to, f); log(f'原本的檔案搬到 {rel(f)}')
+            shutil.move(out / 'model.blend', to)
+            sources.write_text(rows, 'utf-8')
+            if fit != spec:
+                (d / 'spec.json').write_text(json.dumps(fit, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+    except (ValueError, LockBusy) as e:
+        print(f'沒有匯入：{e}'); return 3
+    finally:
+        drop_temp(out)
+    size = [round(b - a, 2) for a, b in zip(r['min'], r['max'])]
+    log(f"匯入完成：{rel(to)}。寬 {size[0]}、高 {size[2]}、深 {size[1]} 公尺，{r['triangles']} 個三角形、{r['materials']} 種材質、{len(r['images'])} 張貼圖、{r['bones']} 根骨頭、{len(r['clips'])} 個動作")
+    if fit != spec:
+        log('spec.json 的大小、碰撞、步驟已經照匯入的內容填好' + ('；動作要不要循環是照名稱猜的，請看一下 contract.animations' if r['clips'] else ''))
+    for t in r['notes'] + import_warnings(fit, r):
+        print('  - ' + t)
+    log('接下來：把 spec.md、spec.json 剩下的【】填好，再按「檢查模型」')
+    return 0
+
+
 def person_box(spec, r):
     """接合規格的大小還是範本的【】時，照量到的填。你填過的不動"""
     c = spec.get('contract') or {}
@@ -4229,6 +4323,10 @@ def main():
     sd = sub.add_parser('sound', parents=[common]); sd.add_argument('action', choices=('setup', 'list', 'synth', 'check', 'release')); sd.add_argument('name', nargs='?')
     sd.add_argument('--recipe', help='合成的種類，例如 jump、coin、click'); sd.add_argument('--seed', type=int, help='合成的編號；同樣的種類和編號會做出一樣的聲音')
     pn = sub.add_parser('person', parents=[common]); pn.add_argument('name', nargs='?', help='要放進哪個模型'); pn.add_argument('--list', action='store_true', help='列出這台電腦有哪些頭髮、衣服、皮膚可以選')
+    im = sub.add_parser('import', parents=[common]); im.add_argument('name', help='要放進哪個模型'); im.add_argument('file', help='模型檔：.glb、.gltf、.fbx、.obj、.blend')
+    im.add_argument('--source', help='來源（網址，或怎麼來的）'); im.add_argument('--author', help='作者'); im.add_argument('--license', help='授權，例如 CC0'); im.add_argument('--mine', action='store_true', help='我自己做的，不用寫來源')
+    im.add_argument('--size', type=float, help='要縮放成幾公尺；不寫就照檔案原本的大小'); im.add_argument('--by', choices=('height', 'longest'), default='height', help='--size 是高度（預設）還是最長的一邊')
+    im.add_argument('--keep-place', action='store_true', help='不要把底部放到地板、置中'); im.add_argument('--no-collision', action='store_true', help='不要加簡單的碰撞外形'); im.add_argument('--replace', action='store_true', help='已經有檔案時換掉，舊的搬到 _old')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -4254,7 +4352,7 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person}[a.cmd]
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person, 'import': cmd_import}[a.cmd]
     if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
     if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來

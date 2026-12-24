@@ -114,6 +114,24 @@ python orchestrator.py status
 - `script`（預設）：AI 寫 `build_model.py`，反覆改到通過。
 - `manual`：你在 Blender 做好，存成 `models/<名稱>/source.blend`。跑 `model` 時不叫模型 AI，只檢查一次並給視覺審查者看；沒過就在報告列出問題，由你改完再跑一次。
 
+**匯入做好的模型**：網路上下載的、Tripo 或 Meshy 做的、自己在別的軟體做的，按「匯入模型」選檔案（`.glb`、`.gltf`、`.fbx`、`.obj`、`.blend`），不用先開 Blender。旁邊有另外的貼圖、`.mtl`、`.bin` 就一起選。
+
+1. 填代號、來源、作者、授權（自己做的勾「我自己做的」）。會寫進 `inputs/SOURCES.md`，匯出遊戲時列進 `CREDITS.txt`。
+2. 填實際大小。網路上的模型單位常常不對，差 100 倍很常見；不填就照檔案原本的大小。
+3. 工具用 Blender 在背景轉檔，不用 AI：底部放到地板並置中、套用縮放、沒有材質的補灰色、太大的貼圖縮到上限、加一個簡單的碰撞外形，存成 `source.blend`。`spec.json` 的大小、碰撞、步驟、動作照量到的填。
+4. 看輸出列的提醒（面數超過上限、缺貼圖、動作改了名稱…），把 `spec.md`、`spec.json` 剩下的【】填好，按「檢查模型」。之後跟自己做的模型一樣：你看過、發布，遊戲才能用。
+
+- 不會改你選的原始檔。換掉已經有的檔案會先問，舊的搬到 `_old/`。你填過的規格不會改，大小不同會提醒。
+- 外來的 `.blend` 裡夾帶的腳本不會執行，存檔時也會拿掉。連結到別的檔案、有實例（Instance）的 `.blend`，要先在 Blender 處理好。
+- 不會動的模型會套用修改器，只留下形狀、材質和貼圖。會動的保留骨架和動作，不加碰撞；要不要循環是照動作名稱猜的，請看一下 `contract.animations`。
+- 檢查標準不會因為是匯入的就放寬。下載的模型常見的問題是面數太多、UV 重疊。面數超過上限時，可以在 Blender 減面，或調高那個模型的上限（`spec.json` 的 `checks.max_triangles`）；預設的 2000 是給箱子這類道具用的，主角可以高一點。
+
+```
+python orchestrator.py import chair "D:/下載/chair.glb" --source "https://…" --author "作者" --license CC0 --size 0.9
+```
+
+指令要先有這個模型，而且 `source` 是 `manual`。`--by longest` 改用最長的一邊算大小，`--mine` 自己做的，`--keep-place` 不移動，`--no-collision` 不加碰撞，`--replace` 換掉已經有的檔案。
+
 **風格**：新增模型時看示範圖選（低面數單色、手繪卡通、寫實，或不指定），每個模型各選各的。AI 照選的風格做，審查者也照那個風格的標準看；不指定就照 spec.md 的文字。也可以自己加風格，見 [conventions.md](conventions.md#風格style)。
 
 **角色**（人、動物）：新增時勾「這是角色」，AI 會另外拿到角色的做法和審查標準。寫實的人要先用現成的人體素材產生，做法見 [characters.md](characters.md)。

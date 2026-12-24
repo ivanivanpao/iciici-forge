@@ -351,7 +351,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
           <button class="b" onclick="askFeedback()">重新整理（用 AI）</button></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="openNewModel()">＋ 新增模型</button></div>
+        <div class="card-head"><h2>模型</h2><span class="spacer"></span><button class="b" onclick="openImport()">匯入模型</button><button class="b" onclick="openNewModel()">＋ 新增模型</button></div>
         <div id="ov-models"></div>
       </div>
     </div>
@@ -364,6 +364,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
       <div>
         <div class="list" id="m-list"></div>
         <button class="b" style="width:100%;justify-content:center" onclick="openNewModel()">＋ 新增模型</button>
+        <button class="b" style="width:100%;justify-content:center;margin-top:8px" onclick="openImport()">匯入模型</button>
         <div class="card" style="margin-top:14px"><h3>排隊做多個模型</h3>
           <p class="help">照勾選的順序，一次做一個。沒過的會記下原因、繼續下一個；<b>不會自動發布</b>。</p>
           <div id="q-pick"></div>
@@ -484,6 +485,28 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   </div>
   <p class="help">會建立 models/代號/ 與待填的 spec.md、spec.json、checklist.md。AI 做的話，建模腳本由 AI 第一輪自己寫；自己做的話，在 Blender 做好存成 models/代號/source.blend，工具只檢查、不會改你的檔案。</p>
   <div class="row"><button class="b p" onclick="newModel()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
+</dialog>
+<dialog id="dlg-imp">
+  <h2>匯入模型</h2>
+  <div class="form" style="grid-template-columns:120px 460px">
+    <label>模型檔</label><div><button class="b" onclick="$('i-files').click()">選擇檔案</button> <span id="i-picked" class="muted" style="margin-left:8px">還沒選</span>
+      <input type="file" id="i-files" multiple hidden accept=".glb,.gltf,.fbx,.obj,.blend,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga,.bmp,.tif,.tiff" onchange="pickImport()">
+      <div class="help">.glb、.gltf、.fbx、.obj、.blend。旁邊有另外的貼圖、.mtl、.bin，就一起選。原始檔不會被改。</div></div>
+    <label>代號（英文）</label><input type="text" id="i-name" placeholder="例如 chair">
+    <label>中文名稱</label><input type="text" id="i-title" placeholder="例如 椅子">
+    <label>實際大小</label><div class="row" style="margin:0"><select id="i-by"><option value="height">高度</option><option value="longest">最長的一邊</option></select>
+      <input type="number" id="i-size" min="0.001" step="any" style="width:110px" placeholder="不改"> 公尺 <span class="help">不填就照檔案的大小</span></div>
+    <label></label><div><label><input type="checkbox" id="i-place" checked> 底部放到地板、置中</label><br>
+      <label><input type="checkbox" id="i-hit" checked> 加一個簡單的碰撞外形（把整個模型包起來；會動的模型不加）</label><br>
+      <label><input type="checkbox" id="i-char"> 這是角色（人、動物）</label><br>
+      <label><input type="checkbox" id="i-uses" checked> 遊戲會用到它</label></div>
+    <label>誰做的</label><label><input type="checkbox" id="i-mine" onchange="importMine()"> 我自己做的，不用填下面三格</label>
+    <label>來源</label><input type="text" id="i-source" placeholder="網址，或怎麼來的">
+    <label>作者</label><input type="text" id="i-author" placeholder="下載頁寫的作者名稱">
+    <label>授權</label><input type="text" id="i-license" placeholder="照下載頁寫的，例如 CC0">
+  </div>
+  <p class="help">會用 Blender 在背景轉檔，不用 AI。匯入後一樣要通過檢查、你看過並發布，遊戲才能用。</p>
+  <div class="row"><button class="b p" id="i-go" onclick="importModel()">匯入</button><button class="b" onclick="this.closest('dialog').close()">取消</button><span class="muted" id="i-msg"></span></div>
 </dialog>
 <dialog id="dlg-proj">
   <h2>新增專案</h2>
@@ -789,7 +812,7 @@ function renderModelHead() {
     ${m.reopen ? '<div class="notice bad">這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。</div>' : ''}</div>
     <div class="steps">
       <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? '檢查你做的模型' : '讓 AI 做模型'}</h3></div>
-        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p>`
+        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button></div>`
           : '<div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>'}
         <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
         <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
@@ -961,6 +984,49 @@ async function newModel() {
   try { const r = await api('/api/newmodel', {steps: N_STEPS, style: $('n-style').value, character: $('n-char').checked, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
     $('dlg-new').close(); await loadOverview(); pickModel(r.created); goTab('models');
   } catch (e) { alert(e.message); }
+}
+
+// ---------- 匯入模型 ----------
+const MODEL_EXT = /\.(glb|gltf|fbx|obj|blend)$/i;
+let IMP = [];                                          // 選好的檔案
+function openImport(name) {
+  const m = name && OV.models.find(x => x.name === name);
+  IMP = []; $('i-files').value = ''; $('i-picked').textContent = '還沒選'; $('i-msg').textContent = ''; $('i-go').disabled = false;
+  for (const k of ['title', 'size', 'source', 'author', 'license']) $('i-' + k).value = '';
+  $('i-mine').checked = $('i-char').checked = false; importMine();
+  $('i-name').value = name || ''; $('i-name').disabled = $('i-title').disabled = $('i-char').disabled = $('i-uses').disabled = !!m;
+  $('dlg-imp').showModal();
+}
+function importMine() { for (const k of ['source', 'author', 'license']) $('i-' + k).disabled = $('i-mine').checked; }
+function pickImport() {
+  IMP = [...$('i-files').files]; const main = IMP.filter(f => MODEL_EXT.test(f.name));
+  $('i-picked').textContent = !IMP.length ? '還沒選' : main.length === 1 ? main[0].name + (IMP.length > 1 ? `，和另外 ${IMP.length - 1} 個檔案` : '') : main.length ? '一次只能匯入一個模型檔，請重選' : '沒有選到模型檔，請重選';
+  if (main.length === 1 && !$('i-name').value) $('i-name').value = main[0].name.replace(MODEL_EXT, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 40);
+}
+async function importModel() {
+  const main = IMP.filter(f => MODEL_EXT.test(f.name)), v = k => $('i-' + k).value.trim(), mine = $('i-mine').checked;
+  if (main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
+  if (!v('name')) return alert('請填代號');
+  if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
+  const body = {file: main[0].name, name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
+    character: $('i-char').checked, add_to_uses: $('i-uses').checked, mine, source: mine ? '' : v('source'), author: mine ? '' : v('author'), license: mine ? '' : v('license')};
+  $('i-go').disabled = true;
+  try {
+    for (const [n, f] of IMP.entries()) {
+      $('i-msg').textContent = `讀取檔案 ${n + 1}／${IMP.length}…`;
+      const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${body.batch || ''}`, {method: 'POST', headers: {'X-Token': TOKEN}, body: f}), j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      body.batch = j.batch;
+    }
+    const m = $('i-name').disabled && OV.models.find(x => x.name === body.name);
+    let r = await api('/api/import', {...body, replace: !!m && !m.has_source});       // 從模型頁打開、還沒有檔案：不用問要不要換
+    if (r.exists) {
+      if (!confirm(`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。你填過的 spec.json 不會改，換了之後要重新通過檢查才能發布。`)) return;
+      r = await api('/api/import', {...body, replace: true});
+    }
+    $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);
+  } catch (e) { alert(e.message); }
+  finally { $('i-go').disabled = false; $('i-msg').textContent = ''; }
 }
 
 // ---------- 試玩 ----------
