@@ -128,6 +128,10 @@ def alive(pid):
 O = load_orch()
 opened = []
 try:
+    # ---------- 套件清單 ----------
+    req = (REAL / 'requirements.txt').read_bytes()
+    check('requirements.txt：有中文就要在第一行寫明編碼，不然中文 Windows 的 pip 讀不了', req.isascii() or b'coding: utf-8' in req.splitlines()[0], req[:80])
+
     # ---------- 捷徑 ----------
     r = subprocess.run([PY, '-c', f"import sys; sys.path.insert(0, {str(SB / 'gui')!r}); import app; print(app.make_shortcut({str(TMP)!r}))"], capture_output=True, text=True, encoding='utf-8', env=APP_ENV)
     got = subprocess.run(['powershell', '-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK); $s.TargetPath,$s.Arguments,$s.WorkingDirectory,$s.IconLocation"],

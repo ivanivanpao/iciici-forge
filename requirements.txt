@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-  （pip 要看到這行，才不會用中文 Windows 的編碼讀這個檔案而出錯）
 # 獨立視窗（gui/app.py）用。不裝也能用工具：雙擊 gui.bat 改用瀏覽器開介面
 pywebview==6.2.1
 pythonnet==3.1.0
