@@ -72,10 +72,13 @@ def picture(high, low, view, out):
     s = bpy.context.scene
     grey = clay()
     for o in high:
-        o.data.materials.clear(); o.data.materials.append(grey)
-        o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons))
-    for m in {m for o in low for m in o.data.materials if m}:
-        clay(m)
+        if not o.data.materials:
+            o.data.materials.append(grey)
+        for i, m in enumerate(o.data.materials):
+            if not m or not normal_image(m):                                 # 沒有凹凸圖片的只看形狀
+                o.data.materials[i] = grey
+    for m in {m for o in [*high, *low] for m in o.data.materials if m and m != grey}:
+        clay(m)                                                              # 高模自己的凹凸圖片也留著：低模烤到的凹凸有一部分是從那裡來的
     box = np.array([o.matrix_world @ Vector(c) for o in [*high, *low] for c in o.bound_box])
     mid, r = Vector((box.min(0) + box.max(0)) / 2), float(np.linalg.norm(box.max(0) - box.min(0))) / 2
     x, y, z = view

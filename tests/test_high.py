@@ -44,6 +44,33 @@ check('關卡：高模沒有匯出；多一張高模、低模並排圖給審查�
       and (out_ / 'high.png').stat().st_size > 20000, res)
 check('關卡：腳本做的高模比完就刪掉，不佔空間', not (done['self'][1] / 'high.blend').exists())
 
+BUMPY = """o = rock()
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.sphere_project(); bpy.ops.object.mode_set(mode='OBJECT')
+m = bpy.data.materials.new('bumpy'); m.use_nodes = True; o.data.materials.append(m)
+i = bpy.data.images.new('bumps', 64, 64, is_data=True)
+i.pixels = [c for y in range(64) for x in range(64) for c in ((.9, .5, .8, 1) if x // 4 % 2 else (.1, .5, .8, 1))]; i.pack()
+t, n = m.node_tree.nodes.new('ShaderNodeTexImage'), m.node_tree.nodes.new('ShaderNodeNormalMap')
+t.image = i
+m.node_tree.links.new(t.outputs['Color'], n.inputs['Color']); m.node_tree.links.new(n.outputs['Normal'], m.node_tree.nodes['Principled BSDF'].inputs['Normal'])"""
+def pixels(png):
+    """PNG 的像素資料，不含時間那些文字"""
+    b, i, out = png.read_bytes(), 8, b''
+    while i < len(b):
+        n = int.from_bytes(b[i:i + 4], 'big')
+        out += b[i + 8:i + 8 + n] if b[i + 4:i + 8] == b'IDAT' else b''
+        i += n + 12
+    return out
+
+
+bumpy = blend('bumpy', BUMPY)
+def pair(name, inputs):                       # 烤之前先拿掉高模的材質，兩次的低模就一模一樣，並排圖只差在高模那一半
+    r = gate_model(name, build('high.data.materials.clear()', BAKE), SPEC, inputs)
+    return r[0].get('ok'), pixels(r[1] / 'high.png')
+
+
+plain, again, own = pair('plain', rock), pair('again', rock), pair('own-bumps', {'high.blend': bumpy})
+check('關卡：高模自己的凹凸圖片在並排圖裡也看得到，不會讓低模看起來多了凹凸', plain[0] and own[0] and plain[1] == again[1] != own[1], (plain[0], own[0], plain[1] == again[1]))
+
 d = TMP / 'gate' / 'manual'; d.mkdir(parents=True)
 (d / 'source.blend').write_bytes(blend('source', "exec(open(%r, encoding='utf-8').read())\nhigh = rock('High-rock')\nlow, m = low_poly(high)\nbake(high, low, m).pack()" % str(ROCK / 'build_model.py')))
 res = gate_model('manual', None, {**SPEC, 'source': 'manual', 'steps': {k: 'manual' for k in SPEC['steps']}}, source='source.blend')[0]

@@ -98,7 +98,7 @@ def export_glb(source, glb, log_file, spec, stage='full', shape=None, home=None)
     return run_blender('export_model.py', args, log_file, 'MODEL', 'Blender 匯出') or ([] if glb.exists() else ['Blender 匯出失敗，看 blender.log'])
 
 
-HIGH_SHOT = {'name': 'high', 'file': 'high.png', 'describe': '高模和低模並排：左邊兩個是高模，右邊兩個是這次的低模（凹凸是圖片做的），下面一排是從背後看。都換成灰色，只比形狀和凹凸，左右要看起來一樣'}
+HIGH_SHOT = {'name': 'high', 'file': 'high.png', 'describe': '高模和低模並排：左邊兩個是高模，右邊兩個是這次的低模（凹凸是圖片做的；高模自己有凹凸圖片的話也會套用），下面一排是從背後看。都換成灰色，只比形狀和凹凸，左右要看起來一樣'}
 
 
 def measure_high(source, spec_file, spec, home, out):
