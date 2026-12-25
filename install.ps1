@@ -423,7 +423,8 @@ function Start-Text {
         }
         if (-not $Yes) {
             while ($true) {
-                $in = Read-Host "`niciici Forge 裝在 $Dir`n直接按 Enter 就裝在這裡，或輸入別的完整位置"
+                Write-Host "`niciici Forge 會裝在 $Dir（跟 install.bat 放在哪裡沒有關係）"
+                $in = Read-Host "直接按 Enter 就裝在這裡，或輸入別的完整位置"
                 if ($in.Trim()) { $script:Dir = Format-Path $in }
                 $why = Test-Target $Dir
                 if (-not $why) { break }
@@ -683,8 +684,26 @@ function Start-Window {
         return $b
     }
     function Show-Choose {
-        $s.combos = @{}; $s.notes = @{}; $s.more = @{}
-        $items = @(Rule)
+        $s.combos = @{}; $s.notes = @{}; $s.more = @{}; $s.places = @{}
+        $items = @()
+        # 位置放在最上面，不用往下捲就看得到會裝在哪、可以換
+        $was = Read-Json (Join-Path (Format-Path $s.dir) 'release.json')
+        $rows = @(
+            @{ name = 'iciici Forge 會裝在'; key = 'dir'; why = 'dirWhy'; tip = 'iciici Forge 要裝在哪個資料夾' },
+            @{ name = '免安裝版的軟體會放在'; key = 'tools'; why = 'toolsWhy'; tip = '免安裝版的軟體要放在哪個資料夾' })
+        foreach ($r in $rows) {
+            $in = New-Object Windows.Controls.TextBox -Property @{ Text = $s[$r.key]; Tag = $r.key }
+            [Windows.Automation.AutomationProperties]::SetName($in, $r.name)
+            $in.Add_TextChanged({ param($from, $e) Invoke-Safe { param($from) $s[$from.Tag] = $from.Text; Update-Choose } $from $e })
+            $b = Add-Button "換位置$([char]0x2026)" { param($from) $d = Get-Folder $from.Tag[1] $from.Tag[0].Text; if ($d) { $from.Tag[0].Text = if ((Test-Target $d) -and $from.Tag[0].Tag -eq 'dir') { Join-Path $d 'iciici-forge' } else { $d } } }
+            $b.Tag = @($in, $r.tip)
+            $s[$r.why] = Text '' 12.5 $bad '0,4,0,0'; $s.places[$r.key] = $b
+            $name = Text $r.name 14; $name.VerticalAlignment = 'Top'; $name.Margin = '0,8,0,0'
+            $items += Row '175', '*', 'Auto' @($name, (Stack @($in, $s[$r.why])), $b) '0,8,0,0'
+        }
+        $items += Text 'install.bat 放在哪裡都沒關係，不影響這兩個位置。不想換就不用動。' 12.5 $dim '175,6,0,0'
+        if ($was -and $was.version) { $items += Text "這裡已經有 iciici Forge v$($was.version)，會換成 v$($s.survey.version)。你的遊戲和模型不會動。" 13 $dim '175,8,0,0' }
+        $items += Rule
         $need = @($s.survey.soft | Where-Object { $_.state -ne 'ok' -and -not $_.site })
         foreach ($x in $s.survey.soft) {
             $id = $x.id
@@ -718,21 +737,6 @@ function Start-Window {
             $items += Box @((Text "另外會放$(@{ 1 = '一'; 2 = '兩' }[$new.Count])個小東西（共約 $(($new | Measure-Object mb -Sum).Sum) MB，只給 iciici Forge 用，不裝進 Windows）" 13.5),
                 $(if ($new.id -contains 'python') { Text 'Python：讓 iciici Forge 能執行。你原本有 Python 也不受影響。' 13 $dim '0,4,0,0' }), $(if ($new.id -contains 'gut') { Text 'GUT：自動檢查遊戲有沒有壞掉。' 13 $dim '0,4,0,0' }))
         }
-        $was = Read-Json (Join-Path (Format-Path $s.dir) 'release.json')
-        $rows = @(
-            @{ name = 'iciici Forge 裝在'; key = 'dir'; why = 'dirWhy'; tip = 'iciici Forge 要裝在哪個資料夾' },
-            @{ name = '免安裝版的軟體放在'; key = 'tools'; why = 'toolsWhy'; tip = '免安裝版的軟體要放在哪個資料夾' })
-        foreach ($r in $rows) {
-            $in = New-Object Windows.Controls.TextBox -Property @{ Text = $s[$r.key]; Tag = $r.key }
-            [Windows.Automation.AutomationProperties]::SetName($in, $r.name)
-            $in.Add_TextChanged({ param($from, $e) Invoke-Safe { param($from) $s[$from.Tag] = $from.Text; Update-Choose } $from $e })
-            $b = Add-Button "換位置$([char]0x2026)" { param($from) $d = Get-Folder $from.Tag[1] $from.Tag[0].Text; if ($d) { $from.Tag[0].Text = if ((Test-Target $d) -and $from.Tag[0].Tag -eq 'dir') { Join-Path $d 'iciici-forge' } else { $d } } }
-            $b.Tag = @($in, $r.tip)
-            $s[$r.why] = Text '' 12.5 $bad '0,4,0,0'
-            $name = Text $r.name 14; $name.VerticalAlignment = 'Top'; $name.Margin = '0,8,0,0'
-            $items += Row '165', '*', 'Auto' @($name, (Stack @($in, $s[$r.why])), $b) '0,12,0,0'
-        }
-        if ($was -and $was.version) { $items += Text "這裡已經有 iciici Forge v$($was.version)，會換成 v$($s.survey.version)。你的遊戲和模型不會動。" 13 $dim '165,8,0,0' }
         $s.next = Add-Button '下一步' { Show-Confirm } 'Go'
         $s.all = Add-Button '缺的都幫我下載好（免安裝版）' {
             foreach ($x in $s.survey.soft) { if (-not $s.picked[$x.id] -and -not $x.site) { $o = @(foreach ($how in 'portable', 'full') { $x.options | Where-Object { $_.how -eq $how } })[0]; $s.combos[$x.id].SelectedItem = $o } }
@@ -898,6 +902,8 @@ function Start-Window {
         [void]$steps.Dequeue()
         if ($x.pick) { $soft = @($s.survey.soft | Where-Object { $_.id -eq $x.pick })[0]; $s.combos[$x.pick].SelectedItem = @($soft.options | Where-Object { $_.how -eq $x.how })[0] }
         if ($x.more) { $s.more[$x.more].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
+        if ($x.tall) { $win.Height = $x.tall; $win.UpdateLayout() }
+        if ($x.places) { foreach ($k in 'dir', 'tools') { $b = $s.places[$k]; $y = $b.TranslatePoint((New-Object Windows.Point 0, $b.ActualHeight), $scroll).Y; Write-Host "DRIVE 位置 $k 看得到=$($y -gt 0 -and $y -le $scroll.ViewportHeight) $($s[$k])" } }
         if ($x.boxes) { Write-Host "DRIVE 選單 $(@(foreach ($k in 'blender', 'godot', 'git') { "$k=$($s.combos[$k].Visibility)" }) -join ' ')" }
         if ($x.open) { $s.combos[$x.open].IsDropDownOpen = $true }
         if ($x.close) { $s.combos[$x.close].IsDropDownOpen = $false }

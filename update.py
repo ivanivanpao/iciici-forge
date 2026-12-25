@@ -1214,7 +1214,8 @@ def main():
         say('要跟著換的軟體：' + '、'.join(f"{t['name']} {t.get('need') or ''}（{'上次選' + HOW[last[t['id']]] if t['id'] in last else '要選裝法'}）" for t, _ in ch) if ch else '軟體都不用換')
         return
     if a.action == 'prepare':
-        return prepare(Path(a.root), choices=choices_from(a.choices))
+        prepare(Path(a.root), choices=choices_from(a.choices))      # 不要直接 return：它回傳版本號，會被當成執行失敗
+        return
     if sys.prefix != sys.base_prefix:                # 從 .venv 裡執行的：換到外面的 Python 去做
         launch(a.action, a.then)
         return say('會另外開一個視窗來做。做完之前不要打開介面')

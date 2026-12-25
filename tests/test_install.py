@@ -130,8 +130,9 @@ def pc_some():
     (some.d / 'Local' / 'iciici-forge' / 'software.json').unlink(); shutil.rmtree(some.d / 'X')
 
     # ---------- 安裝視窗：版本不合、只有一部分 ----------
-    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'boxes': 1}, {'more': 'git'}, {'boxes': 1}, {'close': 'git'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
+    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'boxes': 1}, {'tall': 640}, {'places': 1}, {'tall': 960}, {'more': 'git'}, {'boxes': 1}, {'close': 'git'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
                            {'say': 1}, {'scroll': 1}, *shot('1-往下捲.png'), {'click': '下一步'}, {'wait': 'confirm', 'say': 1}, *shot('3-確認.png'), {'click': '取消'}])
+    check('視窗很矮也不用往下捲，就看得到會裝在哪、可以換', f'DRIVE 位置 dir 看得到=True {some.app}' in out and 'DRIVE 位置 tools 看得到=True' in out, out)
     check('已經有的不顯示選單，按「想換別的…」才出現', 'DRIVE 選單 blender=Visible godot=Visible git=Collapsed' in out and 'DRIVE 選單 blender=Visible godot=Visible git=Visible' in out, out)
     check('沒選完不能按下一步，寫出還差哪個', '按不到「下一步」' in out and '還有 Blender、Godot 沒選' in out, out)
     check('選完就能到確認頁', 'DRIVE confirm' in out and '確認後才會開始下載' in out, out)
@@ -179,6 +180,11 @@ def pc_odd():
     text = Pc('text'); text.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe')
     rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n3\n1\n\n\n\nn\n')
     check('文字問答：問一樣的問題，輸入錯的會再問，Claude Code 不用選，最後不要就什麼都不裝', 'Blender：' in out and 'Claude Code：你之後自己安裝' in out and '桌面 app 不行' in out and '請輸入上面的數字' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
+    dl = text.d / '下載'; dl.mkdir()
+    for f in ('install.bat', 'install.ps1'):
+        shutil.copy(V1 / f, dl)
+    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n3\n1\n\n\n\nn\n', script=dl / 'install.ps1')
+    check('預設裝在使用者資料夾，跟 install.bat 放在哪裡沒有關係，也會說清楚', f'iciici Forge 會裝在 {text.app}（跟 install.bat 放在哪裡沒有關係）' in out and sorted(os.listdir(dl)) == ['install.bat', 'install.ps1'], out)
     d = tree('bat', '0.1.0'); (d / 'release.json').write_text(json.dumps(INFO), 'utf-8')
     (text.d / 'pc.json').write_text(json.dumps(text.pc), 'utf-8')
     r = subprocess.run(['cmd', '/c', r'.\install.bat', '-Zip', str(ZIP), '-Dir', str(text.d / '裝 這裡'), '-Yes'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, env=text.env, timeout=300)

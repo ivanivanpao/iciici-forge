@@ -89,10 +89,13 @@ flowchart TD
 
 ### 一鍵安裝
 
-1. 到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它。
-2. 安裝視窗會先檢查你的電腦已經有哪些軟體，再讓你選每一個要怎麼處理：用你原本的、下載免安裝版、用官方安裝程式裝，或先不裝。
-3. 確認頁會列出要裝什麼、裝在哪裡、下載多少。按「開始」才會動手。
-4. 裝好後雙擊桌面的「iciici Forge」。
+1. 到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它。`install.bat` 放在哪裡都沒關係，它只是用來打開安裝視窗，裝好後可以刪掉。
+2. 安裝視窗最上面會寫要裝在哪裡，想換就按「換位置…」：
+   - iciici Forge 預設裝在你的使用者資料夾：`C:\Users\你的名字\iciici-forge`，你做的遊戲也在裡面的 `projects` 資料夾。
+   - 幫你下載的免安裝版軟體，預設放在 `C:\Users\你的名字\AppData\Local\iciici-forge\tools`。
+3. 下面會檢查你的電腦已經有哪些軟體，再讓你選每一個要怎麼處理：用你原本的、下載免安裝版、用官方安裝程式裝，或先不裝。
+4. 確認頁會列出要裝什麼、裝在哪裡、下載多少。按「開始」才會動手。
+5. 裝好後雙擊桌面的「iciici Forge」。
 
 用到的軟體是 Blender、Godot、Git 和 Claude Code。前三個缺了可以幫你裝；**Claude Code 只檢查有沒有，要自己裝**，沒有它也能先裝其他的。你原本裝的不會被改掉或移除，也不會設定環境變數。每個選項的差別、裝在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。
 

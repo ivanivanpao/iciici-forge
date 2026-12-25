@@ -157,6 +157,8 @@ try:
     lines = []
     U.prepare(app, lines.append, {'blender': {'how': 'full'}})
     check('Blender 這次改選完整安裝：打開官方安裝程式，記住裝在哪裡；Godot 照上次的裝法', U.records()['tools'].get('blender 5.4', {}).get('how') == 'full' and U.records()['tools'].get('godot 4.9', {}).get('how') == 'portable', U.records())
+    rc, out = run(app, 'prepare')
+    check('用指令準備更新：成功時回傳碼是 0', rc == 0 and '準備好了' in out, (rc, out[-600:]))
     env = {'PATH': os.environ['PATH']}; U.use_installed(env, app)
     check('準備好之後、換上去之前：用的還是舊的 Godot 和 Blender', '4.8' in env['GODOT'] and '5.3' in env['BLENDER'], env)
     check('準備好新版：下載、解開、裝新的 Godot，現在這一版完全沒動', photo(app) == mine and (app / '.update' / 'ready.json').exists() and (TMP / 'tools' / 'godot-4.9').is_dir() and not lock.exists(), lines)
