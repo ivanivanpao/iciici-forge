@@ -21,12 +21,15 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、app.py 獨立視窗、map3d.js 總覽的 3D 地圖、vendor/ 別人的程式、brand/ logo、圖示、啟動動畫和字型；外觀規則見 ui-design.md）
 ├── requirements.txt            ← 需要的 Python 套件（只有獨立視窗用得到）
 ├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
+├── docs/images/                ← 說明用的圖片，來源和授權見裡面的 SOURCES.md
 ├── gates/
 │   ├── model_gate.py           ← 模型關卡 1A（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
 │   ├── model_steps.py          ← 可選步驟的規則（哪些步驟、怎麼搭配）
 │   ├── glb.py                  ← 直接讀 .glb 的內容（圖片、骨架、動作）
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
-│   ├── blender/export_model.py ← 在 Blender 裡檢查並匯出 .glb
+│   ├── import_model.py         ← 把外面的模型檔轉成工具用的 .blend
+│   ├── person.py               ← 用 MPFB 產生人物（見 characters.md）
+│   ├── blender/                ← 在 Blender 裡執行的部分：export_model.py 檢查並匯出 .glb；import_model.py、person.py、high.py、fewer.py、check_high.py、bake_mark.py 是匯入、產生人物、高模、減面、比對、漏烤檢查
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
 │   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
 │   ├── try_gate.py             ← 試跑試玩意見整理出來的情境草稿（只回報，不判定過關）
@@ -39,10 +42,11 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── agents/                     ← 各 agent 的指令（工具內建，隨更新換新；介面上只能看）
 │   ├── model-dev.md、motion-dev.md、reviewer-model-visual.md      ← 模型工坊用
 │   ├── model-steps.md          ← 每個可選步驟的做法，只把有勾的附給模型開發者
+│   ├── model-styles.md、model-character.md ← 每種風格、角色的做法和審查標準，只附有選到的
 │   ├── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
 │   ├── feedback.md             ← 把試玩意見整理成驗收條件
 │   └── finder.md               ← 找現成模型時想關鍵字、挑選
-├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、game/（最小的 Godot 遊戲）
+├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、sounds/、game/（最小的 Godot 遊戲）
 │                                  設定也拿它當預設值，你的設定少了哪項就用這裡的
 │
 └── projects/                   ← 你的專案，一個遊戲一個資料夾（不進工具的版控）
