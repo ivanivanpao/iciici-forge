@@ -1,6 +1,6 @@
 # 安裝、更新和發布新版
 
-> 從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載。那一頁如果還沒有任何版本，表示第一版還沒發布，請先照 [README 的「自己安裝」](../README.md#自己安裝)。
+> 從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載。想自己裝每個軟體的，看 [README 的「自己安裝」](../README.md#自己安裝)。
 
 ## 一鍵安裝
 

@@ -7,7 +7,7 @@
 它是做遊戲的工具，不是遊戲。
 
 > [!NOTE]
-> 目前是 0.1 版。一鍵安裝從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載；那一頁如果還沒有任何版本，請先照[自己安裝](#自己安裝)的步驟。
+> 目前是 0.1 版。一鍵安裝從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載；想自己裝每個軟體的，看[自己安裝](#自己安裝)。
 
 ![總覽：模型、程式、組合三邊的進度，已發布的模型會立在地圖上](docs/images/readme/overview-3d.jpg)
 
