@@ -135,7 +135,10 @@ try:
     if WIN:                                             # 從 PowerShell 7 開啟時會帶著它的 PSModulePath，內建的 PowerShell 就找不到 Get-FileHash
         d = TMP / 'bat'; d.mkdir(); shutil.copy(REAL / 'install.bat', d)
         (d / 'install.ps1').write_text("$ErrorActionPreference = 'Stop'\nif ((Get-FileHash -LiteralPath $PSCommandPath).Hash.Length -eq 64) { 'HASH-OK' }\n", 'ascii')
-        r = subprocess.run(['cmd', '/c', 'install.bat'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=dict(os.environ, PSModulePath=str(TMP / 'none')))
+        m = d / 'ps7' / 'Microsoft.PowerShell.Utility'; m.mkdir(parents=True)      # 假的 PowerShell 7 模組：內建的 PowerShell 先找到它，但載入不了
+        (m / 'Microsoft.PowerShell.Utility.psd1').write_text("@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '7.0'; CompatiblePSEditions = @('Core'); CmdletsToExport = @('Get-FileHash') }\n", 'ascii')
+        env7 = {**{k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}, 'PSModulePath': str(m.parent)}      # Windows 的變數名稱不分大小寫，要先拿掉原本的，不然會傳進兩個
+        r = subprocess.run(['cmd', '/c', r'.\install.bat'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=env7)      # .\：有的環境設了不從目前資料夾找程式
         check('install.bat 從 PowerShell 7 開啟也能用', b'HASH-OK' in r.stdout, (r.stdout + r.stderr).decode('utf-8', 'replace')[-600:])
 
     # ---------- 第一次安裝 ----------
