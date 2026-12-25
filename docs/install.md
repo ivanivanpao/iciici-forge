@@ -1,5 +1,7 @@
 # 安裝、更新和發布新版
 
+**繁體中文** · [English](en/install.md)
+
 > 從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載。想自己裝每個軟體的，看 [README 的「自己安裝」](../README.md#自己安裝)。
 
 ## 一鍵安裝
@@ -21,6 +23,8 @@
 4. 雙擊桌面的「iciici Forge」。做模型、寫遊戲要用 Claude Code，它要自己安裝、登入，見下面的「[Claude Code 要自己裝](#claude-code-要自己裝)」。
 
 中途失敗或關掉都可以再執行一次 `install.bat`，已經裝好的不會重新下載。iciici Forge 建議不要裝在 OneDrive 裡，同步會拖慢速度，也可能鎖住檔案。
+
+安裝視窗的語言照 Windows，想換就按右上角的選單。
 
 ### 裝在哪裡
 
@@ -90,6 +94,7 @@ iciici Forge 叫它做模型、寫遊戲，但是不下載、不安裝它，也�
 .\install.bat -Text                    # 用文字問
 .\install.bat -Yes                     # 不問：有合用的用原本的，沒有的用免安裝版
 .\install.bat -Dir "D:\iciici-forge"   # 裝在別的位置，要寫完整路徑
+.\install.bat -Lang en                 # 指定語言：zh-Hant 或 en
 ```
 
 ### 移除

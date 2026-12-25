@@ -1,14 +1,17 @@
 # 資料夾結構與約定
 
+**繁體中文** · [English](en/conventions.md)
+
 ## 資料夾
 
 分成兩部分：**工具本身**（在版控裡，由介面的「工具版本」或 `git pull` 更新）和**你的專案**（`projects/`，不在版控裡，更新不會動到）。
 
 ```
 iciici-forge/                   ← 工具本身（較早下載的，資料夾叫 game-dev-flow）
-├── README.md
+├── README.md、README.en.md
 ├── CLAUDE.md                   ← 給 AI 看的操作說明：在這個資料夾開 Claude Code 會自動讀到；協調器叫的 AI 不讀
-├── docs/                       ← 說明文件
+├── docs/                       ← 說明文件，docs/en/ 是英文版
+├── lang/                       ← 中文以外的語言，一種一個檔案（en.json），怎麼加見 usage.md 的「語言」
 ├── orchestrator.py             ← 協調器（所有指令的入口）
 ├── install.bat、install.ps1    ← 一鍵安裝的視窗；也負責找電腦上有哪些軟體。已經裝好的再執行一次就是修復
 ├── update.py                   ← 裝軟體、更新、退回舊版（見 install.md）；也讓工具找得到選好的 Godot、Blender、GUT、Git、Claude Code
@@ -20,18 +23,19 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
 ├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、app.py 獨立視窗、map3d.js 總覽的 3D 地圖、vendor/ 別人的程式、brand/ logo、圖示、啟動動畫和字型；外觀規則見 ui-design.md）
 ├── requirements.txt            ← 需要的 Python 套件（只有獨立視窗用得到）
-├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
+├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、words.py 檢查翻譯、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
 ├── docs/images/                ← 說明用的圖片，來源和授權見裡面的 SOURCES.md
 ├── gates/
-│   ├── model_gate.py           ← 模型關卡 1A（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
+│   ├── model_gate.py           ← 模型檢查（掃描腳本 → Blender 匯出 → Godot 量尺寸與截圖）；也負責開檢視器
 │   ├── model_steps.py          ← 可選步驟的規則（哪些步驟、怎麼搭配）
 │   ├── glb.py                  ← 直接讀 .glb 的內容（圖片、骨架、動作）
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
+│   ├── language.py             ← 語言：給人看的文字都經過這裡的 T()
 │   ├── import_model.py         ← 把外面的模型檔轉成工具用的 .blend
 │   ├── person.py               ← 用 MPFB 產生人物（見 characters.md）
 │   ├── blender/                ← 在 Blender 裡執行的部分：export_model.py 檢查並匯出 .glb；import_model.py、person.py、high.py、fewer.py、check_high.py、bake_mark.py 是匯入、產生人物、高模、減面、比對、漏烤檢查
 │   ├── godot_lab/              ← 模型檢視器（Godot 專案）
-│   ├── game_gate.py            ← 遊戲關卡 1B、2（開機、編譯、單元測試、情境測試、截圖）
+│   ├── game_gate.py            ← 程式檢查和組合檢查（開機、編譯、單元測試、情境測試、截圖）
 │   ├── try_gate.py             ← 試跑試玩意見整理出來的情境草稿（只回報，不判定過關）
 │   ├── sound_gate.py、sound_probe.gd  ← 音檔檢查（在 Godot 裡量長度、音量、破音、開頭空白）
 │   ├── synth.py                ← 合成短音效
@@ -46,7 +50,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 │   ├── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
 │   ├── feedback.md             ← 把試玩意見整理成驗收條件
 │   └── finder.md               ← 找現成模型時想關鍵字、挑選
-├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、sounds/、game/（最小的 Godot 遊戲）
+├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、sounds/、game/（最小的 Godot 遊戲）；en/ 是英文版
 │                                  設定也拿它當預設值，你的設定少了哪項就用這裡的
 │
 └── projects/                   ← 你的專案，一個遊戲一個資料夾（不進工具的版控）
@@ -276,7 +280,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ```
 
 - 名稱用英文、數字、底線，開頭和結尾不能是 `loop`、`cycle`。要不要循環寫 `loop`，`seconds` 是最短和最長幾秒。
-- 每個動作的樣子寫在 `spec.md` 的 `## 動作` 這一節。**只改這一節，或只在 `human-feedback.md` 的 `## 動作` 寫意見，外形不用重做。**
+- 每個動作的樣子寫在 `spec.md` 的 `## 動作` 這一節（用英文介面建立的寫 `## Motion`，兩種都認得）。**只改這一節，或只在 `human-feedback.md` 的 `## 動作` 寫意見，外形不用重做。**
 - 想先看外形再決定要不要做動作：在 spec.json 最外層加 `"pause_after_shape": true`。
 - `manual`（你做動作）：外形通過後，報告會寫要打開哪個 `shape.blend`，做完另存成 `models/<名稱>/motion.blend` 再跑一次。不能改形狀、材質和靜止時的位置。
 - AI 綁好之後想自己修權重：用 Blender 打開那次紀錄的 `workspace/model-<名稱>-<時間>/shots/r<最後一輪>/motion.blend`，修好另存成 `models/<名稱>/motion.blend`，把 `rig`、`anim` 改成 `manual` 再跑一次。外形不會重做。
