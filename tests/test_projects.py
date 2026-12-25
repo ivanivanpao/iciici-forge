@@ -114,7 +114,8 @@ for crlf in ('true', 'false'):
     if crlf == 'true':                       # 內容沒變、只有換行不同（例如編輯器存檔時換掉），不算沒 commit 的修改
         main_gd.write_bytes(raw.replace(b'\r\n', b'\n') if b'\r\n' in raw else raw.replace(b'\n', b'\r\n'))
     r = run('code', '--rounds', '1', '--dry-run', '--project', f'eol-{crlf}')
-    st, _ = last_run('code-', pd)
-    check(f'剛建立、沒有模型的專案可以直接寫程式（git 自動換算換行：{crlf}）', st['state'] == 'approved' and git_('rev-parse', '--abbrev-ref', 'HEAD') == 'main', (st, r.stdout[-900:]))
+    st, ws = last_run('code-', pd)
+    check(f'剛建立、沒有模型的專案可以直接寫程式（git 自動換算換行：{crlf}）', st['state'] == 'approved' and git_('rev-parse', '--abbrev-ref', 'HEAD') == 'main',
+          (st['state'], [json.loads(p.read_text('utf-8'))['errors'] for p in ws.rglob('gate-result.json')], r.stdout[-900:]))
 
 finish()

@@ -10,7 +10,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 REAL = Path(__file__).resolve().parents[1]                  # 專案根目錄
 TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'    # 範例塔：真的能走完整個流程的模型
 FIXTURE_GAME = REAL / 'tests' / 'fixtures' / 'game'         # 按空白鍵計數、中間放一座塔的小遊戲（疊在遊戲範本上）
-PY = sys.executable
+PY = os.environ['FAKE_PY'] = sys.executable                  # 批次檔用 %FAKE_PY%：直接寫路徑的話，路徑有中文、Windows 不是中文版時存不進去
 sys.path.insert(0, str(REAL / 'gates'))
 from godot_common import drop_temp, leash_self, own_temp
 leash_self()                                                # 測試開的程式（包括檢視器視窗）跟著測試一起結束，測試失敗、中斷也一樣
@@ -142,7 +142,7 @@ shutil.copytree(REAL / 'docs' / 'images', SB / 'docs' / 'images')      # 風格�
 _fake = SB / 'fake'; _fake.mkdir()
 shutil.copy(REAL / 'tests' / 'fake_claude.py', _fake)
 shutil.copy(TOWER / 'build_model.py', _fake / 'tower.py')      # 假開發者在 model_tower 情境會寫出這份
-(_fake / 'claude.cmd').write_text(f'@"{PY}" "%~dp0fake_claude.py" %*\r\n', 'mbcs')   # cmd 用系統編碼讀批次檔，路徑有中文要這樣存
+(_fake / 'claude.cmd').write_text('@"%FAKE_PY%" "%~dp0fake_claude.py" %*\r\n', 'ascii')
 # 測試專案：任務、清單由協調器切換到專案時從 templates/ 補上（跟新專案一樣）
 (PJ / 'models' / '_released').mkdir(parents=True)
 (SB / 'projects' / '.current').write_text('t', 'utf-8')

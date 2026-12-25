@@ -3,6 +3,8 @@ rem iciici Forge installer: downloads install.ps1 from the latest GitHub release
 rem To install from another place, set FORGE_REPO=owner/name first.
 title iciici Forge
 if "%FORGE_REPO%"=="" set "FORGE_REPO=ivanivanpao/iciici-forge"
+rem Started from PowerShell 7, this variable makes Windows PowerShell load the wrong modules.
+set "PSModulePath="
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "F=%~dp0install.ps1"
 if exist "%F%" goto run

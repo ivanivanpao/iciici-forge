@@ -117,7 +117,7 @@ do = todo[0]
 print('ERROR: res://a.png 讀不到' if do == 'bad' else do, flush=True)
 ctypes.windll.kernel32.ExitProcess({'crash': 0xC0000374, 'other': 0xC0000005, 'bad': 1}.get(do, 0))
 """, 'utf-8')
-(fg / 'godot.cmd').write_text(f'@"{PY}" "%~dp0fg.py" %*\r\n', 'mbcs')
+(fg / 'godot.cmd').write_text('@"%FAKE_PY%" "%~dp0fg.py" %*\r\n', 'ascii')
 
 
 def fake_import(plan, args=('--import',)):

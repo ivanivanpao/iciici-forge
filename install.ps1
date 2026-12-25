@@ -37,6 +37,8 @@ try {
         }
     }
     if (-not [IO.Path]::IsPathRooted($Dir)) { throw "要寫完整路徑，例如 D:\iciici-forge。收到：$Dir" }
+    $Dir = [IO.Path]::GetFullPath($Dir)
+    if ($Dir.Length -gt 3) { $Dir = $Dir.TrimEnd('\', '/') }                           # 結尾的 \ 會讓後面的參數黏在一起
     New-Item -ItemType Directory -Path $tmp | Out-Null
 
     if (-not $Zip) {

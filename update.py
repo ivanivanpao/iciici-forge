@@ -56,13 +56,13 @@ def save(p, data):
     patient(os.replace, tmp, p)
 
 
-def patient(f, *a):
+def patient(f, *a, tries=20):
     """防毒軟體、OneDrive 可能正好在用那個檔案，等一下再試"""
-    for i in range(20):
+    for i in range(tries):
         try:
             return f(*a)
         except PermissionError:
-            if i == 19:
+            if i == tries - 1:
                 raise
             time.sleep(0.25)
 
@@ -232,7 +232,7 @@ def install_tool(t, say):
         if not (src / t['file']).is_file():
             raise Stop(f"{t['name']} 的壓縮檔裡沒有 {t['file']}")
         rmtree(dst)                                  # 之前裝的少了檔案（例如被防毒軟體刪掉）才會走到這裡
-        patient(os.rename, src, dst)
+        patient(os.rename, src, dst, tries=240)      # Blender 有幾千個檔案，防毒軟體剛解開時會掃一陣子
     except (OSError, subprocess.SubprocessError, zipfile.BadZipFile) as e:
         raise Stop(f"{t['name']} 安裝失敗：{e}")
     finally:
@@ -727,7 +727,9 @@ def claude(yes):
     fresh = not shutil.which('claude')
     if fresh:
         say('安裝 Claude Code（用 Anthropic 官方的安裝程式，過程中不會顯示進度）')
-        subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], stdin=subprocess.DEVNULL)
+        env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}      # 從 PowerShell 7 開始裝的話，帶著它 Windows 內建的 PowerShell 會找不到自己的指令
+        with contextlib.suppress(OSError, subprocess.SubprocessError):         # 裝不了或卡住都不影響其他部分
+            subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], stdin=subprocess.DEVNULL, env=env, timeout=1800)
         use_installed()
         if not shutil.which('claude'):
             return say('Claude Code 沒有裝成功。請照 https://code.claude.com/docs/en/setup 安裝，其他部分不受影響')

@@ -30,19 +30,25 @@ jobs:
           Copy-Item install.bat, install.ps1 out
           "VERSION=$v" >> $env:GITHUB_ENV
           "DIR=$env:RUNNER_TEMP\試裝 forge" >> $env:GITHUB_ENV
+          # 這台已經有 Git，一般人的電腦不一定有：後面幾步都看不到它，才試得到自動裝 Git
+          "NOGIT=$(($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'git.*')) }) -join ';')" >> $env:GITHUB_ENV
       - name: 照使用者的方式安裝
         run: |
+          $env:PATH = $env:NOGIT
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw '還找得到這台原本的 Git，試不到自動安裝' }
           cmd /c "out\install.bat -Zip `"$PWD\out\iciici-forge-$env:VERSION.zip`" -Dir `"$env:DIR`" -Yes < NUL"
           if ($LASTEXITCODE) { throw "安裝失敗（$LASTEXITCODE）" }
       - name: 裝好的程式跑得起來
         run: |
+          $env:PATH = $env:NOGIT
           Set-Location -LiteralPath $env:DIR
-          & .venv\Scripts\python.exe -c "import orchestrator as O, os, shutil, subprocess; [subprocess.run([os.environ[v], '--version'], check=True) for v in ('GODOT', 'BLENDER')]; print(O.gut_source(), shutil.which('claude'))"
+          & .venv\Scripts\python.exe -c "import orchestrator as O, os, shutil, subprocess; [subprocess.run([x, '--version'], check=True) for x in (os.environ['GODOT'], os.environ['BLENDER'], shutil.which('git'), os.environ['CLAUDE_CODE_GIT_BASH_PATH'])]; print(O.gut_source()); c = shutil.which('claude'); subprocess.run([c, '--version'], check=True) if c else print('::warning::Claude Code 沒有裝成功')"
           if ($LASTEXITCODE) { throw '有程式跑不起來' }
           & .venv\Scripts\python.exe orchestrator.py new-project try
           if ($LASTEXITCODE) { throw '建不了專案' }
       - name: 測試安裝、更新和退回
         run: |
+          $env:PATH = $env:NOGIT
           & "$env:DIR\.venv\Scripts\python.exe" tests/run_tests.py update projects
           if ($LASTEXITCODE) { throw '測試沒過' }
       - name: 建立草稿發布

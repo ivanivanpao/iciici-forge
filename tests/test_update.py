@@ -132,6 +132,11 @@ try:
     check('release.json 的 GUT 跟協調器要的版本一樣', re.search(r"GUT_VERSION = '([^']+)'", orch)[1] == next(t['version'] for t in info['tools'] if t['id'] == 'gut'))
     b = (REAL / 'install.bat').read_bytes()
     check('install.bat 只有英文、install.ps1 有 BOM（不然舊的 PowerShell 會把中文讀成亂碼）', b.isascii() and (REAL / 'install.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
+    if WIN:                                             # 從 PowerShell 7 開啟時會帶著它的 PSModulePath，內建的 PowerShell 就找不到 Get-FileHash
+        d = TMP / 'bat'; d.mkdir(); shutil.copy(REAL / 'install.bat', d)
+        (d / 'install.ps1').write_text("$ErrorActionPreference = 'Stop'\nif ((Get-FileHash -LiteralPath $PSCommandPath).Hash.Length -eq 64) { 'HASH-OK' }\n", 'ascii')
+        r = subprocess.run(['cmd', '/c', 'install.bat'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=dict(os.environ, PSModulePath=str(TMP / 'none')))
+        check('install.bat 從 PowerShell 7 開啟也能用', b'HASH-OK' in r.stdout, (r.stdout + r.stderr).decode('utf-8', 'replace')[-600:])
 
     # ---------- 第一次安裝 ----------
     v1 = tree('v1', '0.1.0')
