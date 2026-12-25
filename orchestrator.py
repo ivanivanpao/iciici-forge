@@ -1550,7 +1550,7 @@ def run_agent(role, prompt, cwd, tools, allowed, timeout, dry, slot, guard=None)
         raise Unavailable('同時在跑的別的工作發現 Claude 不能用，所以不再叫 AI（處理好、所有工作都結束之後再開始，就會重新試）：' + read(STOP_AI))
     exe = shutil.which(CFG['claude_bin'])
     if not exe:
-        raise Unavailable(f"找不到指令 {CFG['claude_bin']}。請先安裝 Claude Code，或在 flow.config.json 的 claude_bin 填完整路徑。")
+        raise Unavailable(f"找不到指令 {CFG['claude_bin']}。請先安裝終端機用的 Claude Code（只裝 Claude 桌面 app 不行）：https://code.claude.com/docs/en/setup")
     cmd = [exe, '-p', '--output-format', 'json', '--tools', tools]            # -p：無頭模式，讀 stdin 的提示詞後輸出結果就結束；json：回答之外還有用量
     if allowed:
         cmd += ['--allowedTools'] + allowed                                     # 這些工具免詢問（無頭模式沒人可以按「允許」）

@@ -129,7 +129,7 @@
 ### 缺軟體、換軟體
 
 1. `.venv/Scripts/python.exe update.py software`：看 Blender、Godot、Claude Code、Git 正不正常、在哪裡，不用問。
-2. 缺了或不能用：請使用者按介面左下角的軟體名字處理。他要你做的話，**先問要哪一種裝法**，再執行 `update.py software --with blender=<裝法>`：`portable` 免安裝版、`full` 打開官方安裝程式由他自己按、`skip` 先不裝，或程式的完整路徑。不要自己決定要裝，也不要自己去網路上下載安裝。Claude Code 工具不幫忙裝，請使用者照官方說明自己裝：https://code.claude.com/docs/en/setup
+2. 缺了或不能用：請使用者按介面左下角的軟體名字處理。他要你做的話，**先問要哪一種裝法**，再執行 `update.py software --with blender=<裝法>`：`portable` 免安裝版、`full` 打開官方安裝程式由他自己按、`skip` 先不裝，或程式的完整路徑。不要自己決定要裝，也不要自己去網路上下載安裝。Claude Code 不能用 `--with` 指定，工具不幫忙裝，請使用者照官方說明自己裝終端機用的那個（只有 Claude 桌面 app 不行），裝好後會自己找到：https://code.claude.com/docs/en/setup
 3. `update.py clean` 列出可以清掉的舊版，不用問；`update.py clean "<路徑>"` 會刪除，先問。
 
 ### 組合和匯出

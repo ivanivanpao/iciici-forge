@@ -21,7 +21,7 @@ iciici Forge 的安裝和更新（只用 Python 標準函式庫）
 用到的軟體寫在 release.json：
   - Python 和 GUT 固定附上，放在免安裝版的資料夾
   - Blender、Godot、Git 由使用者選：own 用原本的、full 官方安裝程式、portable 免安裝版、skip 先不裝
-  - Claude Code 不幫忙裝：找得到就用，找不到就請使用者照官方說明自己裝（release.json 裡有 site 的就是這一種），不擋其他軟體
+  - Claude Code 不幫忙裝，也不記位置：每次看 claude 指令能不能用，沒有就請使用者照官方說明自己裝（release.json 裡有 site 的就是這一種），不擋其他軟體
 選了什麼、每個軟體在哪裡，記在 %LOCALAPPDATA%/iciici-forge/software.json，不改環境變數。
 免安裝版放在 %LOCALAPPDATA%/iciici-forge/tools/<名稱>-<版本>/（位置可以換）。每個版本各放一個資料夾，所以退回舊版時，舊版要用的還在。
 怎麼找電腦上原本就有的軟體寫在 install.ps1，安裝視窗和這裡用同一套。
@@ -160,7 +160,7 @@ def download(url, dst, want, name, mb, say):
             say(f'  {name}：斷線了，再試一次（{e}）'); time.sleep(2 * attempt + 1)
     if sha256(dst) != want.lower():
         dst.unlink()
-        raise Stop(f'{name} 下載的內容跟官方公布的不一樣（SHA-256 不符），已刪掉，沒有安裝。請再試一次；一直這樣的話，可能是網路或防毒軟體改了內容')
+        raise Stop(f'{name} 下載回來的檔案不完整，或內容跟官方的不一樣（SHA-256 不符），已刪掉，沒有安裝。請再試一次；一直這樣的話，可能是網路或防毒軟體擋住了')
 
 
 def long(p):
@@ -263,19 +263,38 @@ def own_copy(t):
         return None
 
 
+def machine_path():
+    """Windows 設定裡的 PATH。剛裝好的軟體，要重開程式才會出現在自己的 PATH 裡；直接讀設定就不用等"""
+    fake = os.environ.get('FORGE_FAKE_PC')
+    if fake:                                             # 測試用的假電腦
+        return os.pathsep.join((load(Path(fake) / 'pc.json') or {}).get('path') or [])
+    out = []
+    if WIN:
+        import winreg
+        for top, name in ((winreg.HKEY_CURRENT_USER, 'Environment'), (winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment')):
+            with contextlib.suppress(OSError), winreg.OpenKey(top, name) as k:
+                out.append(os.path.expandvars(str(winreg.QueryValueEx(k, 'Path')[0])))
+    return os.pathsep.join(out)
+
+
 def which(t, env=os.environ):
     p = env.get('PATH')
     v = env.get(t['env']) if t.get('env') else t['id']
     f = v and (shutil.which(v, path=p) or (v if Path(v).is_file() else None)) or t.get('env') and shutil.which(t['id'], path=p)
-    if not f and t['id'] == 'claude' and WIN:            # 官方安裝程式放的位置，剛裝好時還不在 PATH 裡
-        f = Path.home() / '.local' / 'bin' / 'claude.exe'
-        f = f if f.is_file() else None
+    if not f and t['id'] == 'claude' and WIN:            # 剛裝好的：Windows 設定裡的 PATH，和官方安裝程式放的位置
+        fake = os.environ.get('FORGE_FAKE_PC')
+        f = shutil.which('claude', path=machine_path() or os.devnull) or (Path(fake) / 'Home' if fake else Path.home()) / '.local' / 'bin' / 'claude.exe'
+        f = f if Path(f).is_file() else None
     return f and str(f)
 
 
 def found(t, env=os.environ):
     """現在會用哪一份：(裝法, 路徑)。lost：記得它在那裡，但檔案不見了；none：沒有。不執行任何程式，所以很快"""
     r = records()['tools'].get(key(t))
+    if t.get('site'):                                    # Claude Code：能用 claude 指令就是有。0.1.0 記過位置的，前面都找不到時才用
+        old = str((r or {}).get('path') or '')
+        f = which(t, env) or (old if old and Path(old).is_file() else '')
+        return ('own', f) if f else ('none', '')
     if r and Path(r['path']).is_file():
         return r['how'], r['path']
     p = tool_path(t)
@@ -333,7 +352,7 @@ def software(root=ROOT, run=True, info=None):
             text = said(path, run)
             ok, v, why = judge(t, text) if text is not None else (True, '', '')
             state = 'ok' if ok else 'old'
-        out.append({k: t.get(k, '') for k in ('id', 'name', 'need', 'what', 'less', 'site')} | {'how': how, 'path': path, 'state': state, 'version': v, 'why': why, 'skip': records()['last'].get(t['id']) == 'skip'})
+        out.append({k: t.get(k, '') for k in ('id', 'name', 'need', 'what', 'less', 'site', 'note')} | {'how': how, 'path': path, 'state': state, 'version': v, 'why': why, 'skip': records()['last'].get(t['id']) == 'skip'})
     return out
 
 
@@ -473,10 +492,10 @@ def install_full(t, info, say, root=ROOT):
 def take(t, c, info, say, root=ROOT):
     """照使用者選的裝法做一個軟體。c：{'how', 'path'}。做完、確認能用才記下來，失敗的話原本的不變"""
     how, path, v = c['how'], c.get('path') or '', ''
+    if t.get('site'):
+        raise Stop(f"{t['name']} 不用選裝法或位置：照官方說明裝好後會自己找到。{t['site']}")
     if how == 'skip':
         return remember(t, 'skip')
-    if t.get('site') and how != 'own':
-        raise Stop(f"{t['name']} 要請你自己安裝，官方說明：{t['site']}")
     if how == 'own':
         ok, v, why = judge(t, ask_version(path))
         if not ok:
@@ -502,13 +521,15 @@ def take(t, c, info, say, root=ROOT):
 
 
 def choose(t, choices, state):
-    """這個軟體要怎麼做：使用者有選就照選的；沒選又能用就不動；不能用就照上次的裝法。都不行就是 None，要請使用者選。Claude Code 沒有也不擋"""
+    """這個軟體要怎麼做：使用者有選就照選的；沒選又能用就不動；不能用就照上次的裝法。都不行就是 None，要請使用者選。Claude Code 不用選，沒有也不擋"""
+    if t.get('site'):
+        return {'how': 'keep'}
     if t['id'] in choices:
         return choices[t['id']]
     if state == 'ok':
         return {'how': 'keep'}
     last = records()['last'].get(t['id'])
-    return {'how': 'skip'} if t.get('site') else {'how': last} if last in ('portable', 'full', 'skip') else None
+    return {'how': last} if last in ('portable', 'full', 'skip') else None
 
 
 def install_tools(info, say, choices=None, strict=True, root=ROOT):
@@ -1087,11 +1108,11 @@ def install(src, root, yes=False, plan=None):
         set_tools_dir(plan['tools'])
     if yes:
         now = {x['id']: x['state'] for x in software(src, info=info)}
-        need = {t['id'] for t in wanted(info) if t['id'] not in choices and now[t['id']] != 'ok' and (t.get('site') or not choose(t, choices, now[t['id']]))}
+        need = {t['id'] for t in wanted(info) if t['id'] not in choices and not choose(t, choices, now[t['id']])}
         for x in search(info, src)['soft'] if need else ():
             own = next((o for o in x['options'] if o['how'] == 'own'), None)
             if x['id'] in need:
-                choices[x['id']] = own or {'how': 'skip' if x['site'] else 'portable'}
+                choices[x['id']] = own or {'how': 'portable'}
     with Only(root):
         wait_idle(root, 600, say)
         if (root / '.update' / 'journal.json').exists():
@@ -1163,7 +1184,7 @@ def main():
             with no_jobs(a.root):
                 take(t, c, info, say, a.root)
         for x in software(a.root):
-            say(f"{x['name']}：" + {'ok': f"正常，{HOW.get(x['how'], '')}，{x['version']}，在 {x['path']}", 'lost': f"找不到了，原本在 {x['path']}", 'old': f"{x['path']} {x['why']}", 'none': '沒有'}[x['state']] + (f"。請自己安裝，官方說明：{x['site']}" if x['site'] and x['state'] != 'ok' else ''))
+            say(f"{x['name']}：" + {'ok': f"正常，{HOW.get(x['how'], '')}，{x['version']}，在 {x['path']}", 'lost': f"找不到了，原本在 {x['path']}", 'old': f"{x['path']} {x['why']}", 'none': '沒有'}[x['state']] + (f"。{x['note']}。請自己安裝，官方說明：{x['site']}" if x['site'] and x['state'] != 'ok' else ''))
         return
     if a.action == 'clean':
         if a.name:

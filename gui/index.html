@@ -95,10 +95,10 @@ header{grid-area:top;display:flex;align-items:center;gap:10px;padding:9px 16px;b
 #env button{font:inherit;cursor:pointer;width:100%}#env button:hover{background:var(--panel-2)}
 button.link{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;white-space:nowrap}button.link:hover{text-decoration:underline}
 /* 軟體、更新的對話框：一列一個軟體 */
-.soft{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2.6fr) minmax(auto,max-content);gap:2px 18px;border-top:1px solid var(--line);padding:12px 0;align-items:start}
+.soft{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2.6fr) 64px;gap:2px 18px;border-top:1px solid var(--line);padding:12px 0;align-items:start}
 .soft b{font-size:15.5px;font-weight:600}.soft .help{margin:0;overflow-wrap:anywhere}.soft .row{margin-top:8px}.soft select{width:100%}
 .soft.upd{grid-template-columns:minmax(120px,1fr) minmax(0,1.6fr) minmax(0,1.6fr)}
-.soft.dim{opacity:.45}
+.soft:not(.upd)>:last-child{text-align:right}.soft.dim{opacity:.45}
 .good{padding:12px 16px;border-radius:4px;background:var(--ok-soft);margin:0 0 14px}.good b,.notice.bad b.t{display:block;font-size:17px;font-weight:600}.good b{color:var(--ok)}.notice.bad b.t{color:var(--bad)}
 .ways{border:1px solid var(--line-strong);border-radius:4px;padding:6px 16px;margin:0 0 14px}.ways label{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}.ways label:first-of-type{border-top:0}.ways small{display:block;font-size:13.5px;color:var(--muted)}.ways small i{font-style:normal;color:var(--text)}
 .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}.foot span{margin-right:auto;color:var(--muted);font-size:13.5px}
@@ -1626,14 +1626,20 @@ function ready(what, ai) {
   const need = [...(NEEDS[what] || []), ...(ai ? ['Claude Code'] : [])], miss = need.filter(n => OV && OV.env && OV.env[n]);
   if (miss.length) {
     $('q-title').textContent = '這個需要 ' + miss.join('、');
-    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes('不能用')) ? '現在的不能用' : '現在找不到'}。${miss.includes('Claude Code') ? 'Claude Code 要請你自己安裝，「軟體」那一頁有官方說明的連結。' : ''}${miss.some(n => n !== 'Claude Code') ? '到「軟體」可以補裝，或指出它在哪裡。' : ''}`;
+    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes(' 不能用：')) ? '現在的不能用' : '現在找不到'}。${miss.includes('Claude Code') ? '要的是在終端機（打指令的視窗）用的那個，只裝 Claude 桌面 app 不行。要請你自己安裝，「軟體」那一頁有官方說明的連結。' : ''}${miss.some(n => n !== 'Claude Code') ? '到「軟體」可以補裝，或指出它在哪裡。' : ''}`;
     $('dlg-need').showModal(); return false;
   }
   if (OV && OV.engine && OV.engine.pending.length && NEEDS[what]) { openEngine(); return false; }
   return true;
 }
+// 介面開著的時候才裝好 Claude Code：回到這個視窗，或按下要用到它的工作時，再找一次
+const noClaude = () => OV && OV.env && OV.env['Claude Code'];
+async function lookClaude() { if (!noClaude()) return; await loadOverview(); if ($('dlg-soft').open && !wayOf) await loadSoft(); }
+window.addEventListener('focus', lookClaude);
+setInterval(() => { if ($('dlg-soft').open && !document.hidden) lookClaude(); }, 5000);
 async function cmd(body) {
   const ai = ['model', 'code', 'run'].includes(body.cmd) && !body.dry || body.cmd === 'feedback' && (body.action || 'draft') === 'draft' || body.cmd === 'find' && body.ai;
+  if (ai) await lookClaude();
   if (!ready(body.cmd, ai && !(body.cmd === 'model' && !body.names && ((OV.models.find(m => m.name === body.name) || {}).source === 'manual')))) return;
   try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
   catch (e) { alert(e.message); }
@@ -1851,13 +1857,13 @@ function renderSoft() {
   let first = true;
   for (const x of SOFT.soft) {
     const ok = softOk(x), on = x.id === wayOf;
-    const text = ok ? `<span class="ok">✓ 正常</span><div class="help">${HOWS[x.how]}${x.version ? ' ' + esc(x.version) : ''}，在 ${esc(x.place)}</div>` :
+    const text = ok ? `<span class="ok">✓ 正常</span><div class="help">${x.site ? '' : HOWS[x.how] + '，'}版本 ${esc(x.version || '不明')}${x.site ? '' : `，在 ${esc(x.place)}`}</div>` :
       x.state === 'old' ? `<span class="bad">✕ 不能用</span><div class="help">${esc(x.why)}<br>在 ${esc(x.place)}</div>` :
       x.state === 'lost' ? `<span class="bad">✕ 找不到</span><div class="help">原本在 ${esc(x.place)}<br>可能是被移除，或搬到別的位置了</div>` :
       `<span class="bad">✕ 還沒有</span><div class="help">${x.skip && !x.site ? '你之前選了先不裝' : '這台電腦沒有找到'}</div>`;
-    const btn = ok || on || job.running ? '' : x.site ? `<div class="help">做模型、寫遊戲要用它，請自己安裝：${findLink(x.site, '看官方的安裝說明')}</div><div class="row"><button class="b" onclick="loadSoft()">裝好了，再看一次</button><button class="b" onclick="pickSoft('${x.id}')">我知道它在哪裡，自己選…</button></div>` : `<div class="row"><button class="b ${first ? 'p' : ''}" onclick="openWays('${x.id}')">${x.state === 'lost' ? '重新安裝…' : '安裝…'}</button><button class="b" onclick="pickSoft('${x.id}')">我知道它在哪裡，自己選…</button></div>`;
+    const btn = ok || on || job.running ? '' : x.site ? `<div class="help">${x.note ? esc(x.note) + '。<br>' : ''}裝好後這裡會自己找到。${findLink(x.site, '看官方的安裝說明')}</div>` : `<div class="row"><button class="b ${first ? 'p' : ''}" onclick="openWays('${x.id}')">${x.state === 'lost' ? '重新安裝…' : '安裝…'}</button><button class="b" onclick="pickSoft('${x.id}')">其實我有，只是沒找到…</button></div>`;
     if (!ok && !x.site) first = false;
-    h += `<div class="soft ${wayOf && !on ? 'dim' : ''}"><div><b>${softName(x)}</b><div class="help">${esc(x.what)}</div></div><div>${text}${btn}</div><div>${job.running ? '' : on ? '<button class="link" onclick="closeWays()">收起來</button>' : ok ? `<button class="link" onclick="openWays('${x.id}')">變更…</button>` : ''}</div></div>`;
+    h += `<div class="soft ${wayOf && !on ? 'dim' : ''}"><div><b>${softName(x)}</b><div class="help">${esc(x.what)}</div></div><div>${text}${btn}</div><div>${job.running ? '' : on ? '<button class="link" onclick="closeWays()">收起來</button>' : ok && !x.site ? `<button class="link" onclick="openWays('${x.id}')">變更…</button>` : ''}</div></div>`;
     if (on) h += ways(x);
   }
   if (SOFT.old.length && !wayOf) h += `<h3 style="border-top:1px solid var(--line);padding-top:16px">更新後留下來的舊版</h3><p class="help">更新時換了新版的軟體，舊的會先留著，這樣更新後不滿意還能馬上換回去。<br>不清也沒關係，只是多佔一點空間。</p>
@@ -1876,9 +1882,9 @@ function wayList(x) {
     const mine = w.how === 'own' && SOFT.old.some(d => w.path.toLowerCase().startsWith(d.name.toLowerCase() + '\\'));      // 之前下載、還沒清掉的免安裝版
     if (mine && !same(w.path)) out.push([{...w, how: 'portable'}, `換回之前下載的免安裝版（不用下載）`, `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響`, `用還留著的那一份。你原本的 ${n} 還在，不會幫你移除`]);
     if (w.how === 'own' && !mine && !same(w.path)) out.push([w, `改用電腦上的這一個（不用下載）`, `想用你自己裝的 ${n}`, `${w.help.replace('不用下載。在 ', '改用 ')}`]);
-    if (w.how === 'portable' && !(ok && x.how === 'portable') && !out.some(([o]) => o && o.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，不用管理員權限']);
+    if (w.how === 'portable' && !(ok && x.how === 'portable') && !out.some(([o]) => o && o.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，你不用按任何東西']);
     if (w.how === 'full' && !(ok && x.how === 'full')) out.push([w, `${ok ? '換成' : ''}完整安裝（下載約 ${w.mb} MB）`, `你自己平常也想打開 ${n} 來用`, w.help]);
-    if (w.how === 'pick') out.push([w, `${ok ? '改用電腦上另一個' : '我已經有'} ${n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}（不用下載）`, `你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
+    if (w.how === 'pick') out.push([w, `${ok ? '改用電腦上另一個 ' + n : '其實我有 ' + n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}${ok ? '' : '，只是沒找到'}（不用下載）`, `你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
   }
   return out;
 }

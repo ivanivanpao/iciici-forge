@@ -80,7 +80,7 @@ function Get-Places($t) {
     $list = New-Object System.Collections.ArrayList
     $add = { param($paths, $from) foreach ($p in @($paths)) { if ($p) { [void]$list.Add(@{ path = "$p"; from = $from }) } } }
     $key = if ($t.env -and $t.need) { "$($t.id) $($t.need)" } else { $t.id }
-    if ($record -and $record.tools.$key) { & $add $record.tools.$key.path 'record' }
+    if ($record -and $record.tools.$key -and -not $t.site) { & $add $record.tools.$key.path 'record' }
     if ($t.file) { & $add (Find-Files @($toolDirs | ForEach-Object { Join-Path $_ "$($t.id)-*\$($t.file -replace '/', '\')" })) 'tools' }
     if ($t.env) { & $add (Get-EnvPath $t.env) 'env' }
     $apps = Get-SteamApps
@@ -99,9 +99,12 @@ function Get-Places($t) {
             & $add (Join-Path $programs[0] 'Git\cmd\git.exe') 'windows'
             & $add (Join-Path $local 'Programs\Git\cmd\git.exe') 'windows'
         }
-        'claude' { & $add (Join-Path $userHome '.local\bin\claude.exe') 'windows' }
     }
     & $add ($pathDirs | ForEach-Object { foreach ($x in '.exe', '.cmd') { [IO.Path]::Combine($_.Trim('"'), $t.id + $x) } }) 'path'
+    if ($t.site) {                                       # Claude Code：能用 claude 指令就是有；再來是官方安裝程式放的位置；0.1.0 記過的最後才看
+        & $add (Join-Path $userHome '.local\bin\claude.exe') 'windows'
+        if ($record) { & $add $record.tools.$key.path 'record' }
+    }
     $seen = @{}
     foreach ($x in $list) {
         try { if (-not (Test-Path -LiteralPath $x.path -PathType Leaf)) { continue } } catch { continue }
@@ -152,22 +155,22 @@ function Test-Mine([string]$Path) {
 
 function Get-Soft($t) {
     # 一個軟體的檢查結果和可以怎麼選。介面的更新視窗、「軟體」頁也用這一份
-    $found = @(Get-Places $t | ForEach-Object { $r = Get-Verdict $t (Get-VersionText $_.path); @{ path = $_.path; from = $_.from; ok = $r.ok; version = $r.version; why = $r.why } })
+    $found = @(Get-Places $t | Select-Object -First $(if ($t.site) { 1 } else { 99 }) | ForEach-Object { $r = Get-Verdict $t (Get-VersionText $_.path); @{ path = $_.path; from = $_.from; ok = $r.ok; version = $r.version; why = $r.why } })
     $good = @($found | Where-Object { $_.ok } | Sort-Object @{ e = { $_.from -ne 'record' } }, @{ e = { [version]($_.version + '.0' * [Math]::Max(0, 2 - ($_.version -split '\.').Count)) }; Descending = $true })
     $need = "$($t.need)$(if ($t.min) { ' 以上' })"
     $lines = @()
     if ($good) {
         $state = 'ok'; $title = if (Test-Mine $good[0].path) { '已經下載好，可以用' } else { '已經有，可以用' }
-        $lines = @($good[0].version, (Get-Home $good[0].path))
+        $lines = @("版本 $($good[0].version)$(if (-not $t.site) { "，在 $(Get-Home $good[0].path)" })")
     } elseif ($found) {
         $bad = @($found | Sort-Object @{ e = { -not $_.version } })[0]
         $state = 'old'
         $title = if (-not $bad.version) { '找到了，但是打不開' } elseif ($bad.why -like '*.NET*') { "你有的是 .NET 版，這裡需要一般版的 $need" } else { "你有 $($bad.version)，但這裡需要 $need" }
-        $lines = @((Get-Home $bad.path)) + @(if ($t.env) { '不會動它，兩個版本可以一起放' })
+        $lines = @("在 $(Get-Home $bad.path)") + @(if ($t.env) { '不會動它，兩個版本可以一起放' })
     } else {
-        $state = 'none'; $title = '這台電腦沒有找到'; $lines = @(if ($need) { "需要 $need" })
+        $state = 'none'; $title = '這台電腦沒有找到'; $lines = @(if ($need) { "需要 $($t.need) 版$(if ($t.min) { '以上' })" })
     }
-    if ($t.site -and -not $good) { $lines += "做模型、寫遊戲要用它，請自己安裝" }        # 不幫忙裝的（Claude Code）：只說要自己裝，不擋其他軟體
+    if ($t.site -and -not $good) { $lines += '做模型、寫遊戲要用它。', "$($t.note)。", "$(if ($found) { '重新' })裝好後會自己找到，不用回來設定。" }        # 不幫忙裝的（Claude Code）：只說有沒有，不用選，也不擋其他軟體
     if ($t.id -eq 'blender' -and -not $good -and -not $fake -and (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue)) {
         try { if (Get-AppxPackage -Name 'BlenderFoundation.Blender*') { $lines += '有微軟商店版的 Blender，但它不能給其他程式用，請另外選一種' } } catch { }
     }
@@ -176,18 +179,20 @@ function Get-Soft($t) {
         $label = if (Test-Mine $g.path) { '用已經下載好的' } else { '用我原本的' }
         @{ how = 'own'; mine = (Test-Mine $g.path); path = $g.path; mb = 0; disk = 0; label = "$label$(if ($good.Count -gt 1) { " $($g.version)" })"; help = "不用下載。在 $(Get-Home $g.path)" }
     })
-    $options += @{ how = 'pick'; path = ''; mb = 0; disk = 0; label = "我已經有$(if ($t.need) { " $need" })，自己指定位置$([char]0x2026)"; help = "選出你的 $exe，會先檢查版本" }
     if ($t.full) { $options += @{ how = 'full'; path = ''; mb = $t.full.mb; disk = $t.disk; label = "完整安裝（下載 $($t.full.mb) MB）"; help = $t.full.help } }
-    if ($t.url -and -not ($good | Where-Object { $_.path -like "*\$($t.id)-$($t.version)\*" -and $_.from -in 'tools', 'record' })) { $options += @{ how = 'portable'; path = ''; mb = $t.mb; disk = $t.disk; label = "免安裝版（下載 $($t.mb) MB）"; help = '解壓縮到一個資料夾，給 iciici Forge 用。不用管理員權限' } }
-    if (-not $good) { $options += @{ how = 'skip'; path = ''; mb = 0; disk = 0; label = $(if ($t.site) { '之後自己安裝' } else { '先不裝' }); help = $(if ($t.site) { '這裡不會下載或安裝它。你裝好之後，iciici Forge 會自己找到' } else { "$($t.less)。之後可以補裝" }) } }
+    if ($t.url -and -not ($good | Where-Object { $_.path -like "*\$($t.id)-$($t.version)\*" -and $_.from -in 'tools', 'record' })) { $options += @{ how = 'portable'; path = ''; mb = $t.mb; disk = $t.disk; label = "免安裝版（下載 $($t.mb) MB）"; help = '解壓縮到一個資料夾，只給 iciici Forge 用。你不用按任何東西' } }
+    if (-not $good) { $options += @{ how = 'skip'; path = ''; mb = 0; disk = 0; label = '先不裝'; help = "$($t.less)。之後可以補裝" } }
+    $options += @{ how = 'pick'; path = ''; mb = 0; disk = 0; label = "其實我有$(if ($t.need) { " $need" })，只是沒找到$([char]0x2026)"; help = "很少用到。按了會請你選出 $exe 這個檔案" }
+    if ($good) { $options[-1].label = "用電腦上另一個 $($t.name)$([char]0x2026)" }
+    if ($t.site) { $options = @() }
     # 先選好哪一個：現在用的還能用就繼續用；不能用就照上次的裝法；第一次就用找到的；都沒有的話不替使用者決定
     $last = if ($record) { $record.last.$($t.id) }
     $pick = -1
     if ($good -and ($good[0].from -eq 'record' -or $last -notin 'full', 'portable')) { $pick = 0 }
     elseif ($last -in 'full', 'portable', 'skip') { for ($i = 0; $i -lt $options.Count; $i++) { if ($options[$i].how -eq $last) { $pick = $i } } }
     if ($pick -lt 0 -and $good) { $pick = 0 }
-    if ($pick -lt 0 -and $t.site) { $pick = $options.Count - 1 }
-    return @{ id = $t.id; name = $t.name; version = "$($t.version)"; need = "$($t.need)"; what = $t.what; about = $t.about; less = $t.less; only = "$($t.only)"; site = "$($t.site)"; change = "$($t.full.change)"
+    if ($t.site) { $pick = -1 }
+    return @{ id = $t.id; name = $t.name; version = "$($t.version)"; need = "$($t.need)"; what = $t.what; about = $t.about; less = $t.less; only = "$($t.only)"; site = "$($t.site)"; note = "$($t.note)"; change = "$($t.full.change)"
               state = $state; title = $title; lines = @($lines | Where-Object { $_ }); found = @($found); options = @($options); default = $pick }
 }
 
@@ -204,7 +209,7 @@ function Get-Survey($rel) {
 # ---------- 最新版 ----------
 function Get-Checked([string]$Url, [string]$File, [string]$Sha256) {
     Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $File
-    if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Sha256) { throw "下載的內容不對（SHA-256 不符），沒有安裝：$Url" }
+    if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Sha256) { throw "下載回來的檔案不完整，或內容跟官方的不一樣，所以沒有安裝。請再試一次；一直這樣的話，可能是網路或防毒軟體擋住了。`n（$Url，SHA-256 不符）" }
 }
 
 function Get-Latest {
@@ -393,6 +398,7 @@ function Start-Text {
             Write-Host "`n$($s.name)：$($s.about)" -ForegroundColor Cyan
             Write-Host "  $($s.title)"
             foreach ($x in $s.lines) { Write-Host "  $x" }
+            if ($s.site) { if ($s.state -ne 'ok') { Write-Host "  官方的安裝說明：$($s.site)" }; continue }
             if ($Yes) {
                 $o = if ($s.default -ge 0) { $s.options[$s.default] } else { @(foreach ($how in 'portable', 'full') { $s.options | Where-Object { $_.how -eq $how } })[0] }
                 Write-Host "  → $($o.label)"
@@ -442,15 +448,15 @@ function Start-Text {
         if ($lack) { throw $lack }
         Write-Host "`n確認一下，還沒有開始下載：" -ForegroundColor Cyan
         Write-Host "  iciici Forge v$($latest.info.version)，裝在 $Dir，桌面會多一個捷徑"
-        foreach ($s in $survey.soft) { Write-Host "  $($s.name)：$($picked[$s.id].label)$(if ($picked[$s.id].how -eq 'full' -and $s.change) { "。會改到 Windows：$($s.change)" })" }
+        foreach ($s in $survey.soft) { Write-Host "  $($s.name)：$(if (-not $s.site) { $picked[$s.id].label } elseif ($s.state -eq 'ok') { '用你原本的' } else { '你之後自己安裝' })$(if ($picked[$s.id].how -eq 'full' -and $s.change) { "。會改到 Windows：$($s.change)" })" }
         Write-Host "  Python、GUT：只給 iciici Forge 用，放在免安裝版的資料夾"
         Write-Host "  共下載約 $(Get-Download $plan $survey $latest) MB"
         if (-not $Yes -and (Read-Host '開始就按 Enter，不要就輸入 n').Trim() -match '^[nN]') { Write-Host '已取消，你的電腦沒有任何改變。'; return 0 }
         $code = Invoke-Work $plan
         $r = Read-Json $plan.result
-        foreach ($s in @($r.soft | Where-Object { $_ -and (-not $_.ok -or $_.how -eq 'skip') })) {
+        foreach ($s in @($r.soft | Where-Object { $_ -and (-not $_.ok -or $_.how -in 'skip', 'none') })) {
             $full = @($survey.soft | Where-Object { $_.id -eq $s.id })[0]
-            if ($full.site) { Write-Host "做模型、寫遊戲要用 $($s.name)，請自己安裝。官方說明：$($full.site)" -ForegroundColor Yellow; continue }
+            if ($full.site) { Write-Host "做模型、寫遊戲要用 $($s.name)，請自己安裝。$($full.note)。官方說明：$($full.site)" -ForegroundColor Yellow; continue }
             Write-Host "$($s.name) 還沒有：$($full.less)。之後打開 iciici Forge，按左下角「軟體」那一區的 $($s.name) 就可以補裝" -ForegroundColor Yellow
         }
     } catch {
@@ -482,6 +488,7 @@ $xaml = @'
     </Style>
     <Style x:Key="Go" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="#0A7A50"/><Setter Property="BorderBrush" Value="#0A7A50"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
     <Style x:Key="Line" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="BorderBrush" Value="#0A7A50"/><Setter Property="Foreground" Value="#0A7A50"/><Setter Property="Margin" Value="0"/></Style>
+    <Style x:Key="Link" TargetType="Button"><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#0A7A50"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="Transparent" Padding="4,2"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="TextBox"><Setter Property="Padding" Value="8,7"/><Setter Property="BorderBrush" Value="#8FA09B"/><Setter Property="FontFamily" Value="Consolas, Microsoft JhengHei UI"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
     <Style TargetType="ComboBoxItem"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
       <Border x:Name="b" Padding="14,10" Background="Transparent" BorderBrush="#E1E7E5" BorderThickness="0,0,0,1"><ContentPresenter/></Border>
@@ -623,14 +630,13 @@ function Start-Window {
 
     # ---- 第 1 頁：看結果、選裝法 ----
     function Update-Choose {
-        $miss = @($s.survey.soft | Where-Object { -not $s.picked[$_.id] } | ForEach-Object { $_.name })
+        $miss = @($s.survey.soft | Where-Object { -not $s.picked[$_.id] -and -not $_.site } | ForEach-Object { $_.name })
         $whyDir = Test-Target (Format-Path $s.dir); $whyTools = Test-Tools (Format-Path $s.tools) (Format-Path $s.dir)
         $s.dirWhy.Text = $whyDir; $s.dirWhy.Visibility = if ($whyDir) { 'Visible' } else { 'Collapsed' }
         $s.toolsWhy.Text = $whyTools; $s.toolsWhy.Visibility = if ($whyTools) { 'Visible' } else { 'Collapsed' }
         $s.next.IsEnabled = -not $miss -and -not $whyDir -and -not $whyTools
-        $can = @($s.survey.soft | Where-Object { -not $s.picked[$_.id] })
-        $s.all.Visibility = if ($can) { 'Visible' } else { 'Collapsed' }
-        $s.left.Text = if ($can) { "還有 $($miss -join '、') 沒選。不想煩惱就按上面這個，只是先幫你選好，下一頁確認後才會下載" } elseif ($whyDir -or $whyTools) { '紅字那一欄要改一下' } else { '都選好了，按「下一步」再確認一次' }
+        $s.all.Visibility = if ($miss) { 'Visible' } else { 'Collapsed' }
+        $s.left.Text = if ($miss) { "還有 $($miss -join '、') 沒選。不想煩惱就按上面這個，只是先幫你選好，下一頁確認後才會下載" } elseif ($whyDir -or $whyTools) { '紅字那一欄要改一下' } else { '都選好了，按「下一步」再確認一次' }
     }
     function Select-Option($Id, $Option) {
         # 自己指定位置：先請使用者選檔案，檢查過能用才算選好
@@ -674,19 +680,28 @@ function Start-Window {
         return $b
     }
     function Show-Choose {
-        $s.combos = @{}; $s.notes = @{}
+        $s.combos = @{}; $s.notes = @{}; $s.more = @{}
         $items = @(Rule)
         $need = @($s.survey.soft | Where-Object { $_.state -ne 'ok' -and -not $_.site })
         foreach ($x in $s.survey.soft) {
             $id = $x.id
             $color = @{ ok = $good; old = $warn; none = $ink }[$x.state]
+            $left = Stack @((Text $x.name 16), (Text $x.about 12.5 $dim '0,3,0,0'))
+            $mid = Stack (@((Text $x.title 14.5 $color)) + @($x.lines | ForEach-Object { Text $_ 12.5 $dim '0,3,0,0' }) + @(if ($x.site -and $x.state -ne 'ok') { Add-Site $x }))
+            if ($x.site) { $items += Row '10*', '31*' @($left, $mid); $items += Rule; continue }          # Claude Code 只說有沒有，沒有東西要選
             $box = New-Object Windows.Controls.ComboBox -Property @{ ItemsSource = @($x.options); Tag = $id; SelectedItem = $s.picked[$id] }
             [Windows.Automation.AutomationProperties]::SetName($box, "$($x.name) 要怎麼裝")
             $s.combos[$id] = $box; $s.notes[$id] = Text '' 12.5 $dim '0,4,0,0'
             $box.Add_SelectionChanged({ param($from, $e) Invoke-Safe { param($from) if (-not $s.quiet -and $from.SelectedItem) { Select-Option $from.Tag $from.SelectedItem } } $from $e })
-            $left = Stack @((Text $x.name 16), (Text $x.about 12.5 $dim '0,3,0,0'))
-            $mid = Stack (@((Text $x.title 14.5 $color)) + @($x.lines | ForEach-Object { Text $_ 12.5 $dim '0,3,0,0' }) + @(if ($x.site -and $x.state -ne 'ok') { Add-Site $x }))
-            $items += Row '10*', '16*', '15*' @($left, $mid, (Stack @($box, $s.notes[$id])))
+            $side = @($box, $s.notes[$id])
+            if ($x.state -eq 'ok' -and $s.picked[$id] -eq $x.options[0]) {                                   # 已經有的不用選。想換的人按了才出現選單
+                $box.Visibility = 'Collapsed'
+                $b = Add-Button "想換別的$([char]0x2026)" { param($from) $from.Visibility = 'Collapsed'; $s.combos[$from.Tag].Visibility = 'Visible'; $s.combos[$from.Tag].IsDropDownOpen = $true } 'Link'
+                $b.Tag = $id; $b.HorizontalAlignment = 'Right'; $s.more[$id] = $b
+                [Windows.Automation.AutomationProperties]::SetName($b, "$($x.name) 想換別的")
+                $side = @($b) + $side
+            }
+            $items += Row '10*', '16*', '15*' @($left, $mid, (Stack $side))
             $items += Rule
         }
         if ($need) {
@@ -698,7 +713,7 @@ function Start-Window {
         $new = @($s.survey.fixed | Where-Object { -not $_.have })
         if ($new) {
             $items += Box @((Text "另外會放$(@{ 1 = '一'; 2 = '兩' }[$new.Count])個小東西（共約 $(($new | Measure-Object mb -Sum).Sum) MB，只給 iciici Forge 用，不裝進 Windows）" 13.5),
-                $(if ($new.id -contains 'python') { Text 'Python：讓 iciici Forge 能執行。你原本有 Python 也不受影響。' 13 $dim '0,4,0,0' }), $(if ($new.id -contains 'gut') { Text 'GUT：自動測試遊戲有沒有壞的 Godot 外掛。' 13 $dim '0,4,0,0' }))
+                $(if ($new.id -contains 'python') { Text 'Python：讓 iciici Forge 能執行。你原本有 Python 也不受影響。' 13 $dim '0,4,0,0' }), $(if ($new.id -contains 'gut') { Text 'GUT：自動檢查遊戲有沒有壞掉。' 13 $dim '0,4,0,0' }))
         }
         $was = Read-Json (Join-Path (Format-Path $s.dir) 'release.json')
         $rows = @(
@@ -717,14 +732,14 @@ function Start-Window {
         if ($was -and $was.version) { $items += Text "這裡已經有 iciici Forge v$($was.version)，會換成 v$($s.survey.version)。你的遊戲和模型不會動。" 13 $dim '165,8,0,0' }
         $s.next = Add-Button '下一步' { Show-Confirm } 'Go'
         $s.all = Add-Button '缺的都幫我下載好（免安裝版）' {
-            foreach ($x in $s.survey.soft) { if (-not $s.picked[$x.id]) { $o = @(foreach ($how in 'portable', 'full') { $x.options | Where-Object { $_.how -eq $how } })[0]; $s.combos[$x.id].SelectedItem = $o } }
+            foreach ($x in $s.survey.soft) { if (-not $s.picked[$x.id] -and -not $x.site) { $o = @(foreach ($how in 'portable', 'full') { $x.options | Where-Object { $_.how -eq $how } })[0]; $s.combos[$x.id].SelectedItem = $o } }
         } 'Line'
         $s.all.HorizontalAlignment = 'Left'
         $s.left = Text '' 12.5 $dim '0,6,0,0'
         $self = @($s.survey.soft | Where-Object { $_.state -ne 'ok' -and $_.site })
         $sub = if ($need) { "iciici Forge 要靠下面四個軟體做事。現在只是檢查，還沒有下載或改動任何東西。`n缺的請在右邊選一種裝法，全部選好就能按「下一步」。按「取消」就離開，電腦不會有任何改變。" } else { "iciici Forge 要靠下面四個軟體做事，$(if ($self) { "除了 $(Join-Names $self) 都有了。它要請你自己安裝，現在可以先按「下一步」。" } else { '你都有了，直接按「下一步」就好。' })`n現在只是檢查，還沒有下載或改動任何東西。按「取消」就離開。" }
         Show-Page 'choose' '先看看你的電腦有什麼' $sub $items @((Add-Button '取消' { $win.Close() }), $s.next) @($s.all, $s.left)
-        foreach ($x in $s.survey.soft) { Show-Note $x.id }
+        foreach ($x in $s.survey.soft) { if (-not $x.site) { Show-Note $x.id } }
     }
 
     # ---- 第 2 頁：確認 ----
@@ -744,7 +759,8 @@ function Start-Window {
         $same = @{ own = @(); mine = @(); skip = @() }
         foreach ($x in $s.survey.soft) {
             $o = $s.picked[$x.id]; $name = "$($x.name) $($x.version)".Trim()
-            if ($o.how -eq 'skip' -and $x.site) { $items += & $line $name $x.what '你之後自己安裝' '這裡不會下載或安裝它' '' $false ''; $items += Rule; continue }
+            if ($x.site -and $x.state -eq 'ok') { $same.own += $x; continue }
+            if ($x.site) { $items += & $line $name $x.what '你之後自己安裝' '這裡不會下載或安裝它' '' $false ''; $items += Rule; continue }
             if ($o.how -in 'own', 'skip') { $same[$(if ($o.mine) { 'mine' } else { $o.how })] += $x; continue }
             if ($o.how -eq 'full') { $items += & $line $name $x.what '完整安裝' "下載 $($o.mb) MB，接著打開 $($x.name) 的安裝程式，由你自己按" '在它的安裝程式裡選' $true $x.change }
             else { $items += & $line $name $x.what '免安裝版' "下載 $($o.mb) MB，解壓縮就好" '免安裝版的資料夾' $false '' }
@@ -766,7 +782,7 @@ function Start-Window {
     # ---- 第 3 頁：安裝中 ----
     function Set-State($Id, $State) {
         $t = $s.rows[$Id]
-        if ($t) { $t.Text = @{ wait = '等一下'; do = '進行中'; ok = '好了'; no = '沒有裝' }[$State]; $t.Foreground = @{ wait = $dim; do = $ink; ok = $good; no = $warn }[$State] }
+        if ($t) { $t.Text = @{ wait = '還沒開始'; do = '進行中'; ok = '好了'; no = '沒有裝' }[$State]; $t.Foreground = @{ wait = $dim; do = $ink; ok = $good; no = $warn }[$State] }
     }
     function Show-Work {
         $s.rows = @{}; $s.log.Clear(); $s.lock = $false; $s.now = ''
@@ -827,7 +843,7 @@ function Start-Window {
     function Show-Done {
         $r = $s.done; $w = '23*', '33*', '37*'
         $by = @{}; foreach ($x in $s.survey.soft) { $by[$x.id] = $x }
-        $self = @($r.soft | Where-Object { $_.how -eq 'skip' -and $by[$_.id].site })              # 要使用者自己裝的
+        $self = @($r.soft | Where-Object { $by[$_.id].site -and (-not $_.path -or $by[$_.id].state -eq 'old') })      # 要使用者自己裝的
         $miss = @($r.soft | Where-Object { (-not $_.ok -or $_.how -eq 'skip') -and $_ -notin $self })
         $items = @((Head $w '軟體', '結果', '以後想移除的話'), (Rule))
         $line = { param($name, $sub, $res, $color, $more, $gone) Row $w @((Stack @((Text $name 14.5), $(if ($sub) { Text $sub 12.5 $dim '0,3,0,0' }))), (Stack @((Text $res 14.5 $color), $(if ($more) { Text $more 12.5 $dim '0,3,0,0' }))), (Text $gone 13.5)) }
@@ -850,7 +866,7 @@ function Start-Window {
         }
         if ($r.window) { $items += Box @((Text "獨立視窗現在還不能用：$($r.window)" 13.5), (Text '在那之前會用瀏覽器打開。' 13.5)) '#FFF6E3' '0,10,0,0' }
         if (-not $r.link) { $items += Box @((Text "桌面捷徑沒有建成功。之後要打開，雙擊 $($r.root) 裡的 gui.bat。" 13.5)) '#FFF6E3' '0,10,0,0' }
-        foreach ($x in $self) { $items += Box @((Text "還差一步：安裝 $($x.name)" 14.5), (Text "做模型、寫遊戲要用它，請照官方說明自己安裝、登入。裝好後不用再設定，iciici Forge 會自己找到。" 13 $dim '0,4,0,0'), (Add-Site $by[$x.id])) '#F2F6F5' '0,14,0,0' }
+        foreach ($x in $self) { $items += Box @((Text "還差一步：安裝 $($x.name)" 14.5), (Text "做模型、寫遊戲要用它，請照官方說明自己安裝、登入。裝好後不用再設定，iciici Forge 會自己找到。" 13 $dim '0,4,0,0'), (Text "$($by[$x.id].note)。" 13 $dim '0,4,0,0'), (Add-Site $by[$x.id])) '#F2F6F5' '0,14,0,0' }
         $names = Join-Names $miss
         $title = if ($miss) { "iciici Forge 裝好了，$names 還沒有" } else { 'iciici Forge 裝好了' }
         $sub = if ($miss) { "可以先開始用，$names 之後再補，不補也沒關係。" } else { '按「打開 iciici Forge」就可以開始。之後從桌面的捷徑打開。' }
@@ -876,6 +892,8 @@ function Start-Window {
         if ($x.wait -and $s.step -notin @($x.wait -split '\|')) { return }
         [void]$steps.Dequeue()
         if ($x.pick) { $soft = @($s.survey.soft | Where-Object { $_.id -eq $x.pick })[0]; $s.combos[$x.pick].SelectedItem = @($soft.options | Where-Object { $_.how -eq $x.how })[0] }
+        if ($x.more) { $s.more[$x.more].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
+        if ($x.boxes) { Write-Host "DRIVE 選單 $(@(foreach ($k in 'blender', 'godot', 'git') { "$k=$($s.combos[$k].Visibility)" }) -join ' ')" }
         if ($x.open) { $s.combos[$x.open].IsDropDownOpen = $true }
         if ($x.close) { $s.combos[$x.close].IsDropDownOpen = $false }
         if ($x.set) { $s[$x.set] = $x.to; Show-Choose }

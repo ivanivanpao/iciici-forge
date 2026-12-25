@@ -84,7 +84,7 @@ flowchart TD
 ### 需要什麼
 
 - 64 位元的 Windows 10（1809 以後）或 Windows 11
-- [Claude Code](https://code.claude.com/docs/en/setup) 和 Claude 的付費方案，要先自己裝好、登入。做模型和寫程式都會用到方案的額度
+- [Claude Code](https://code.claude.com/docs/en/setup) 和 Claude 的付費方案，要先自己裝好、登入。要的是終端機用的那個（打 `claude` 的），只裝 Claude 桌面 app 不行，兩個可以一起裝。做模型和寫程式都會用到方案的額度
 - 最多大約 3 GB 的硬碟空間（看你的電腦已經有哪些軟體），要匯出 `.exe` 再多約 1.4 GB
 
 ### 一鍵安裝

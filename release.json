@@ -18,7 +18,7 @@
       "full": {
         "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
         "sha256": "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f", "mb": 72,
-        "help": "裝進 Windows，之後你也能自己用 Git。Windows 可能會問要不要允許",
+        "help": "裝進 Windows，之後你也能自己用 Git。途中 Windows 可能會跳出視窗問要不要允許，要按「是」",
         "change": "其他程式也能用 Git；安裝途中可以改"
       }
     },
@@ -41,7 +41,7 @@
       "full": {
         "url": "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.msi",
         "sha256_url": "https://download.blender.org/release/Blender5.3/blender-5.3.1.sha256", "mb": 366,
-        "help": "裝進 Windows，之後你也能自己打開 Blender。Windows 會問要不要允許，要有這台電腦的管理員權限",
+        "help": "裝進 Windows，之後你也能自己打開 Blender。途中 Windows 會跳出視窗問要不要允許，要按「是」",
         "change": "開始功能表多一個 Blender；雙擊 .blend 檔（Blender 的存檔）會用它打開"
       }
     },
@@ -56,6 +56,6 @@
     "id": "claude", "name": "Claude Code", "version": "", "ver": "^(\\d+(?:\\.\\d+)+)", "exe": "claude.exe",
     "what": "幫你做事的 AI", "about": "幫你做事的 AI，要有付費的 Claude 帳號",
     "less": "所有要 AI 的工作都不能用。可以匯入模型、看模型、試玩",
-    "site": "https://code.claude.com/docs/en/setup"
+    "note": "要的是在終端機（打指令的視窗）輸入 claude 來用的那個。只裝 Claude 桌面 app 不行，兩個可以一起裝", "site": "https://code.claude.com/docs/en/setup"
   }
 }

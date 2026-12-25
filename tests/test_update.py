@@ -80,6 +80,19 @@ try:
     note = next(x['note'] for x in U.leftovers(app, {'?': ['隨身碟的遊戲']}) if x['name'] == str(lost)); U.clean(str(lost), app)
     check('有專案的資料夾現在找不到：清舊版前會提醒；之前沒刪乾淨的一起清掉', '「隨身碟的遊戲」' in note and not lost.exists() and not list(lost.parent.glob('.old-*')), note)
 
+    # ---------- Claude Code：能用 claude 指令就是有，不用選也不記位置 ----------
+    cl = next(t for t in U.wanted(v1i) if t['id'] == 'claude'); real = PC / 'Home/.local/bin/claude.exe'; away = real.with_name('x.exe'); pcj = PC / 'pc.json'; was = pcj.read_text('utf-8')
+    U.patient(real.rename, away); shutil.copy(f'{real}.txt', f'{away}.txt')
+    check('沒有 Claude Code：就是沒有，不用選，也不擋安裝和更新', soft()['claude']['state'] == 'none' and U.choose(cl, {'claude': {'how': 'own', 'path': 'x'}}, 'none') == {'how': 'keep'} and not any(t['id'] == 'claude' for t, _ in U.changes(v1i, app)))
+    check('不能指定 Claude Code 的位置：說會自己找到', '會自己找到' in why(U.take, cl, {'how': 'own', 'path': str(away)}, v1i, lambda s: None, app))
+    put_exe(PC / 'npm/claude.exe', 'claude', '2.1.301'); pcj.write_text(json.dumps({**json.loads(was), 'path': [str(PC / 'npm')]}), 'utf-8')
+    env = {'PATH': os.environ['PATH']}; U.use_installed(env, app)
+    check('剛裝好、程式自己的 PATH 還沒更新：讀 Windows 的設定就找得到，也叫得起來', soft()['claude']['version'] == '2.1.301' and shutil.which('claude', path=env['PATH']).lower() == str(PC / 'npm/claude.exe').lower(), (soft()['claude'], env))
+    pcj.write_text(was, 'utf-8'); d = U.records(); d['tools']['claude'] = {'how': 'own', 'path': str(away), 'version': '2.1.300'}; d['last']['claude'] = 'own'; U.save(U.SOFT, d)
+    kept = soft()['claude']; d['tools']['claude']['path'] = str(PC / 'gone.exe'); U.save(U.SOFT, d); gone = soft()['claude']
+    check('0.1.0 記過的位置：還在就能用，不在了就當成沒有', (kept['state'], kept['path'], gone['state'], gone['path']) == ('ok', str(away), 'none', ''), (kept, gone))
+    d['tools'].pop('claude'); d['last'].pop('claude'); U.save(U.SOFT, d); U.patient(away.rename, real)
+
     # ---------- 找得到裝好的程式 ----------
     env = {'PATH': os.environ['PATH'], 'GODOT': '別的'}
     U.use_installed(env, app)
@@ -243,6 +256,7 @@ try:
         check('介面的「軟體」：四個都正常，看得到怎麼裝的、在哪裡', [x['name'] for x in s['soft']] == ['Blender', 'Godot', 'Claude Code', 'Git'] and all(x['state'] == 'ok' and x['place'] for x in s['soft']), s)
         opts = {x['id']: x for x in api({'do': 'options'}, 'software')['soft']}
         check('介面：可以換的裝法列得出來', [o['how'] for o in opts['blender']['options']][-3:] == ['full', 'portable', 'skip'] or 'full' in [o['how'] for o in opts['blender']['options']], opts['blender'])
+        check('介面：Claude Code 不能選位置', '不用選' in api({'do': 'set', 'id': 'claude', 'how': 'own', 'path': str(PC / 'Home/.local/bin/claude.exe')}, 'software').get('error', ''))
         fine = put_exe(PC / '別的位置/godot.exe', 'godot', '4.8.1'); wrong = put_exe(PC / '別的位置/old.exe', 'godot', '4.2')
         api({'do': 'set', 'id': 'godot', 'how': 'own', 'path': str(wrong)}, 'software'); s = done()
         check('介面：自己指定的版本不合，不換，說得出原因', '4.2' in s['job']['error'] and {x['id']: x['path'] for x in s['soft']}['godot'] == by['godot']['path'], s['job'])

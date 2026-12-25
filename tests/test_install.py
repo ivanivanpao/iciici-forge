@@ -85,8 +85,8 @@ def pc_none():
     none = Pc('none'); r = none.survey()
     check('全部都沒有：三個都要選，不替使用者決定', all(r[i]['state'] == 'none' and r[i]['default'] == -1 for i in ('blender', 'godot', 'git')), r)
     c = r['claude']
-    check('沒有 Claude Code：請使用者自己裝，有官方說明的連結，不提供下載，也不擋其他的', c['state'] == 'none' and how(c) == ['pick', 'skip'] and c['options'][c['default']]['how'] == 'skip' and any('請自己安裝' in x for x in c['lines']) and c['site'].startswith('https://code.claude.com/'), c)
-    check('可以怎麼選照官方有出的：Godot 沒有完整安裝', how(r['blender']) == how(r['git']) == ['pick', 'full', 'portable', 'skip'] and how(r['godot']) == ['pick', 'portable', 'skip'], [how(r[i]) for i in ('blender', 'godot', 'git')])
+    check('沒有 Claude Code：沒有東西要選，說清楚桌面 app 不行、有官方說明的連結', c['state'] == 'none' and how(c) == [] and any('只裝 Claude 桌面 app 不行' in x for x in c['lines']) and any('會自己找到' in x for x in c['lines']) and c['site'].startswith('https://code.claude.com/'), c)
+    check('可以怎麼選照官方有出的：Godot 沒有完整安裝', how(r['blender']) == how(r['git']) == ['full', 'portable', 'skip', 'pick'] and how(r['godot']) == ['portable', 'skip', 'pick'], [how(r[i]) for i in ('blender', 'godot', 'git')])
     check('GUT 和 Python 固定附上，不讓人選', [x['id'] for x in r['fixed']] == ['python', 'gut'] and not any(x['have'] for x in r['fixed']), r['fixed'])
 
     # ---------- 官方安裝程式被關掉、補裝 ----------
@@ -94,7 +94,7 @@ def pc_none():
     rc, out = none.window([{'wait': 'choose', 'say': 1}, *shot('6-全部都沒有.png'), {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('7-全部都沒有-確認.png'), {'click': '開始'},
                            {'wait': 'done|error', 'say': 1}, *shot('8-有一個沒裝成.png'), {'exit': 1}])
     sw = none.software(); tools = sw.get('tools', {})
-    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'claude': 'skip', 'git': 'skip'}, (out, sw))
+    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'git': 'skip'}, (out, sw))
     check('Claude Code 沒有下載也沒有安裝', 'claude' not in tools and not (none.d / 'Home/.local').exists(), (sw, out))
     r = subprocess.run([str(none.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=none.app, capture_output=True, env=none.env)
     check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
@@ -113,7 +113,7 @@ def pc_some():
     some.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe'); some.have('claude', '2.1.300', 'Home/.local/bin/claude.exe')
     r = some.survey()
     check('Blender 版本不合：寫出有哪一版、需要哪一版，不會動它', r['blender']['state'] == 'old' and r['blender']['title'] == '你有 4.2.1，但這裡需要 5.3' and '不會動它，兩個版本可以一起放' in r['blender']['lines'] and r['blender']['default'] == -1, r['blender'])
-    check('Git、Claude Code 有了：預設用原本的', all(r[i]['state'] == 'ok' and r[i]['options'][r[i]['default']]['how'] == 'own' for i in ('git', 'claude')), (r['git'], r['claude']))
+    check('Git 有了：預設用原本的；Claude Code 有了：可以用，不用選', all(r[i]['state'] == 'ok' for i in ('git', 'claude')) and r['git']['options'][r['git']['default']]['how'] == 'own' and how(r['claude']) == [], (r['git'], r['claude']))
 
     rc, out = some.window([{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'set': 'tools', 'to': str(some.app / 'tools')}, {'say': 1}, {'exit': 1}])
     check('免安裝版不能放在 iciici Forge 自己的資料夾裡，先說清楚', 'next=False' in out and '紅字那一欄要改一下' in out, out)
@@ -130,8 +130,9 @@ def pc_some():
     (some.d / 'Local' / 'iciici-forge' / 'software.json').unlink(); shutil.rmtree(some.d / 'X')
 
     # ---------- 安裝視窗：版本不合、只有一部分 ----------
-    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
+    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'boxes': 1}, {'more': 'git'}, {'boxes': 1}, {'close': 'git'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
                            {'say': 1}, {'scroll': 1}, *shot('1-往下捲.png'), {'click': '下一步'}, {'wait': 'confirm', 'say': 1}, *shot('3-確認.png'), {'click': '取消'}])
+    check('已經有的不顯示選單，按「想換別的…」才出現', 'DRIVE 選單 blender=Visible godot=Visible git=Collapsed' in out and 'DRIVE 選單 blender=Visible godot=Visible git=Visible' in out, out)
     check('沒選完不能按下一步，寫出還差哪個', '按不到「下一步」' in out and '還有 Blender、Godot 沒選' in out, out)
     check('選完就能到確認頁', 'DRIVE confirm' in out and '確認後才會開始下載' in out, out)
     check('按「開始」之前取消：什麼都沒裝，暫存的也刪了', rc == 0 and not some.app.exists() and not some.software() and not (some.d / 'Local' / 'iciici-forge' / 'tools').exists() and not some.left(), (rc, out))
@@ -141,12 +142,12 @@ def pc_some():
     check('安裝：iciici Forge 裝好、檔案都在', rc == 0 and 'DRIVE done' in out and (some.app / '.venv/Scripts/python.exe').is_file() and photo(some.app) == photo(V1), out)
     check('完整安裝的 Blender：打開官方安裝程式，裝好後記住在哪裡', tools.get('blender 5.3', {}).get('how') == 'full' and 'Blender Foundation' in tools['blender 5.3']['path'] and sw['last']['blender'] == 'full', sw)
     check('免安裝版的 Godot 放在自己的資料夾', tools.get('godot 4.8', {}).get('how') == 'portable' and Path(tools['godot 4.8']['path']).is_file(), sw)
-    check('原本就有的 Git、Claude Code：只記住位置，沒有另外下載', all(tools.get(k, {}).get('how') == 'own' for k in ('git', 'claude')) and not list((some.d / 'Local/iciici-forge/tools').glob('git-*')), sw)
+    check('原本就有的 Git 只記住位置，沒有另外下載；Claude Code 不記位置', tools.get('git', {}).get('how') == 'own' and 'claude' not in tools and 'claude' not in sw['last'] and not list((some.d / 'Local/iciici-forge/tools').glob('git-*')), sw)
     check('4.2 的 Blender 沒有動；暫存檔都清掉了', (some.d / 'Program Files/Blender Foundation/Blender 4.2/blender.exe').is_file() and not some.left() and not list((some.d / 'Local/iciici-forge/tools').glob('.*')), out)
     code = "import orchestrator as O, os, shutil; print(os.environ['GODOT'], os.environ['BLENDER'], shutil.which('git'), shutil.which('claude'), O.gut_source(), sep='|')"
     r = subprocess.run([str(some.app / '.venv/Scripts/python.exe'), '-c', code], cwd=some.app, capture_output=True, env=some.env)
     got = r.stdout.decode('utf-8', 'replace').strip().split('|')
-    check('裝好的工具用的就是選的那幾份', [x.lower() for x in got[:4]] == [tools.get(k, {}).get('path', '').lower() for k in ('godot 4.8', 'blender 5.3', 'git', 'claude')], (got, r.stderr[-800:], sw))
+    check('裝好的工具用的就是選的那幾份', [x.lower() for x in got[:4]] == [*(tools.get(k, {}).get('path', '').lower() for k in ('godot 4.8', 'blender 5.3', 'git')), str(some.d / 'Home/.local/bin/claude.exe').lower()], (got, r.stderr[-800:], sw))
 
 
 def pc_odd():
@@ -163,6 +164,11 @@ def pc_odd():
     check('寫 C# 用的 .NET 版 Godot 不能用，說得出原因', r['godot']['state'] == 'old' and '.NET' in r['godot']['title'], r['godot'])
     check('太舊的 Git 不能用', r['git']['state'] == 'old' and '2.28 以上' in r['git']['title'], r['git'])
     check('PATH 裡的 Claude Code 找得到', r['claude']['state'] == 'ok', r['claude'])
+    f = odd.d / 'Local' / 'iciici-forge' / 'software.json'; f.parent.mkdir(exist_ok=True); saved = odd.pc['path']; odd.pc['path'] = []
+    f.write_text(json.dumps({'last': {'claude': 'own'}, 'tools': {'claude': {'how': 'own', 'path': str(odd.d / 'npm/claude.exe'), 'version': '2.1.300'}}}), 'utf-8'); kept = odd.survey()['claude']
+    f.write_text(json.dumps({'last': {'claude': 'own'}, 'tools': {'claude': {'how': 'own', 'path': str(odd.d / 'gone/claude.exe'), 'version': '2.1.300'}}}), 'utf-8'); gone = odd.survey()['claude']
+    f.unlink(); odd.pc['path'] = saved
+    check('0.1.0 記過 Claude Code 的位置：還在就能用，不在了就當成沒有，不會出錯', kept['state'] == 'ok' and gone['state'] == 'none' and how(kept) == how(gone) == [], (kept, gone))
     odd.pc['env'] = {'GODOT': str(odd.have('godot', '4.8.1', 'E/godot.exe'))}
     U.patient((odd.d / 'D/我的 Blender/blender.exe').write_bytes, b'x'); U.patient((odd.d / 'Lib/steamapps/common/Blender/blender.exe').unlink)      # 剛執行完的 .exe，Windows 會再握著一下
     r = odd.survey()
@@ -171,8 +177,8 @@ def pc_odd():
 
     # ---------- 不開視窗 ----------
     text = Pc('text'); text.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe')
-    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n4\n2\n2\n\n\n\nn\n')
-    check('文字問答：問一樣的問題，輸入錯的會再問，最後不要就什麼都不裝', 'Blender：' in out and '請輸入上面的數字' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
+    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n3\n1\n\n\n\nn\n')
+    check('文字問答：問一樣的問題，輸入錯的會再問，Claude Code 不用選，最後不要就什麼都不裝', 'Blender：' in out and 'Claude Code：你之後自己安裝' in out and '桌面 app 不行' in out and '請輸入上面的數字' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
     d = tree('bat', '0.1.0'); (d / 'release.json').write_text(json.dumps(INFO), 'utf-8')
     (text.d / 'pc.json').write_text(json.dumps(text.pc), 'utf-8')
     r = subprocess.run(['cmd', '/c', r'.\install.bat', '-Zip', str(ZIP), '-Dir', str(text.d / '裝 這裡'), '-Yes'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, env=text.env, timeout=300)

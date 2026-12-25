@@ -198,8 +198,11 @@ def env_state(O):
     """需要的工具找不找得到：{名稱: 問題說明，沒問題是空字串}"""
     bad = O.tool_problems() if O.CFG else [f'找不到 {n}' for n, v in (('Godot', 'GODOT'), ('Blender', 'BLENDER')) if not os.environ.get(v)]
     claude = (O.CFG or {}).get('claude_bin') or 'claude'
+    if not shutil.which(claude):             # 介面打開之後才裝好的，也要自己找到
+        update.use_installed()
+    bad = [b.split('，或在 flow.config.json')[0] for b in bad]           # 設定檔的寫法留給指令看，介面上只說按哪裡
     out = {'Blender': next((b for b in bad if 'Blender' in b), ''), 'Godot': next((b for b in bad if 'Godot' in b), ''),
-           'Claude Code': '' if shutil.which(claude) else f'找不到 {claude} 指令：真的跑 AI 需要先安裝 Claude Code（乾跑不需要）', 'Git': '' if shutil.which('git') else O.NO_GIT}
+           'Claude Code': '' if shutil.which(claude) else '找不到 Claude Code，要 AI 做的工作不能用。要的是終端機用的那個，只裝 Claude 桌面 app 不行', 'Git': '' if shutil.which('git') else O.NO_GIT}
     for x in soft_list(run=False):           # 找得到，但版本不合或打不開。專案自己指定了別的，或還在用舊版的，不看這個
         own = O.CFG and (O.CFG.get(f"{x['id']}_bin") not in (None, '', x['id']) or x['id'] in O.ENGINE_BASE and x['id'] in O.engine_diff())
         if x['state'] == 'old' and not out.get(x['name']) and not own:
@@ -1135,6 +1138,8 @@ def do_software(b):
     t = next((t for t in update.wanted(info) if t['id'] == id), None)
     if do in ('options', 'pick', 'set') and not t and do != 'options':
         raise ValueError('沒有這個軟體')
+    if do in ('pick', 'set') and t.get('site'):
+        raise ValueError(f"{t['name']} 不用選，裝好後會自己找到")
     if do == 'options':                      # 找一遍電腦上有哪些、可以怎麼裝，要幾秒鐘
         return {'soft': update.search(info)['soft']}
     if do == 'pick':                         # 開 Windows 的選檔視窗。換新版時照新版要的版本檢查
