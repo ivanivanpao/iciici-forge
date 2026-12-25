@@ -329,7 +329,8 @@ def check_high(spec, r):
     put(ok, f"高模 {r['triangles']} 個三角形，匯出的低模 {r['low_triangles']} 個（高模至少要是低模的 {HIGH_TIMES} 倍）" + ('' if ok else '，可能把高模也匯出了'))
     for k, what in (('low', '低模的表面離高模'), ('high', '高模的表面離低模')):
         v = r['distance'][k]['p95'] / r['size']
-        put(v <= lim['max_high_distance'], f"{what}：95% 的地方在 {v:.1%} 以內（佔最長邊的比例，上限 {lim['max_high_distance']:.1%}）" + ('' if v <= lim['max_high_distance'] else '，低模走樣了'))
+        out = r['distance'][k].get('hidden') or 0
+        put(v <= lim['max_high_distance'], f"{what}：外面看得到的面，95% 的地方在 {v:.1%} 以內（佔最長邊的比例，上限 {lim['max_high_distance']:.1%}" + (f'；另外 {out:.0%} 是外面看不到的，不算' if out >= .005 else '') + '）' + ('' if v <= lim['max_high_distance'] else '，低模走樣了'))
     b = r['bake']
     if 'bake' in steps_of(spec) and b:                           # 沒有凹凸圖片由 missing() 說明
         put(b['missing'] <= lim['max_high_missing'], f"該有凹凸的地方，{b['missing']:.1%} 烤出來是平的（上限 {lim['max_high_missing']:.0%}）" + ('' if b['missing'] <= lim['max_high_missing'] else '，烘焙漏了，cage_extrusion 可能太小'))

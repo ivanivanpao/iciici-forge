@@ -11,7 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from high import load_high, nearest, sample, trees, tris
+from high import gaps, load_high, nearest, outer95, sample, trees, tris
 
 args = sys.argv[sys.argv.index('--') + 1:]
 SAMPLES = 4000                               # 兩個方向各取幾個點來量
@@ -128,10 +128,10 @@ def main():
         L = tris(low)
         TH, TL = trees(H), trees(L)
         points = sample(L, SAMPLES)
-        away = {'low': [nearest(TH, p)[0] for *_, p in points], 'high': [nearest(TL, p)[0] for *_, p in sample(H, SAMPLES)]}
+        away = {'low': gaps(L, TH, SAMPLES), 'high': gaps(H, TL, SAMPLES)}         # 外面看不到的面不算：遊戲裡看不到，低模不用做
         box = np.concatenate([v for _, v, _, _ in H])
         out.update(size=float((box.max(0) - box.min(0)).max()), low_triangles=sum(len(t) for _, _, t, _ in L),
-                   distance={k: {'p95': float(np.percentile(d, 95)), 'most': float(max(d))} for k, d in away.items()}, bake=baked(L, points, TH))
+                   distance={k: {'p95': outer95(d, seen), 'most': float(d.max()), 'hidden': float(1 - seen.mean())} for k, (d, seen) in away.items()}, bake=baked(L, points, TH))
         picture(high, low, (spec.get('views') or [{'dir': [1, .6, 1]}])[0].get('dir') or [1, .6, 1], shot)
     result.write_text(json.dumps(out, ensure_ascii=False), 'utf-8')
     print('HIGH_OK', flush=True)

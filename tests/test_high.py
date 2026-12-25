@@ -23,6 +23,15 @@ def build(*lines):
 
 
 rock = {'high.blend': blend('rock', 'rock()')}
+INNER = "bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6, radius=.3, location=(0, 0, .55)); bpy.context.object.name = 'Core'"      # 石頭裡面多一顆，離外面大約 0.2 公尺
+OPEN = """import bmesh
+o = rock()
+b = bmesh.new(); b.from_mesh(o.data)
+bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > .85], context='FACES')      # 上面開口，裡面那顆就看得到
+b.to_mesh(o.data)
+"""
+hollow = {'high.blend': blend('hollow', 'rock()\n' + INNER)}
+bowl = {'high.blend': blend('bowl', OPEN + INNER)}
 BAKE = 'img = bake(high, low, m)'
 OWN = {**SPEC, 'steps': {**SPEC['steps'], 'high': 'script'}}
 SELF = HIGH + SRC.split('import bpy\n', 1)[1].replace("high = bpy.data.objects['High-rock']", "high = rock('High-rock')")
@@ -31,6 +40,9 @@ CASES = {      # 名稱: (顯示名稱, 該不該過, 結果裡要出現的文�
     'self': ('高模由腳本自己做，通過', True, '', SELF, OWN, {}),
     'leak': ('高模換個名稱混進匯出檔被擋', False, '可能把高模也匯出了', build(BAKE, "extra = high.copy()", "extra.name = 'Extra'", 'extra.data = high.data.copy()', 'extra.data.materials.append(m)', 'bpy.context.scene.collection.objects.link(extra)'), SPEC, rock),
     'warp': ('低模走樣被擋', False, '低模走樣了', build('for v in low.data.vertices: v.co.x *= .75', BAKE), SPEC, rock),
+    'hollow': ('高模裡面有外面看不到的東西，低模沒做也通過', True, '', SRC, SPEC, hollow),
+    'hollow-warp': ('裡面看不到的不算，外面走樣一樣被擋', False, '低模走樣了', build('for v in low.data.vertices: v.co.x *= .75', BAKE), SPEC, hollow),
+    'bowl': ('從開口看得到裡面，低模沒做被擋', False, '高模的表面離低模：外面看得到的面', SRC, SPEC, bowl),
     'patch': ('烘焙漏一塊被擋', False, '烤出來是平的', build(BAKE, 'p = list(img.pixels)', 'p[:len(p) // 4] = [.5, .5, 1, 1] * (len(p) // 16)', 'img.pixels = p', 'img.pack()'), SPEC, rock),
     'flat': ('凹凸沒有烤成圖片被擋', False, '沒有把高模的凹凸烤成圖片', build(), SPEC, rock),
     'wrap': ('沒套用的修改器用到高模被擋', False, '請先套用這個修改器', build(BAKE, "low.modifiers.new('wrap', 'SHRINKWRAP').target = high"), SPEC, rock),
@@ -42,6 +54,8 @@ res, out_ = done['ok']
 import glb as GLB
 check('關卡：高模沒有匯出；多一張高模、低模並排圖給審查者', {n['name'] for n in GLB.load(out_ / 'model.glb')[0]['nodes']} == {'Rock'} and [s['file'] for s in res.get('shots', [])] == ['1-iso.png', 'uv-checker.png', 'high.png']
       and (out_ / 'high.png').stat().st_size > 20000, res)
+hidden = lambda k: json.loads((done[k][1] / 'high.json').read_text('utf-8'))['distance']['high']['hidden']
+check('關卡：看不到的面佔多少有寫出來；沒有這種面的，全部都算', hidden('hollow') > .2 and hidden('ok') < .01 and '外面看不到的，不算' in str(done['hollow'][0]) and '外面看不到的' not in str(res), (hidden('hollow'), hidden('ok')))
 check('關卡：腳本做的高模比完就刪掉，不佔空間', not (done['self'][1] / 'high.blend').exists())
 
 BUMPY = """o = rock()

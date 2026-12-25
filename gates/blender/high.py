@@ -1,6 +1,6 @@
 """高模的共用部分：export_model.py（做模型時）和 check_high.py（檢查時）用同一種方式載入，兩邊看到的高模才會一樣。
 量兩個模型差多遠的方法也放這裡：fewer.py（自動減面）和 check_high.py 用同一套"""
-import math
+import itertools, math
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -86,3 +86,35 @@ def nearest(found, p):
     """最近的表面：(距離, 那裡的面朝哪個方向)"""
     hit = min((t.find_nearest(Vector(p)) for t in found), key=lambda h: h[3] if h[3] is not None else math.inf)
     return hit[3], hit[1]
+
+
+SEEN = .01                                   # 四面八方有這麼多比例看得到外面，才算看得到。0 的話，隔著 1 公釐板縫的內壁也會算
+
+
+def visible(meshes, points, rays=256):
+    """每個取樣點從外面看不看得到。從那一點往四面八方射線（面的兩側都算），碰不到任何面的夠多（SEEN）就是看得到。
+    points：同一組 meshes 的 sample()。桶子的內壁、埋在別的零件裡的面、板縫深處都看不到；開口的碗、杯子裡面看得到"""
+    found = trees(meshes)
+    size = max(float(np.ptp(np.concatenate([v for _, v, _, _ in meshes]), axis=0).max()), 1e-9)
+    k = np.arange(rays) + .5
+    a, z = k * math.pi * (3 - math.sqrt(5)), 1 - 2 * k / rays              # 平均分布在球面上的方向；固定的，每次結果一樣
+    ways = [Vector(d) for d in np.stack([np.cos(a) * np.sqrt(1 - z * z), np.sin(a) * np.sqrt(1 - z * z), z], 1).tolist()]
+    out, need = [], math.ceil(rays * SEEN)
+    for m, t, _, p in points:
+        q = meshes[m][1][meshes[m][2][t]]
+        n = Vector(np.cross(q[1] - q[0], q[2] - q[0])).normalized() * size * 1e-4      # 離開表面一點點，才不會打到自己
+        near, far = Vector(p) + n, Vector(p) - n
+        free = (d for d in ways if all(f.ray_cast(near if d.dot(n) > 0 else far, d)[0] is None for f in found))
+        out.append(sum(1 for _ in itertools.islice(free, need)) == need)
+    return np.array(out)
+
+
+def gaps(meshes, to, n):
+    """meshes 的表面離 to（trees）多遠。回傳 (每個取樣點的距離, 每個取樣點從外面看不看得到)"""
+    points = sample(meshes, n)
+    return np.array([nearest(to, p)[0] for *_, p in points]), visible(meshes, points)
+
+
+def outer95(away, seen):
+    """外面看得到的地方，95% 相差多少以內。全部都看不到就全部算"""
+    return float(np.percentile(away[seen] if seen.any() else away, 95))

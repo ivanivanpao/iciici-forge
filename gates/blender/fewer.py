@@ -4,7 +4,7 @@
 """
 import bmesh, bpy
 import numpy as np
-from high import PREFIX, nearest, sample, trees, tris
+from high import PREFIX, gaps, outer95, trees, tris
 
 COLOR_NODES = {'BSDF_PRINCIPLED': 'Base Color', 'EMISSION': 'Color', 'BACKGROUND': 'Color', 'BSDF_DIFFUSE': 'Color'}      # 材質的顏色寫在哪個節點的哪一格
 
@@ -52,10 +52,10 @@ def unwrap(low, pixels):
 
 
 def distance(high, low):
-    """[低模離高模, 高模離低模] 每個取樣點的距離"""
+    """[低模離高模, 高模離低模] 每個取樣點的 (距離, 外面看不看得到)"""
     H, L = tris(high), tris([low])
     TH, TL = trees(H), trees(L)
-    return [np.array([nearest(to, p)[0] for *_, p in sample(of, 2000)]) for of, to in ((L, TH), (H, TL))]
+    return [gaps(of, to, 2000) for of, to in ((L, TH), (H, TL))]
 
 
 def bake(high, low, image, kind, far):
@@ -129,10 +129,10 @@ def make(faces, pixels, limit, name, notes):
         low.data.vertices.foreach_set('co', ((v - lo) * grow + box.min(0)).ravel()); low.data.update()
     unwrap(low, pixels)
     away = distance(high, low)
-    off = max(float(np.percentile(d, 95)) for d in away) / size
+    off = max(outer95(*a) for a in away) / size                                            # 跟 check_high.py 一樣，只算外面看得到的
     if off > limit:
         notes.append(f'減面之後跟原本差 {off:.1%}（上限 {limit:.1%}），檢查不會過。請把三角形數量調高，或改用「由 AI 重做線條」')
-    far = min(max(float(max(d.max() for d in away)) * 1.3, size * .01), size * .05)
+    far = min(max(float(max(d.max() for d, _ in away)) * 1.3, size * .01), size * .05)
     m = bpy.data.materials.new(name); m.use_nodes = True
     low.data.materials.append(m)
     nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
