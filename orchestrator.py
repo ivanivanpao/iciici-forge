@@ -4393,7 +4393,7 @@ def cmd_export(args):
         if not (game / 'export_presets.cfg').exists():
             shutil.copyfile(TEMPLATES / 'game' / 'export_presets.cfg', game / 'export_presets.cfg')
         sync_contracts(game); sync_models(game); sync_sounds(game); drop_unused(game)
-        log(T('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…'))
+        log(T('匯出並開一次執行檔，確認開得起來…'))
         rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME, *(['--sounds'] if sounds_on() else [])], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
         f = ws / 'export-result.json'
         res = gate_result(f) if f.exists() else {'ok': False, 'steps': [], 'errors': [T('匯出程式當掉：') + tail(o, 1500)]}

@@ -165,7 +165,7 @@ Double-click “iciici Forge” on your desktop. To use your browser instead, do
 6. When it passes, play it. Keep it if you like it, or write down what to change.
 7. When both sides are ready, run the final check in “③ Assemble”, then export the `.exe`.
 
-The first time, tick “Dry run” and go through the whole thing once. It doesn't use the AI at all. When you start for real, set the rounds to 1 first. Godot windows open during the checks to take screenshots. Please don't minimize them.
+The first time, tick “Dry run” and go through the whole thing once. It doesn't use the AI at all. When you start for real, set the rounds to 1 first. The checks open real Godot windows to take screenshots, but on a hidden desktop. They don't get in your way, so you can keep using the computer.
 
 **You can also just talk to it.** Open Claude Code in the tool's folder and say:
 

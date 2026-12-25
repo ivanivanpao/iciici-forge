@@ -1,4 +1,4 @@
-"""骨架、動畫、檢查動作：每一項故意做壞都要被擋，方塊人和門要能從製作走到遊戲裡播放。需要 GODOT、BLENDER、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化"""
+"""骨架、動畫、檢查動作：每一項故意做壞都要被擋，方塊人和門要能從製作走到遊戲裡播放。需要 GODOT、BLENDER、GUT_DIR"""
 from common import *
 
 O = load_orch()

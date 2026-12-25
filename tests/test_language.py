@@ -1,5 +1,5 @@
 """語言：每種語言都翻齊了（少一句、多一句、{…} 對不起來都不行）、選語言的規則、用英文時檢查一樣嚴。
-會開幾次 Blender 和 Godot 視窗截圖，也用 Windows 內建的 Edge 在背景打開介面。補翻譯用 tests/words.py，會列出少了哪些"""
+會用 Blender 和 Godot 截圖，也用 Windows 內建的 Edge 在背景打開介面。補翻譯用 tests/words.py，會列出少了哪些"""
 import ast, base64, threading, urllib.request
 from common import *
 import words as W

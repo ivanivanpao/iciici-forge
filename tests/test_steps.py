@@ -1,4 +1,4 @@
-"""模型的可選步驟：規格怎麼勾、開工前的把關、勾了和沒勾的檢查。需要 GODOT、BLENDER。會跳出 Godot 視窗截圖，不要最小化"""
+"""模型的可選步驟：規格怎麼勾、開工前的把關、勾了和沒勾的檢查。需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

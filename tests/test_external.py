@@ -1,5 +1,5 @@
 """專案放在工具資料夾外面（路徑有中文和空白）：做模型、發布、寫程式、介面都要能用，保護也要照樣有效。
-「外面」指的是工具副本的外面，仍然在這次測試的暫存資料夾裡。需要 GODOT、BLENDER、GUT_DIR，會跳出 Godot 視窗截圖"""
+「外面」指的是工具副本的外面，仍然在這次測試的暫存資料夾裡。需要 GODOT、BLENDER、GUT_DIR"""
 import urllib.request
 from common import *
 

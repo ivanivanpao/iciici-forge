@@ -5,7 +5,7 @@
 安裝步驟在 [README 的「安裝」](../README.md#安裝)，更新和退回舊版在 [install.md](install.md#更新)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**。
 
 安裝的補充說明：
-- 做模型要用 Godot 與 Blender，做遊戲要用 Godot。一鍵安裝的會自動找到，缺了可以在介面左下角的「軟體」補裝（見 [install.md](install.md#軟體頁看狀態補裝換位置)）；自己裝的，也可以在那裡指定，或由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
+- 做模型要用 Godot 與 Blender，做遊戲要用 Godot。一鍵安裝的會自動找到，缺了可以在介面左下角的「軟體」補裝（見 [install.md](install.md#軟體頁看狀態補裝換位置)）；自己裝的，也可以在那裡指定，或由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會真的開 Godot 視窗截圖，但開在看不見的桌面上，不會擋到你，可以繼續用電腦。想看它在做什麼，先設環境變數 `FORGE_SHOW_WINDOWS=1`，視窗就會開在你的桌面上，這時不要最小化。
 - 新增專案會從一鍵安裝裝好的、或 `GUT_DIR` 指的資料夾複製 GUT（單元測試套件）進遊戲，版本要是 9.7.1。
 
 ## 圖形化介面（不想打指令就用這個）
@@ -399,7 +399,7 @@ python orchestrator.py export
 
 - 第一次要先下載 Godot 的匯出範本：Godot 選單「編輯器 > 管理匯出範本」，版本要跟你的 Godot 一樣。
 - 只有通過組合檢查（`run`），而且之後程式、接合規格、模型都沒再改過的版本才能匯出。遊戲資料夾有還沒 commit 的修改也會擋下。
-- 在暫時副本裡匯出，然後開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉），要印出 `BOOT_OK`、沒有任何錯誤才算成功。
+- 在暫時副本裡匯出，然後開一次執行檔（一樣開在看不見的桌面上，幾秒後自動關閉），要印出 `BOOT_OK`、沒有任何錯誤才算成功。
 - 旁邊會有 `CREDITS.txt`：音效和模型素材（`inputs/SOURCES.md`）的來源和授權，加上 Godot 和它用到的元件的授權文字。給別人玩時要一起附上。你自己放進遊戲的圖片、字型，來源工具不知道，請自己補。
 - 成品在遊戲資料夾的 `build/<時間>/<專案名>.exe`，單一檔案，每次匯出一個新資料夾，不會蓋掉舊的。測試、驗收情境、GUT 不會包進去；以前用過、現在不在 `uses_models` 的模型也不會。
 - 要改圖示、版本等設定，用 Godot 改 `export_presets.cfg`；設定名稱要留著 `Windows Desktop`，`exclude_filter` 裡的 `test/*, acceptance/*, addons/gut/*` 不能拿掉。
@@ -431,7 +431,7 @@ python orchestrator.py export
 .venv/Scripts/python.exe tests/run_tests.py lock gates   # 只跑 tests/test_lock.py、tests/test_gates.py
 ```
 
-會跳出 Godot 視窗截圖，不要最小化。介面的網頁用 Windows 內建的 Edge 在背景測試；獨立視窗（`app` 這一組）會真的開出來，畫面上會閃過幾次，啟動動畫也會有一小段聲音。
+檢查用的 Godot 視窗不會出現在畫面上。`play`、`window` 這兩組會開幾次看得到的遊戲視窗，幾秒後自己關掉。介面的網頁用 Windows 內建的 Edge 在背景測試；獨立視窗（`app` 這一組）會真的開出來，畫面上會閃過幾次，啟動動畫也會有一小段聲音。
 
 - 每一組測試（`tests/test_*.py`）各自在系統暫存區建一份工具副本，用「假的 claude」（`tests/fake_claude.py`）跑實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。** 同時跑幾組由環境變數 `JOBS` 決定（預設 3）。
 - 每一組印出 `PASS` 或 `FAIL`，沒過的項目會列出來，最後一行是總結。

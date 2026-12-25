@@ -1,4 +1,4 @@
-"""寫程式（指令 code，關卡 1B，模型用方塊代替）與只跑關卡（gates）的流程測試，需要 GODOT、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化"""
+"""寫程式（指令 code，關卡 1B，模型用方塊代替）與只跑關卡（gates）的流程測試，需要 GODOT、GUT_DIR"""
 from common import *
 
 O = load_orch()

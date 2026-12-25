@@ -1,4 +1,4 @@
-"""模型工坊（指令 model、release、lab）的流程測試，需要 GODOT、BLENDER。會跳出 Godot 視窗截圖，不要最小化"""
+"""模型工坊（指令 model、release、lab）的流程測試，需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

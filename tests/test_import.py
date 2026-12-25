@@ -1,4 +1,4 @@
-"""匯入模型（指令 import）的測試：各種格式轉檔、來源和授權、外來的 .blend、匯入後走到發布。需要 GODOT、BLENDER，會跳出 Godot 視窗截圖"""
+"""匯入模型（指令 import）的測試：各種格式轉檔、來源和授權、外來的 .blend、匯入後走到發布。需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

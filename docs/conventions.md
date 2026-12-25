@@ -30,6 +30,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 │   ├── model_steps.py          ← 可選步驟的規則（哪些步驟、怎麼搭配）
 │   ├── glb.py                  ← 直接讀 .glb 的內容（圖片、骨架、動作）
 │   ├── godot_common.py         ← 執行 Godot 並判定過不過
+│   ├── aside.py                ← 把檢查和截圖用的視窗開在看不見的桌面上，不打擾你
 │   ├── language.py             ← 語言：給人看的文字都經過這裡的 T()
 │   ├── import_model.py         ← 把外面的模型檔轉成工具用的 .blend
 │   ├── person.py               ← 用 MPFB 產生人物（見 characters.md）

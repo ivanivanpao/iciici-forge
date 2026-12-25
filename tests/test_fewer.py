@@ -1,4 +1,4 @@
-"""匯入的模型太細時，做一個面數少的（import --faces）：自動減面不用 AI，--ai 只準備好高模，按開始才叫 AI。需要 GODOT、BLENDER，會跳出 Godot 視窗截圖"""
+"""匯入的模型太細時，做一個面數少的（import --faces）：自動減面不用 AI，--ai 只準備好高模，按開始才叫 AI。需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

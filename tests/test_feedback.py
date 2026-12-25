@@ -1,5 +1,5 @@
 """試玩意見變成驗收條件（指令 feedback 和介面的「確認驗收條件」）的測試，需要 GODOT。
-假的 claude 照順序回傳這裡準備好的草稿，所以不用 AI；情境是真的用 Godot 試跑，會跳出幾次遊戲視窗"""
+假的 claude 照順序回傳這裡準備好的草稿，所以不用 AI；情境是真的用 Godot 試跑，視窗開在看不見的桌面上"""
 import urllib.request
 from common import *
 

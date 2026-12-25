@@ -6,7 +6,7 @@
 
 --extra <清單.json>：先跑這些自訂檢查（例如架構檢查）。AI 自己檢查時用；協調器正式檢查時是另外跑的。
 順序由便宜到貴，前一步沒過就不跑後面（自訂檢查、音效用法沒過還是會繼續，一次看到所有問題）：匯入 → 開機 → 全部腳本可編譯 → 單元測試 → 情境測試 → 截圖。
-截圖那一步會跳出遊戲視窗，不要最小化。輸出 <out>/gate-result.json 和截圖；全部通過回傳 0，沒過回傳 1。
+截圖那一步會真的開視窗，但開在看不見的桌面上（見 aside.py）。輸出 <out>/gate-result.json 和截圖；全部通過回傳 0，沒過回傳 1。
 """
 import argparse, json, os, re, subprocess, sys
 from pathlib import Path

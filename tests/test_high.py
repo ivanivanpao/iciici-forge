@@ -1,4 +1,4 @@
-"""高模、拓撲、把高模的凹凸烤成圖片：故意做壞都要被擋，石頭要能走到發布。需要 GODOT、BLENDER。會跳出 Godot 視窗截圖，不要最小化"""
+"""高模、拓撲、把高模的凹凸烤成圖片：故意做壞都要被擋，石頭要能走到發布。需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

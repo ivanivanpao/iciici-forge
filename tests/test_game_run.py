@@ -1,4 +1,4 @@
-"""組合（指令 run，關卡 2，用已發布的真模型）的流程測試，需要 GODOT、BLENDER、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化"""
+"""組合（指令 run，關卡 2，用已發布的真模型）的流程測試，需要 GODOT、BLENDER、GUT_DIR"""
 from common import *
 
 O = load_orch()

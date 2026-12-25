@@ -10,7 +10,7 @@ from language import T
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
 ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
 # Windows：給它自己的隱藏主控台。Godot 會把主控台編碼改成 UTF-8，共用的話會改到你的終端機，
-# 之後同一個終端機裡，路徑有中文的 .cmd 檔就讀不到。遊戲視窗不受影響，照常顯示
+# 之後同一個終端機裡，路徑有中文的 .cmd 檔就讀不到。只藏主控台，跟遊戲視窗無關
 NO_CONSOLE = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
 
 
@@ -150,7 +150,7 @@ def leash_self():
 
 
 def no_keyboard(leash, stop, sec=30):
-    """截圖、測試時的遊戲視窗不接收真的鍵盤和滑鼠：你剛好在打字，才不會被當成玩家操作而誤判沒過。
+    """截圖、測試時的遊戲視窗如果開在你的桌面上（平常不會，見 aside.py），不接收真的鍵盤和滑鼠：你剛好在打字，才不會被當成玩家操作而誤判沒過。
     用 Windows 把視窗設成「停用」（EnableWindow），畫面照常畫；測試程式自己送出的模擬按鍵不經過視窗，照常有效。
     視窗一出現就要停用（在情境開始之前），所以密集地找；綁在 leash 上的程式開的視窗才算"""
     if os.name != 'nt' or not leash.job:
@@ -186,16 +186,18 @@ def no_keyboard(leash, stop, sec=30):
         u.EnumWindows(look, 0)
 
 
-def run_tree(cmd, timeout=None, input=None, keep=False, mute_keys=False, **kw):
+def run_tree(cmd, timeout=None, input=None, keep=False, aside=False, **kw):
     """跟 subprocess.run(capture_output=True) 一樣，但逾時會連同它開的子程序一起結束。
     只結束最外層的話，Godot 本體、AI 開的程式會繼續跑，還會讓工具一直等它們放開輸出，等於逾時沒有作用。
     正常結束、或工具自己被強制結束時也一樣，它留在背景的程式會一起結束（見 Leash）。keep=True：開給你看的視窗，不要跟著工具關掉。
-    mute_keys=True：它開的視窗不接收真的鍵盤和滑鼠（見 no_keyboard）"""
+    aside=True：檢查和截圖用的視窗，開在看不見的桌面上，不打擾你（見 aside.py）。想看它在做什麼，設環境變數 FORGE_SHOW_WINDOWS=1 就開在你的桌面上"""
+    if aside and os.name == 'nt' and os.environ.get('FORGE_SHOW_WINDOWS') != '1':
+        cmd = [sys.executable, '-I', str(Path(__file__).with_name('aside.py')), *cmd]
     kw.setdefault('stdin', subprocess.PIPE if input is not None else subprocess.DEVNULL)
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     leash = None if keep else Leash(p)
     stop, watch = threading.Event(), None
-    if mute_keys and leash:
+    if aside and leash:
         watch = threading.Thread(target=no_keyboard, args=(leash, stop), daemon=True); watch.start()
     try:
         out, err = p.communicate(input, timeout=timeout)
@@ -246,7 +248,7 @@ def run_godot_once(project, args, log_file, must_see=None, window=False, timeout
         cmd[cmd.index('--path'):cmd.index('--path')] = ['--audio-driver', 'Dummy']     # 截圖不需要音效裝置
     errors = []
     try:
-        r = run_tree(cmd, timeout, mute_keys=window, **NO_CONSOLE)
+        r = run_tree(cmd, timeout, aside=window, **NO_CONSOLE)
         text, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         text, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124

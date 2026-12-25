@@ -1,4 +1,4 @@
-"""展 UV、烘焙、貼圖：每一項故意做壞都要被擋，木箱要能從製作走到組合。需要 GODOT、BLENDER、GUT_DIR。會跳出 Godot 視窗截圖，不要最小化"""
+"""展 UV、烘焙、貼圖：每一項故意做壞都要被擋，木箱要能從製作走到組合。需要 GODOT、BLENDER、GUT_DIR"""
 from common import *
 
 O = load_orch()

@@ -1,5 +1,5 @@
 """關卡 1A（gates/model_gate.py）與 1B（gates/game_gate.py）的測試：正常要過，故意弄壞要被擋下。需要 GODOT、BLENDER（或 BLENDER_PY）、GUT_DIR。
-用法（在專案根目錄）：.venv/Scripts/python.exe tests/test_gates.py        會跳出 Godot 視窗截圖，不要最小化
+用法（在專案根目錄）：.venv/Scripts/python.exe tests/test_gates.py
 
 範例塔在 tests/fixtures/models/tower/。每一項各用自己的資料夾，同時跑幾項（預設 3，可用環境變數 JOBS 改）。
 不呼叫 AI。協調器怎麼用這些關卡，在其他 test_*.py 測。

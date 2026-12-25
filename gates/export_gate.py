@@ -4,7 +4,7 @@
   python export_gate.py --game <遊戲資料夾> --out <輸出資料夾> --name <名稱>          # 輸出 <名稱>.exe，需要先下載 Godot 的匯出範本
   python export_gate.py --game <遊戲資料夾> --out <輸出資料夾> --name <名稱> --pack   # 只包遊戲內容 <名稱>.zip，用編輯器版開（測試用，不需要範本）
 
-輸出 <out>/export-result.json；全部通過回傳 0。開執行檔那一步會跳出遊戲視窗，幾秒後自動關閉。
+輸出 <out>/export-result.json；全部通過回傳 0。開執行檔那一步會真的開視窗，但開在看不見的桌面上（見 aside.py），幾秒後自動關閉。
 """
 import argparse, json, re, subprocess, sys
 from pathlib import Path
@@ -36,7 +36,7 @@ def run_exe(exe, log, more=()):
     log.unlink(missing_ok=True)
     errors = []
     try:
-        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, cwd=exe.parent, **NO_CONSOLE)
+        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, aside=True, cwd=exe.parent, **NO_CONSOLE)
         if r.returncode:
             errors.append(T('回傳碼 {returncode}', returncode=r.returncode))
     except subprocess.TimeoutExpired:

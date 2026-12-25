@@ -323,7 +323,7 @@
  "檔案保護 失敗：檢查時遊戲改了受保護的檔案，已還原：{changed}（改回來之前的版本存在 {keep}，如果是你自己剛改的，從那裡拿回來）": "File protection failed: the game changed protected files during the checks. They were restored: {changed} (the changed versions are in {keep}; if you had just made those changes yourself, get them back from there)",
  "檔案保護 失敗：檢查時不能改的地方多了檔案，已搬到 {keep}：{moved}": "File protection failed: new files appeared where nothing may change during the checks. They were moved to {keep}: {moved}",
  "還不能匯出：": "Can't export yet:",
- "匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…": "Exporting and opening the .exe once (a game window appears and closes by itself after a few seconds)…",
+ "匯出並開一次執行檔，確認開得起來…": "Exporting and opening the .exe once to make sure it starts…",
  "方塊版的遊戲還沒通過檢查。先把方塊版做好、玩過，再做模型比較不會白做": "The block version of the game hasn't passed its checks yet. Finish and play that first, so you don't make models for nothing",
  "## 遊戲印出的錯誤": "## Errors printed by the game",
  "遊戲沒有印出錯誤。": "The game printed no errors.",

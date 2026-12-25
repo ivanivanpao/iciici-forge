@@ -5,7 +5,7 @@
 To install, see [“Install” in the README](../../README.en.md#install). To update or go back to the previous version, see [install.md](install.md#update). **In the commands below, `python` always means `.venv/Scripts/python.exe`.**
 
 A few more notes on installing:
-- Making models needs Godot and Blender. Making the game needs Godot. With the installer they are found automatically, and missing ones can be added under “Software” at the bottom left of the app (see [install.md](install.md#the-software-page-status-adding-and-moving-software)). If you installed them yourself, you can choose them there too, set the environment variables `GODOT` and `BLENDER`, or enter `godot_bin` and `blender_bin` in `flow.config.json` (used first). Godot windows open during the checks to take screenshots. **Don't minimize them.**
+- Making models needs Godot and Blender. Making the game needs Godot. With the installer they are found automatically, and missing ones can be added under “Software” at the bottom left of the app (see [install.md](install.md#the-software-page-status-adding-and-moving-software)). If you installed them yourself, you can choose them there too, set the environment variables `GODOT` and `BLENDER`, or enter `godot_bin` and `blender_bin` in `flow.config.json` (used first). The checks open real Godot windows to take screenshots, but on a hidden desktop. They don't get in your way, so you can keep using the computer. To see what they do, set the environment variable `FORGE_SHOW_WINDOWS=1` first. The windows then open on your own desktop, and you shouldn't minimize them.
 - A new project gets a copy of GUT (the unit test add-on) in its game, taken from the installer's copy or from the folder `GUT_DIR` points to. The version must be 9.7.1.
 
 ## The app (no commands needed)
@@ -399,7 +399,7 @@ python orchestrator.py export
 
 - The first time, download Godot's export templates: in Godot, “Editor > Manage Export Templates”. They must be the same version as your Godot.
 - Only a version that passed the assembly checks (`run`), with no changes to code, contracts or models since, can be exported. Uncommitted changes in the game folder stop it as well.
-- It exports in a temporary copy and opens the program once (a game window appears and closes by itself after a few seconds). It only counts if `BOOT_OK` is printed and there are no errors.
+- It exports in a temporary copy and opens the program once (also on the hidden desktop, and it closes by itself after a few seconds). It only counts if `BOOT_OK` is printed and there are no errors.
 - `CREDITS.txt` is placed next to it, with the sources and licenses of sounds and model assets (`inputs/SOURCES.md`) and the license texts of Godot and its components. Include it when you give the game to others. The tool doesn't know about pictures and fonts you put into the game yourself, so add those.
 - You'll find the result at `build/<time>/<project>.exe` in the game folder, as a single file. Each export gets a new folder and never overwrites an old one. Tests, acceptance scenarios and GUT aren't included, and neither are models that are no longer in `uses_models`.
 - To change the icon, version and so on, edit `export_presets.cfg` with Godot. The preset must keep the name `Windows Desktop`, and `test/*, acceptance/*, addons/gut/*` must stay in `exclude_filter`.
@@ -431,7 +431,7 @@ After changing `orchestrator.py`, `update.py`, `gates/`, `gui/`, `lang/` or `ins
 .venv/Scripts/python.exe tests/run_tests.py lock gates   # only tests/test_lock.py and tests/test_gates.py
 ```
 
-Godot windows open to take screenshots. Don't minimize them. The app's page is tested in the background with Edge, which is part of Windows. The app window (the group `app`) really opens, so you'll see it flash a few times and hear a bit of the startup animation.
+The Godot windows used by the checks don't appear on your screen. The groups `play` and `window` open a visible game window a few times, which closes by itself after a few seconds. The app's page is tested in the background with Edge, which is part of Windows. The app window (the group `app`) really opens, so you'll see it flash a few times and hear a bit of the startup animation.
 
 - Each group (`tests/test_*.py`) makes its own copy of the tool in the system's temporary files and runs the real workflow with a fake claude (`tests/fake_claude.py`). **The real Claude isn't called, your subscription isn't used, and your real projects and games aren't touched.** The environment variable `JOBS` sets how many groups run at once (3 by default).
 - Each group prints `PASS` or `FAIL` and lists what didn't pass. The last line is the summary.

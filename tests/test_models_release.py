@@ -1,4 +1,4 @@
-"""模型工坊的流程測試（第二部分）：範例塔用 script 和 manual 兩種做法走到發布、開工前與檢查期間的把關，需要 GODOT、BLENDER。會跳出 Godot 視窗截圖，不要最小化"""
+"""模型工坊的流程測試（第二部分）：範例塔用 script 和 manual 兩種做法走到發布、開工前與檢查期間的把關，需要 GODOT、BLENDER"""
 from common import *
 
 O = load_orch()

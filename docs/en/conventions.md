@@ -30,6 +30,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
 │   ├── model_steps.py          ← rules for the optional steps (which ones there are and how they combine)
 │   ├── glb.py                  ← reads .glb files directly (images, skeleton, animations)
 │   ├── godot_common.py         ← runs Godot and decides whether it passed
+│   ├── aside.py                ← opens the windows used by checks and screenshots on a hidden desktop, out of your way
 │   ├── language.py             ← languages: every text shown to people goes through T() in here
 │   ├── import_model.py         ← turns outside model files into the .blend the tool uses
 │   ├── person.py               ← creates people with MPFB (see characters.md)
