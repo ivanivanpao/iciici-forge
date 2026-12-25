@@ -184,7 +184,7 @@ git pull
 
 ## 授權
 
-工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。介面的英文和數字用 [Oxanium](https://github.com/sevmeyer/oxanium) 字型，也放在這個資料夾，照 SIL OFL 1.1 使用（條款：[OFL-Oxanium.txt](gui/brand/OFL-Oxanium.txt)）。
+工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。介面的英文和數字用 [Oxanium](https://github.com/sevmeyer/oxanium) 字型，也放在這個資料夾，照 SIL OFL 1.1 使用（條款：[OFL-Oxanium.txt](gui/brand/OFL-Oxanium.txt)）。總覽的 3D 地圖用 [three.js](https://github.com/mrdoob/three.js)（MIT），放在 `gui/vendor/`。
 
 獨立視窗用到的套件由 `pip` 下載安裝，不放在這個 repo 裡：
 

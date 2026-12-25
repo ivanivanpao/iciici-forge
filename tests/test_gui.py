@@ -51,6 +51,8 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
+  goTab('overview'); await setMap(true); await wait(() => !mapOn || MAP && MAP.standing.length); r.map = [mapOn, MAP ? MAP.standing : [], $('ov-map').hidden, $('ov-flow').hidden, $('ov-error').innerText, localStorage.getItem('gdf-map')];
+  await setMap(false); r.flat = [MAP, $('ov-map').hidden, $('ov-flow').hidden, $('map-view').childElementCount];
   await loadSettings(); r.settings = $('s-form').innerText; r.errors = perrs;
   $('probe').textContent = JSON.stringify(r);
 })();
@@ -71,6 +73,20 @@ try:
     check('#4 執行紀錄裡的網頁檔不會被提供出去；報告照常看得到', http_status('/ws/lab/t.html')[0] == 404 and http_status('/ws/lab/t.md')[0] == 200, http_status('/ws/lab/t.html'))
     check('logo、啟動動畫、字型：網頁拿得到；資料夾裡的其他檔案、外面的檔案拿不到', [http_status(f'/brand/{f}', token_q=False) for f in ('logo.png', 'icon.png', 'intro.mp4', 'oxanium.woff2')] == [(200, 'image/png'), (200, 'image/png'), (200, 'video/mp4'), (200, 'font/woff2')]
           and http_status('/brand/LICENSE.md')[0] == 404 and http_status('/brand/..%2Fserver.py')[0] == 404 and http_status('/brand/../server.py')[0] in (403, 404) and '__START__' not in html, None)
+    # 3D 地圖：只拿得到發布的（或通過、等你發布的）那一份；要 token；檔案被改過就不給
+    def model_file(name, tok=token):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/model/{name}', headers={'X-Token': tok})).read()
+        except urllib.error.HTTPError as e:
+            return e.code
+    glb_ = PJ / 'models' / '_released' / 'handmade' / 'model.glb'; rel_ = glb_.with_name('release.json'); good_ = glb_.read_bytes()
+    ov_glb = lambda: {m['name']: m['glb'] for m in json.loads(urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/api/overview', headers={'X-Token': token})).read())['models']}
+    check('3D 地圖：程式和發布的模型拿得到；沒帶 token、還沒做的、不存在的、別的檔案都拿不到', [http_status(f, token_q=False) for f in ('/map3d.js', '/vendor/three.js')] == [(200, 'text/javascript; charset=utf-8')] * 2
+          and http_status('/vendor/README.md', token_q=False)[0] in (403, 404) and model_file('handmade') == good_ and [model_file('handmade', ''), model_file('axe'), model_file('nope'), model_file('..%2Fhandmade')] == [403, 404, 404, 404]
+          and ov_glb()['axe'] is None and len(ov_glb()['handmade']) == 12, ov_glb())
+    rel_.rename(rel_.with_suffix('.off')); ready_ = model_file('handmade'); rel_.with_suffix('.off').rename(rel_)
+    glb_.write_bytes(good_ + b'x'); touched_ = model_file('handmade'); glb_.write_bytes(good_)
+    check('3D 地圖：通過、還沒發布的看得到審查過的那一份；發布的檔案被改過就不給', ready_ == good_ and touched_ == 404, (len(ready_) if isinstance(ready_, bytes) else ready_, touched_))
     with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/brand/intro.mp4', headers={'Range': 'bytes=4-7'})) as part:
         got = (part.status, part.read(), part.headers.get('Content-Range'))
     check('啟動動畫可以分段讀取（瀏覽器播影片會跳著讀）', got[:2] == (206, b'ftyp') and got[2].startswith('bytes 4-7/'), got)
@@ -337,6 +353,9 @@ try:
     check('S4 自己做的模型：只顯示 source.blend 的檔名，沒有輪數，按鈕是「檢查模型」', 'source.blend' in r['manualHead'] and '檢查模型' in r['manualHead'] and '最多' not in r['manualHead'].split('自己看')[0]
           and not any('build_model' in f or '.blend' in f for f in r['manualFiles']) and '開始做模型' in r['boxHead'], (r['manualHead'], r['manualFiles']))
     check('S4 排隊：照勾選的順序，看得到第幾個', r['order'] == ['refcar', 'box'] and '第 1 個' in r['pick'] and '第 2 個' in r['pick'], (r['order'], r['pick']))
+    # 沒有顯示卡、不能畫 3D 的瀏覽器（在背景跑的 Edge 可能就是）：退回平面，並說明原因
+    m3 = r.get('map') or [None] * 6
+    check('3D 地圖：發布的模型立起來，切回平面就關掉；這個瀏覽器不能畫 3D 時退回平面', (m3 == [True, ['handmade'], False, True, '', '3d'] or m3[:4] == [False, [], True, False] and '3D 地圖打不開' in m3[4]) and r.get('flat') == [None, True, False, 0], (r.get('map'), r.get('flat')))
     check('S4 設定頁沒有網頁版的項目', '截圖' in r['settings'] and not re.search('webgpu|瀏覽器|建置|幀時間', r['settings'], re.I), r['settings'][-600:])
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8')
 finally:

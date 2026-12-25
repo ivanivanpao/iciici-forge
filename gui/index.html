@@ -16,6 +16,7 @@
   --chrome:#10141b;--bg:#0b0e13;--panel:#161b23;--panel-2:#1d232d;--raised:#28303c;--hover:#323c4a;
   --line:#2a323e;--line-strong:#414d5d;--text:#edf2f5;--muted:#a5b0bd;--faint:#8794a3;
   --accent:#37d296;--accent-soft:rgba(55,210,150,.13);--grid:rgba(120,160,180,.055);
+  --caret:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2337d296'/%3E%3C/svg%3E");
   --key:#37d296;--key-text:#04170f;--key-edge:#1a8059;--edge:#0a0d12;--shine:rgba(255,255,255,.09);
   --ok:#4fd9a2;--ok-soft:rgba(55,210,150,.13);--warn:#ffc552;--warn-soft:rgba(255,190,70,.12);--bad:#ff7d74;--bad-soft:rgba(255,110,100,.13);
   --code:#0d1117;--shadow:0 10px 24px -14px rgba(0,0,0,.7)}
@@ -23,6 +24,7 @@
   --chrome:#fbfdfc;--bg:#e4eae8;--panel:#ffffff;--panel-2:#f0f5f3;--raised:#ffffff;--hover:#e6efec;
   --line:#d2dcd8;--line-strong:#a9b8b3;--text:#0f1a17;--muted:#4c5c57;--faint:#5f6f6a;
   --accent:#08774f;--accent-soft:rgba(20,170,115,.13);--grid:rgba(15,70,55,.06);
+  --caret:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2308774f'/%3E%3C/svg%3E");
   --key-edge:#1d946a;--edge:#b9c6c1;--shine:rgba(255,255,255,.7);
   --ok:#066a46;--ok-soft:rgba(20,170,115,.14);--warn:#8a5600;--warn-soft:rgba(235,160,20,.17);--bad:#b8332a;--bad-soft:rgba(210,60,50,.1);
   --code:#f3f7f5;--shadow:0 10px 22px -16px rgba(15,50,40,.45)}
@@ -126,7 +128,7 @@ button:disabled,button.b:disabled:hover{cursor:not-allowed;color:var(--faint);ba
 :is(input,select,textarea):disabled{opacity:.55}
 input[type=number]{width:84px}
 select{padding:6px 30px 6px 10px;appearance:none;cursor:pointer;
-  background:linear-gradient(45deg,transparent 50%,var(--accent) 50%) calc(100% - 16px) 55%/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,var(--accent) 50%) calc(100% - 11px) 55%/5px 5px no-repeat,var(--code)}
+  background:var(--caret) calc(100% - 11px) 50%/10px 6px no-repeat,var(--code)}
 option{background:var(--panel);color:var(--text)}
 /* 勾選框、單選鈕：中間的方塊和圓點跟 logo 上的一樣 */
 input:is([type=checkbox],[type=radio]){appearance:none;width:17px;height:17px;margin:0 7px 0 0;vertical-align:middle;position:relative;top:-1.5px;flex:none;border:1.5px solid var(--faint);border-radius:3px;background:var(--code);display:inline-grid;place-items:center;cursor:pointer}
@@ -195,6 +197,25 @@ th{color:var(--muted);font-weight:600;font-size:13px;background:var(--panel-2)}
 .stage-arrow svg{width:100%;height:100%;display:block;fill:none;stroke:var(--line-strong);stroke-width:2;overflow:visible}
 .stage-arrow path{vector-effect:non-scaling-stroke}
 .stage-arrow .on{stroke:var(--key)}
+
+/* 地圖切換，和 3D 地圖（map3d.js）：畫面是 canvas，名稱是疊在上面的按鈕 */
+.map-bar{display:flex;width:max-content;margin:0 0 12px auto;border:1px solid var(--line-strong);border-radius:4px;background:var(--panel)}
+@media (min-width:900px){#overview .page-head{padding-right:190px}.map-bar{position:relative;margin-top:-54px}}
+.map-bar button{border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;padding:5px 14px;cursor:pointer}
+.map-bar button:hover{color:var(--text)}
+.map-bar button[aria-pressed=true]{background:var(--key);color:var(--key-text);font-weight:600}
+.map3d{position:relative;margin-bottom:16px;border:1px solid var(--line);border-radius:4px;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px,var(--panel);overflow:hidden}
+.map-view{position:relative;height:clamp(360px,52vh,620px)}
+.map-view canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.map-tags{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.map-tag{position:absolute;left:0;top:0;pointer-events:auto;display:flex;flex-direction:column;align-items:center;border:0;padding:1px 6px;border-radius:3px;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--muted);font:inherit;font-size:12.5px;line-height:1.35;cursor:pointer;white-space:nowrap}
+.map-tag>*{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.map-tag b{color:var(--text);font-weight:600}
+.map-tag.released span,.map-tag.running span{color:var(--ok)}.map-tag.ready span{color:var(--warn)}.map-tag.bad span{color:var(--bad)}
+.map-tag.stage-tag{font-size:13.5px}.map-tag.stage-tag b{font-size:15px}
+.map-tag:hover,.map-tag.hot{background:var(--hover);z-index:1;max-width:none !important}
+.map-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px}.map-tools .b{padding:3px 10px;font-size:13px}
+.map-foot{display:flex;flex-wrap:wrap;gap:2px 16px;justify-content:space-between;padding:6px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;background:var(--panel)}
 
 /* 總覽：下一步（任務清單）、模型（背包格子） */
 #ov-next ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column}
@@ -405,7 +426,13 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     <div class="page-head"><h2>總覽</h2><p>模型和程式可以分開做，誰先都可以：寫程式時模型用方塊代替。兩邊各自過關之後才組合，最後由你親自玩。</p></div>
     <div id="ov-error"></div>
     <div id="ov-body" hidden>
+      <div class="map-bar" role="group" aria-label="地圖的樣子"><button id="map-flat" onclick="setMap(false)">平面</button><button id="map-3d" onclick="setMap(true)">3D 模型</button></div>
       <div class="flow" id="ov-flow"></div>
+      <div class="map3d" id="ov-map" hidden>
+        <div class="map-view" id="map-view"></div>
+        <div class="map-tools"><button class="b" onclick="MAP && MAP.zoom(1.25)" title="放大" aria-label="放大">＋</button><button class="b" onclick="MAP && MAP.zoom(.8)" title="縮小" aria-label="縮小">－</button><button class="b" onclick="MAP && MAP.reset()">回到原位</button></div>
+        <div class="map-foot"><span>拖曳可以轉，點模型看細節</span><span id="map-card"></span></div>
+      </div>
       <div class="grid2">
         <div class="card"><h2>下一步</h2><div id="ov-next"></div></div>
         <div class="card"><h2>程式與組合</h2><div id="ov-game"></div></div>
@@ -839,7 +866,7 @@ function envBadges(e) {
 const icon = (d, w = 24) => `<svg class="i" viewBox="0 0 ${w} ${w}" aria-hidden="true">${d}</svg>`;
 const CUBE = icon('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>');
 const navIcon = tab => icon(document.querySelector(`#nav [data-tab="${tab}"] svg`).innerHTML);
-function flowStrip(o) {
+function flowStages(o) {
   const uses = o.models.filter(m => m.in_uses), n = uses.length, rel = uses.filter(m => m.released).length;
   const short = st => st.blocked.length ? '還不能開始' : (st.run ? RUN_NAMES[st.run.state] || st.run.state : '可以開始');
   const stages = [
@@ -847,12 +874,41 @@ function flowStrip(o) {
     ['② 程式', o.code.ok ? '通過關卡 1B' : short(o.code), o.code.ok ? 'done' : 'active', 'code'],
     ['③ 組合', o.run.ok ? '通過關卡 2' : short(o.run), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
   ];
+  return {uses, n, rel, stages};
+}
+function flowStrip(o) {
+  const {uses, n, rel, stages} = flowStages(o);
   const on = stages.map(s => s[2] === 'done' ? 'on' : ''), road = (d, cls) => `<path class="${cls}" d="${d}"/>`;
   const roads = `<span class="stage-arrow" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${road('M0 24H30L50 50', on[0])}${road('M0 76H30L50 50', on[1])}${road('M50 50H100', on[0] && on[1])}</svg></span>`;
   const cells = n ? `<span class="cells" aria-hidden="true">${uses.slice(0, 40).map((m, i) => `<i class="${i < rel ? 'on' : ''}"></i>`).join('')}</span>` : '';
   return stages.map(([t, d, cls, tab], i) => (i === 2 ? roads : i ? '<span class="stage-plus" aria-hidden="true">＋</span>' : '') +
     `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : navIcon(tab)}</span><span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span>${i ? '' : cells}</button>`).join('');
 }
+// ---------- 3D 地圖（gui/map3d.js）：切過去才載入，切回平面就關掉，不佔顯示卡 ----------
+let MAP = null, mapOn = false;
+try { mapOn = localStorage.getItem('gdf-map') === '3d'; } catch (e) {}
+function mapState(o) {
+  const {uses, stages: [m, c, r]} = flowStages(o);
+  const of = x => x.reopen ? ['bad', '被退件'] : x.released ? (x.released.tampered ? ['bad', '檔案被改過'] : ['released', x.released.dry_run ? '乾跑' : x.released.newer ? '發布後改過' : '']) :
+    !x.run ? ['todo', '還沒做'] : x.run.state === 'approved' ? ['ready', '等你發布'] : x.run.state === 'running' ? ['running', '還在做'] : ['bad', '還沒過'];
+  return {models: uses.map(x => { const [state, note] = of(x); return {name: x.name, state, note, file: x.glb && ['released', 'ready'].includes(state) ? x.glb : ''}; }),
+    done: m[2] === 'done', text: m[1], code: {done: c[2] === 'done', text: c[1]}, run: {done: r[2] === 'done', text: r[1]}};
+}
+async function renderMap() {
+  $('map-flat').setAttribute('aria-pressed', !mapOn); $('map-3d').setAttribute('aria-pressed', mapOn);
+  $('ov-flow').hidden = mapOn; $('ov-map').hidden = !mapOn;
+  if (!mapOn) { if (MAP) { MAP.close(); MAP = null; } return; }
+  try {
+    const {createMap} = await import('/map3d.js'); if (!mapOn) return;
+    if (!MAP) {
+      MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: goTab, load: async m => {
+        const r = await fetch('/model/' + encodeURIComponent(m.name), {headers: {'X-Token': TOKEN}}); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.arrayBuffer(); }});
+      $('map-card').textContent = MAP.card ? '顯示卡：' + MAP.card : '';
+    }
+    MAP.update(mapState(OV));
+  } catch (e) { MAP = null; $('map-view').replaceChildren(); setMap(false); $('ov-error').innerHTML = `<div class="notice">3D 地圖打不開，先用平面的：${esc(e.message)}</div>`; }
+}
+function setMap(on) { mapOn = on; try { localStorage.setItem('gdf-map', on ? '3d' : 'flat'); } catch (e) {} renderMap(); }
 // 模型的縮圖：最近一次製作的截圖，用參考圖頂替；都沒有就留線框方塊。同一次製作的同一輪只問伺服器一次
 const THUMBS = {};
 async function fillThumbs() {
@@ -891,6 +947,7 @@ async function loadOverview() {
   SHOWN = OV.project;
   $('ov-error').innerHTML = '';
   $('ov-flow').innerHTML = flowStrip(OV);
+  renderMap();
   $('ov-next').innerHTML = nextSteps(OV);
   $('ov-models').innerHTML = OV.models.length ? '<div class="mgrid">' + OV.models.map(m => `<button class="mcard" data-name="${esc(m.name)}" onclick="pickModel(this.dataset.name);goTab('models')">
       <span class="thumb" data-name="${esc(m.name)}">${CUBE}</span>
@@ -1689,6 +1746,7 @@ function toggleTheme() {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('gdf-theme', t); } catch (e) {}       // 存不了（例如無痕模式）就只是下次不記得
   themeLabel();
+  if (MAP) MAP.theme();
 }
 themeLabel();
 

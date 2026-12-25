@@ -18,7 +18,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 ├── .update/                    ← 更新用的：備份的上一版、你改過的檔案（kept/）。不在版控裡
 ├── gui.bat                     ← 雙擊用瀏覽器開圖形化介面（獨立視窗用桌面捷徑開，見 usage.md）
 ├── gui.ps1                     ← 同上，PowerShell 版（右鍵「用 PowerShell 執行」或 .\gui.ps1）
-├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、app.py 獨立視窗、brand/ logo、圖示、啟動動畫和字型；外觀規則見 ui-design.md）
+├── gui/                        ← 圖形化介面（server.py 本機伺服器、index.html 網頁、app.py 獨立視窗、map3d.js 總覽的 3D 地圖、vendor/ 別人的程式、brand/ logo、圖示、啟動動畫和字型；外觀規則見 ui-design.md）
 ├── requirements.txt            ← 需要的 Python 套件（只有獨立視窗用得到）
 ├── tests/                      ← 工具本身的自動測試（run_tests.py 跑全部、test_*.py 各組測試、fixtures/ 範例塔與小遊戲、假的 claude：fake_claude.py）
 ├── gates/

@@ -16,7 +16,7 @@ iciici Forge 的圖形化操作介面（本機網頁伺服器，只用 Python �
     但設定檔裡的 extra_checks、notify_cmd 本來就是「會被執行的指令」，能改設定就等於能決定執行什麼
   - workspace 裡只提供報告、紀錄和截圖，不提供網頁檔（AI 寫的網頁打開後能操作這個介面）
 """
-import argparse, base64, datetime, importlib, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
+import argparse, base64, datetime, hashlib, importlib, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -32,6 +32,7 @@ import update
 TOKEN = secrets.token_urlsafe(24)
 START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
 BRAND = {'logo.png': 'image/png', 'icon.png': 'image/png', 'intro.mp4': 'video/mp4', 'oxanium.woff2': 'font/woff2'}       # gui/brand/ 裡提供給網頁的檔案
+SCRIPTS = ('/map3d.js', '/vendor/three.js')                     # 3D 地圖的程式，切到 3D 才會要
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')     # 模型名稱：英數字、底線、連字號
 SWITCH, LOADED = threading.RLock(), None                       # 切換目前專案時用的鎖、上次讀進來的 orchestrator.py 的時間（見 orch）
 ALLOWED_HOSTS = set()                                          # 啟動後依實際埠號填入
@@ -480,6 +481,19 @@ def style_picture(O, key):
     return p if key in O.model_styles() and key not in O.model_styles(own=True) and p.is_file() else None
 
 
+def map_glb(O, name, st, rel):
+    """3D 地圖上這個模型要放哪個檔案：發布的那一份；還沒發布、但通過檢查的，用審查過的那一份。回傳 (檔案, sha256)，沒有就是 None"""
+    if rel:
+        home, sha = O.RELEASED / name, rel['sha256']
+        f = home / 'model.glb'
+    elif st and st['state'] == 'approved' and st.get('glb'):
+        home, sha = O.WS / f"model-{name}-{st['run_id']}", st['glb']['sha256']
+        f = home / st['glb']['file']
+    else:
+        return None
+    return (f, sha) if inside(f, home) and f.is_file() else None
+
+
 def overview():
     out = {'env': {}}
     try:
@@ -512,12 +526,13 @@ def overview():
             r = {'version': rel['version'], 'dry_run': bool(rel.get('dry_run')),
                  'tampered': not (rf.exists() and O.sha256(rf) == rel['sha256']),
                  'newer': not O.sources_same(d, rel)}
+        glb = map_glb(O, name, st, rel)
         mf = O.motion_file(d)
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
         models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'character': O.is_character(d), 'person': (d / 'person.json').exists(), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
-                       'source_file': O.source_file(d).name, 'released': r, 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
+                       'source_file': O.source_file(d).name, 'released': r, 'glb': glb and glb[1][:12], 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
     proj = O.PROJECT
     sp = shots_spec_path()
@@ -1059,6 +1074,10 @@ class H(BaseHTTPRequestHandler):
                 except OSError:
                     self._send(404, {'error': '找不到'})
             return
+        if u.path in SCRIPTS:
+            return self._send(200, (GUI / u.path[1:]).read_bytes(), 'text/javascript; charset=utf-8') if self._guard(need_token=False) else None
+        if u.path.startswith('/model/'):
+            return self._serve_model(unquote(u.path[7:]))
         if u.path.startswith('/ws/'):
             return self._serve_ws(unquote(u.path[4:]))
         if u.path.startswith('/style/'):              # 風格的示範圖；圖片無法帶標頭，所以 token 放網址
@@ -1117,6 +1136,20 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {'error': '找不到'})
         ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg', '.webp': 'image/webp'}.get(p.suffix, 'image/png')
         self._send(200, p.read_bytes(), ctype)
+
+    def _serve_model(self, name):
+        """唯讀提供 3D 地圖要立起來的模型。檔案被改過就不給：畫面上的要跟你看過、發布的是同一份"""
+        if not self._guard():
+            return
+        try:
+            O = orch()
+            got = map_glb(O, name, O.latest_model_run(name), O.released_info(name)) if NAME_RE.match(name) and name in model_names() else None
+            data = got and got[0].read_bytes()
+            if not got or hashlib.sha256(data).hexdigest() != got[1]:
+                return self._send(404, {'error': '沒有可以看的模型，或檔案被改過'})
+        except Exception as e:
+            return self._send(400, {'error': str(e)})
+        self._send(200, data, 'model/gltf-binary')
 
     def _serve_picture(self, kind, rel):
         """唯讀提供模型的參考圖（/ref/<模型>/<檔名>）和素材圖片（/input/<模型>/<檔名>），給模型頁預覽用；圖片無法帶標頭，所以 token 放網址。
