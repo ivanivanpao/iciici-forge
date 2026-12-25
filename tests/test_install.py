@@ -65,6 +65,13 @@ def shot(name):
     return [{'shot': str(Path(SHOTS) / name)}] if SHOTS else []
 
 
+def ps7(d):
+    """從 PowerShell 7 開始時帶著的 PSModulePath：假的 PowerShell 7 模組，內建的 PowerShell 先找到它，但載入不了"""
+    m = d / 'ps7' / 'Microsoft.PowerShell.Utility'; m.mkdir(parents=True)
+    (m / 'Microsoft.PowerShell.Utility.psd1').write_text("@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '7.0'; CompatiblePSEditions = @('Core'); CmdletsToExport = @('Get-FileHash', 'Add-Type', 'New-Object', 'Write-Host', 'ConvertFrom-Json') }\n", 'ascii')
+    return str(m.parent)
+
+
 def user_env():
     """Windows 裡這個使用者的環境變數，只拿來比對前後有沒有變，不印出來"""
     import winreg
@@ -97,6 +104,7 @@ def pc_none():
 def pc_some():
     """有一部分、版本不合的電腦"""
     some = Pc('some')
+    some.env = {k: v for k, v in some.env.items() if k.upper() != 'PSMODULEPATH'} | {'PSModulePath': ps7(some.d)}      # 這一台從 PowerShell 7 直接執行 install.ps1
     some.have('blender', '4.2.1', 'Program Files/Blender Foundation/Blender 4.2/blender.exe')
     some.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe'); some.have('claude', '2.1.300', 'Home/.local/bin/claude.exe')
     r = some.survey()
@@ -172,9 +180,7 @@ def pc_odd():
     check('install.bat 只有英文、install.ps1 有 BOM（不然舊的 PowerShell 會把中文讀成亂碼）', b.isascii() and (REAL / 'install.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
     d = TMP / 'ps7bat'; d.mkdir(); shutil.copy(REAL / 'install.bat', d)       # 從 PowerShell 7 開啟時會帶著它的 PSModulePath，內建的 PowerShell 就找不到 Get-FileHash
     (d / 'install.ps1').write_text("$ErrorActionPreference = 'Stop'\nif ((Get-FileHash -LiteralPath $PSCommandPath).Hash.Length -eq 64) { 'HASH-OK' }\n", 'ascii')
-    m = d / 'ps7' / 'Microsoft.PowerShell.Utility'; m.mkdir(parents=True)      # 假的 PowerShell 7 模組：內建的 PowerShell 先找到它，但載入不了
-    (m / 'Microsoft.PowerShell.Utility.psd1').write_text("@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '7.0'; CompatiblePSEditions = @('Core'); CmdletsToExport = @('Get-FileHash') }\n", 'ascii')
-    env7 = {**{k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}, 'PSModulePath': str(m.parent)}      # Windows 的變數名稱不分大小寫，要先拿掉原本的，不然會傳進兩個
+    env7 = {**{k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}, 'PSModulePath': ps7(d)}      # Windows 的變數名稱不分大小寫，要先拿掉原本的，不然會傳進兩個
     r = subprocess.run(['cmd', '/c', r'.\install.bat'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=env7)      # .\：有的環境設了不從目前資料夾找程式
     check('install.bat 從 PowerShell 7 開啟也能用', b'HASH-OK' in r.stdout, (r.stdout + r.stderr).decode('utf-8', 'replace')[-600:])
 

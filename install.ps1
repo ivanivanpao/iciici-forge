@@ -16,6 +16,8 @@
 
 param([string]$Dir = '', [string]$Zip = '', [switch]$Text, [switch]$Yes, [switch]$Check, [string]$Pick = '', [string]$Info = '', [string]$Out = '', [string]$Work = '', [string]$Drive = '')
 $ErrorActionPreference = 'Stop'
+# 從 PowerShell 7 直接執行這個檔案時會帶著它的模組位置，Windows 內建的 PowerShell 就找不到自己的指令（例如 Get-FileHash）
+if ($PSVersionTable.PSEdition -ne 'Core') { $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$PSHOME\Modules" }
 $ProgressPreference = 'SilentlyContinue'                                           # 內建的進度條會讓下載慢很多
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = $utf8

@@ -439,7 +439,11 @@ def install_full(t, info, say, root=ROOT):
         say('安裝 Claude Code（用 Anthropic 官方的安裝程式，它不會顯示進度，要等幾分鐘）')
         mark('lock')
         try:
-            r = powershell('Invoke-RestMethod -UseBasicParsing $env:FORGE_URL | Invoke-Expression', 1800, FORGE_URL=full['url'])
+            # 先存成檔案再執行，防毒軟體掃得到內容。「抓下來直接執行」（irm | iex）的寫法會被 Windows 內建的防毒當成木馬擋掉
+            with tempfile.TemporaryDirectory(prefix='iciici-forge-', ignore_cleanup_errors=True) as d:
+                f = Path(d) / 'claude-install.ps1'
+                f.write_bytes(fetch(full['url']))
+                r = powershell('& $env:FORGE_RUN; exit $LASTEXITCODE', 1800, FORGE_RUN=str(f))
         except (OSError, subprocess.SubprocessError) as e:
             raise Stop(f'Claude Code 沒有裝成功：{e}')
         finally:
