@@ -20,7 +20,6 @@ class Pc:
         # 官方安裝程式會裝出來的東西
         put_exe(self.d / 'payload/blender-setup/Program Files/Blender Foundation/Blender 5.3/blender.exe', 'blender', '5.3.1')
         put_exe(self.d / 'payload/git-setup/Program Files/Git/cmd/git.exe', 'git', '2.56.1')
-        put_exe(self.d / 'payload/claude/Home/.local/bin/claude.exe', 'claude', '2.1.300')
 
     def have(self, id, ver, where, text=None):
         return put_exe(self.d / where, id, ver, text)
@@ -82,8 +81,10 @@ def user_env():
 def pc_none():
     """什麼都沒有的電腦：官方安裝程式被關掉、之後補裝"""
     none = Pc('none'); r = none.survey()
-    check('全部都沒有：四個都要選，不替使用者決定', all(r[i]['state'] == 'none' and r[i]['default'] == -1 for i in ('blender', 'godot', 'claude', 'git')), r)
-    check('可以怎麼選照官方有出的：Godot 沒有完整安裝，Claude Code 沒有免安裝版', how(r['blender']) == how(r['git']) == ['pick', 'full', 'portable', 'skip'] and how(r['godot']) == ['pick', 'portable', 'skip'] and how(r['claude']) == ['pick', 'full', 'skip'], [how(r[i]) for i in ('blender', 'godot', 'claude', 'git')])
+    check('全部都沒有：三個都要選，不替使用者決定', all(r[i]['state'] == 'none' and r[i]['default'] == -1 for i in ('blender', 'godot', 'git')), r)
+    c = r['claude']
+    check('沒有 Claude Code：請使用者自己裝，有官方說明的連結，不提供下載，也不擋其他的', c['state'] == 'none' and how(c) == ['pick', 'skip'] and c['options'][c['default']]['how'] == 'skip' and any('請自己安裝' in x for x in c['lines']) and c['site'].startswith('https://code.claude.com/'), c)
+    check('可以怎麼選照官方有出的：Godot 沒有完整安裝', how(r['blender']) == how(r['git']) == ['pick', 'full', 'portable', 'skip'] and how(r['godot']) == ['pick', 'portable', 'skip'], [how(r[i]) for i in ('blender', 'godot', 'git')])
     check('GUT 和 Python 固定附上，不讓人選', [x['id'] for x in r['fixed']] == ['python', 'gut'] and not any(x['have'] for x in r['fixed']), r['fixed'])
 
     # ---------- 官方安裝程式被關掉、補裝 ----------
@@ -91,8 +92,8 @@ def pc_none():
     rc, out = none.window([{'wait': 'choose', 'say': 1}, *shot('6-全部都沒有.png'), {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('7-全部都沒有-確認.png'), {'click': '開始'},
                            {'wait': 'done|error', 'say': 1}, *shot('8-有一個沒裝成.png'), {'exit': 1}])
     sw = none.software(); tools = sw.get('tools', {})
-    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'claude': 'full', 'git': 'skip'}, (out, sw))
-    check('Claude Code 用官方的安裝程式裝好', tools.get('claude', {}).get('how') == 'full', (sw, out))
+    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'claude': 'skip', 'git': 'skip'}, (out, sw))
+    check('Claude Code 沒有下載也沒有安裝', 'claude' not in tools and not (none.d / 'Home/.local').exists(), (sw, out))
     r = subprocess.run([str(none.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=none.app, capture_output=True, env=none.env)
     check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
     (none.d / 'cancel').unlink()
@@ -170,7 +171,7 @@ def pc_odd():
     (text.d / 'pc.json').write_text(json.dumps(text.pc), 'utf-8')
     r = subprocess.run(['cmd', '/c', r'.\install.bat', '-Zip', str(ZIP), '-Dir', str(text.d / '裝 這裡'), '-Yes'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, env=text.env, timeout=300)
     out = r.stdout.decode('utf-8', 'replace'); hows = {k: v['how'] for k, v in text.software().get('tools', {}).items()}
-    check('install.bat -Yes：不停下來問，有的用原本的，沒有的用免安裝版', r.returncode == 0 and (text.d / '裝 這裡/.venv').is_dir() and hows == {'blender 5.3': 'portable', 'godot 4.8': 'portable', 'claude': 'full', 'git': 'own'}, (out[-2500:], hows))
+    check('install.bat -Yes：不停下來問，有的用原本的，沒有的用免安裝版', r.returncode == 0 and (text.d / '裝 這裡/.venv').is_dir() and hows == {'blender 5.3': 'portable', 'godot 4.8': 'portable', 'git': 'own'} and '請自己安裝' in out, (out[-2500:], hows))
     (TMP / 'busy').mkdir(); (TMP / 'busy' / 'a.txt').write_text('我的', 'utf-8')
     rc, out = text.run('-Yes', '-Zip', ZIP, '-Dir', TMP / 'busy')
     check('資料夾裡有別的東西：不裝，裡面的東西沒動', rc == 1 and '已經有別的東西' in out and os.listdir(TMP / 'busy') == ['a.txt'], out)

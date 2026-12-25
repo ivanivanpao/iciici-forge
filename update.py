@@ -20,7 +20,8 @@ iciici Forge 的安裝和更新（只用 Python 標準函式庫）
 
 用到的軟體寫在 release.json：
   - Python 和 GUT 固定附上，放在免安裝版的資料夾
-  - Blender、Godot、Git、Claude Code 由使用者選：own 用原本的、full 官方安裝程式、portable 免安裝版、skip 先不裝
+  - Blender、Godot、Git 由使用者選：own 用原本的、full 官方安裝程式、portable 免安裝版、skip 先不裝
+  - Claude Code 不幫忙裝：找得到就用，找不到就請使用者照官方說明自己裝（release.json 裡有 site 的就是這一種），不擋其他軟體
 選了什麼、每個軟體在哪裡，記在 %LOCALAPPDATA%/iciici-forge/software.json，不改環境變數。
 免安裝版放在 %LOCALAPPDATA%/iciici-forge/tools/<名稱>-<版本>/（位置可以換）。每個版本各放一個資料夾，所以退回舊版時，舊版要用的還在。
 怎麼找電腦上原本就有的軟體寫在 install.ps1，安裝視窗和這裡用同一套。
@@ -179,7 +180,7 @@ def bundled(info):
 
 
 def wanted(info):
-    """由使用者選裝法的：Blender、Godot、Claude Code、Git"""
+    """用到的軟體：Blender、Godot、Git 由使用者選裝法；Claude Code 只看有沒有，不幫忙裝"""
     ts = [t for t in info['tools'] if t.get('need')] + [info[k] for k in ('claude',) if info.get(k)]
     order = ('blender', 'godot', 'claude', 'git')
     return sorted(ts, key=lambda t: order.index(t['id']) if t['id'] in order else 9)
@@ -332,7 +333,7 @@ def software(root=ROOT, run=True, info=None):
             text = said(path, run)
             ok, v, why = judge(t, text) if text is not None else (True, '', '')
             state = 'ok' if ok else 'old'
-        out.append({k: t.get(k, '') for k in ('id', 'name', 'need', 'what', 'less')} | {'how': how, 'path': path, 'state': state, 'version': v, 'why': why, 'skip': records()['last'].get(t['id']) == 'skip'})
+        out.append({k: t.get(k, '') for k in ('id', 'name', 'need', 'what', 'less', 'site')} | {'how': how, 'path': path, 'state': state, 'version': v, 'why': why, 'skip': records()['last'].get(t['id']) == 'skip'})
     return out
 
 
@@ -435,23 +436,6 @@ def install_full(t, info, say, root=ROOT):
     """下載官方的安裝程式、核對內容，再打開它由使用者自己按。回傳 (路徑, 版本)"""
     full, name = t['full'], f"{t['name']} {t['version']}".strip()
     before = usable(info, t['id'], root)
-    if t['id'] == 'claude':
-        say('安裝 Claude Code（用 Anthropic 官方的安裝程式，它不會顯示進度，要等幾分鐘）')
-        mark('lock')
-        try:
-            # 先存成檔案再執行，防毒軟體掃得到內容。「抓下來直接執行」（irm | iex）的寫法會被 Windows 內建的防毒當成木馬擋掉
-            with tempfile.TemporaryDirectory(prefix='iciici-forge-', ignore_cleanup_errors=True) as d:
-                f = Path(d) / 'claude-install.ps1'
-                f.write_bytes(fetch(full['url']))
-                r = powershell('& $env:FORGE_RUN; exit $LASTEXITCODE', 1800, FORGE_RUN=str(f))
-        except (OSError, subprocess.SubprocessError) as e:
-            raise Stop(f'Claude Code 沒有裝成功：{e}')
-        finally:
-            mark('unlock')
-        now = usable(info, 'claude', root)
-        if not now:
-            raise Stop('Claude Code 沒有裝成功：' + (r.stdout + r.stderr).decode('utf-8', 'replace').strip()[-300:])
-        return now[0]['path'], now[0]['version']
     room(tempfile.gettempdir(), full['mb'] * 2 + t['disk'])
     tmp = Path(tempfile.mkdtemp(prefix='iciici-forge-'))
     try:
@@ -485,6 +469,8 @@ def take(t, c, info, say, root=ROOT):
     how, path, v = c['how'], c.get('path') or '', ''
     if how == 'skip':
         return remember(t, 'skip')
+    if t.get('site') and how != 'own':
+        raise Stop(f"{t['name']} 要請你自己安裝，官方說明：{t['site']}")
     if how == 'own':
         ok, v, why = judge(t, ask_version(path))
         if not ok:
@@ -505,13 +491,13 @@ def take(t, c, info, say, root=ROOT):
 
 
 def choose(t, choices, state):
-    """這個軟體要怎麼做：使用者有選就照選的；沒選又能用就不動；不能用就照上次的裝法。都不行就是 None，要請使用者選"""
+    """這個軟體要怎麼做：使用者有選就照選的；沒選又能用就不動；不能用就照上次的裝法。都不行就是 None，要請使用者選。Claude Code 沒有也不擋"""
     if t['id'] in choices:
         return choices[t['id']]
     if state == 'ok':
         return {'how': 'keep'}
     last = records()['last'].get(t['id'])
-    return {'how': last} if last in ('portable', 'full', 'skip') else None
+    return {'how': 'skip'} if t.get('site') else {'how': last} if last in ('portable', 'full', 'skip') else None
 
 
 def install_tools(info, say, choices=None, strict=True, root=ROOT):
@@ -942,7 +928,7 @@ def back_to(root=ROOT):
 def changes(info, root=ROOT):
     """換成 info 這一版，哪些軟體要跟著換：[(軟體, 現在的狀態)]"""
     now = {x['id']: x for x in software(root, info=info)}
-    return [(t, now[t['id']]) for t in wanted(info) if now[t['id']]['state'] != 'ok']
+    return [(t, now[t['id']]) for t in wanted(info) if now[t['id']]['state'] != 'ok' and not t.get('site')]
 
 
 def preview(root=ROOT):
@@ -956,7 +942,7 @@ def preview(root=ROOT):
     soft = search(info, root)['soft'] if need else []
     fixed = [t for t in bundled(info) if not tool_path(t) and not own_copy(t)]
     return {'version': lt['version'], 'mb': max(1, round(lt['size'] / (1 << 20))) + sum(t['mb'] for t in fixed), 'change': [{**x, 'was': was.get(x['id'], ''), 'last': last.get(x['id'], '')} for x in soft if x['id'] in need],
-            'same': [{'name': t['name'], 'how': found(t)[0]} for t in wanted(info) if t['id'] not in need], 'fixed': [{'name': t['name'], 'was': was.get(t['id'], ''), 'version': t['version'], 'mb': t['mb']} for t in fixed]}
+            'same': [{'name': t['name'], 'how': found(t)[0]} for t in wanted(info) if t['id'] not in need and found(t)[0] not in ('lost', 'none')], 'fixed': [{'name': t['name'], 'was': was.get(t['id'], ''), 'version': t['version'], 'mb': t['mb']} for t in fixed]}
 
 
 def status():
@@ -1076,7 +1062,7 @@ def selftest():
 # ---------- 第一次安裝（由 install.ps1 呼叫）----------
 def install(src, root, yes=False, plan=None):
     """plan：安裝視窗裡選好的 {'tools': 免安裝版放哪裡, 'choices': {名稱: {'how', 'path'}}, 'result': 結果寫到哪裡}。
-    yes：沒選的軟體，電腦上有能用的就用，沒有就用免安裝版（沒有免安裝版的用官方安裝程式）"""
+    yes：沒選的軟體，電腦上有能用的就用，沒有就用免安裝版"""
     root, plan = Path(root), plan or {}
     if is_git(root):
         raise Stop(f'{root} 是用 git 下載的。{GIT_NOTE}')
@@ -1087,11 +1073,12 @@ def install(src, root, yes=False, plan=None):
     if plan.get('tools') and not os.environ.get('FORGE_TOOLS'):
         set_tools_dir(plan['tools'])
     if yes:
-        need = {t['id'] for t, x in changes(info, src) if not choose(t, choices, x['state'])}
+        now = {x['id']: x['state'] for x in software(src, info=info)}
+        need = {t['id'] for t in wanted(info) if t['id'] not in choices and now[t['id']] != 'ok' and (t.get('site') or not choose(t, choices, now[t['id']]))}
         for x in search(info, src)['soft'] if need else ():
             own = next((o for o in x['options'] if o['how'] == 'own'), None)
             if x['id'] in need:
-                choices[x['id']] = own or {'how': 'portable' if any(o['how'] == 'portable' for o in x['options']) else 'full'}
+                choices[x['id']] = own or {'how': 'skip' if x['site'] else 'portable'}
     with Only(root):
         wait_idle(root, 600, say)
         if (root / '.update' / 'journal.json').exists():
@@ -1163,7 +1150,7 @@ def main():
             with no_jobs(a.root):
                 take(t, c, info, say, a.root)
         for x in software(a.root):
-            say(f"{x['name']}：" + {'ok': f"正常，{HOW.get(x['how'], '')}，{x['version']}，在 {x['path']}", 'lost': f"找不到了，原本在 {x['path']}", 'old': f"{x['path']} {x['why']}", 'none': '沒有'}[x['state']])
+            say(f"{x['name']}：" + {'ok': f"正常，{HOW.get(x['how'], '')}，{x['version']}，在 {x['path']}", 'lost': f"找不到了，原本在 {x['path']}", 'old': f"{x['path']} {x['why']}", 'none': '沒有'}[x['state']] + (f"。請自己安裝，官方說明：{x['site']}" if x['site'] and x['state'] != 'ok' else ''))
         return
     if a.action == 'clean':
         if a.name:

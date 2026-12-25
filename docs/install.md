@@ -18,7 +18,7 @@
    | 確認 | 會裝什麼、裝在哪裡、下載多少、會改到電腦的什麼地方、以後怎麼移除 |
    | 安裝 | 進度。完成後告訴你每個軟體在哪裡 |
 
-4. 雙擊桌面的「iciici Forge」。第一次用要登入 Claude，完成頁有按鈕可以按。
+4. 雙擊桌面的「iciici Forge」。做模型、寫遊戲要用 Claude Code，它要自己安裝、登入，見下面的「[Claude Code 要自己裝](#claude-code-要自己裝)」。
 
 中途失敗或關掉都可以再執行一次 `install.bat`，已經裝好的不會重新下載。iciici Forge 建議不要裝在 OneDrive 裡，同步會拖慢速度，也可能鎖住檔案。
 
@@ -36,13 +36,21 @@
 |---|---|---|---|---|
 | Blender | 5.3 | 下載 406 MB | 下載 366 MB，要管理員權限 | 不能做模型、匯入模型 |
 | Godot（一般版，不是 .NET 版） | 4.8 | 下載 67 MB | 官方沒有出 | 幾乎都不能用，只能建立專案、寫規格 |
-| Claude Code | 不限 | 官方沒有出 | 約 330 MB，不用管理員權限 | 要 AI 做的工作都不能用 |
 | Git | 2.28 以上 | 下載 66 MB | 下載 72 MB，可能要管理員權限 | 不能寫遊戲、組合遊戲。可以建立專案、做模型 |
 
+- Claude Code 只檢查有沒有，不幫忙裝，見下面。
 - 自動找的地方：你之前選過的位置、環境變數 `GODOT`、`BLENDER`、`PATH`、Windows 的「已安裝的應用程式」、`Program Files`、Steam、winget。
 - 你原本的版本不合用時，**不會動它**，兩個版本可以一起放。
 - 另外固定會放一份 Python 3.10.11（16 MB）和 GUT 9.7.1（1 MB），只給 iciici Forge 自己用。
 - 不會設定環境變數，也不會改 `PATH`。選了什麼、軟體在哪裡，記在 `%LOCALAPPDATA%\iciici-forge\software.json`。
+
+### Claude Code 要自己裝
+
+iciici Forge 叫它做模型、寫遊戲，但是不下載、不安裝它，也不碰你的登入。
+
+- **已經有**：自動找到，直接用，不用設定。
+- **還沒有**：照[官方的安裝說明](https://code.claude.com/docs/en/setup)安裝，再在終端機執行 `claude` 登入。裝好後 iciici Forge 會自己找到；裝在特別的位置才要到「軟體」頁指出來。
+- 沒有它也能先裝 iciici Forge，匯入模型、看模型、試玩都可以用；要 AI 做的工作不能用。
 
 ### 從哪裡下載
 
@@ -53,9 +61,8 @@
 | Godot | 4.8 | GitHub 的 godotengine | MIT |
 | Blender | 5.3.1 | download.blender.org | GPL-3.0 |
 | GUT | 9.7.1 | GitHub 的 bitwes/Gut | MIT |
-| Claude Code | 最新版 | Anthropic 官方的安裝程式 | Anthropic 的商業條款 |
 
-- 前五個的網址和核對用的 SHA-256 寫在 `release.json`（Blender 的安裝程式用官網公布的），下載後都會核對，不符就不裝。Claude Code 是執行它自己的安裝程式，之後也由它自己更新。
+- 網址和核對用的 SHA-256 寫在 `release.json`（Blender 的安裝程式用官網公布的），下載後都會核對，不符就不裝。
 - 免安裝版放在 `%LOCALAPPDATA%\iciici-forge\tools\`，每個版本各一個資料夾，安裝時可以改位置。
 - 要匯出 `.exe`，還是要自己在 Godot 下載匯出範本（約 1.4 GB），見 [usage.md](usage.md#匯出成執行檔)。
 
@@ -65,7 +72,7 @@
 
 ```
 .\install.bat -Text                    # 用文字問
-.\install.bat -Yes                     # 不問：有合用的用原本的，沒有的用免安裝版（Claude Code 用官方安裝程式）
+.\install.bat -Yes                     # 不問：有合用的用原本的，沒有的用免安裝版
 .\install.bat -Dir "D:\iciici-forge"   # 裝在別的位置，要寫完整路徑
 ```
 
@@ -73,7 +80,7 @@
 
 1. 先把 `iciici-forge\projects\` 裡的遊戲搬到別的地方。**它在工具資料夾裡，會跟著一起刪掉。**
 2. 刪掉 `iciici-forge` 資料夾、桌面捷徑，和 `%LOCALAPPDATA%\iciici-forge`（免安裝版的軟體和視窗設定）。
-3. 選了完整安裝的 Blender、Git，在 Windows 的「設定 > 應用程式」移除。Claude Code 看[它的說明](https://code.claude.com/docs/en/setup#uninstall-claude-code)。
+3. 選了完整安裝的 Blender、Git，在 Windows 的「設定 > 應用程式」移除。Claude Code 是你自己裝的，不受影響。
 
 ## 「軟體」頁：看狀態、補裝、換位置
 
@@ -85,6 +92,7 @@
 | 想換一種裝法，或改用電腦上另一個 | 按「變更…」。每個選項都會寫什麼時候會想選、選了會怎樣。原本的不會被移除 |
 | 想空出硬碟 | 「更新後留下來的舊版」按「清掉」。只列 iciici Forge 自己下載的；還有遊戲在用的不能清 |
 
+- Claude Code 沒有「安裝…」，只有官方說明的連結；裝好後按「裝好了，再看一次」。
 - 按了需要某個軟體的工作、但是缺它的時候，會說「這個需要 …」，並帶你到這一頁。
 - 只有某個專案要用別的 Godot 或 Blender，在那個專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`，優先用它。
 - 用指令：`update.py software` 看狀態，`update.py software --with blender=portable` 換裝法（`full`、`skip` 或程式的完整路徑），`update.py clean` 列出舊版，`update.py clean "<路徑>"` 清掉。前面都要加 `.venv/Scripts/python.exe`。

@@ -84,7 +84,7 @@ flowchart TD
 ### 需要什麼
 
 - 64 位元的 Windows 10（1809 以後）或 Windows 11
-- Claude 的付費方案，用來執行 Claude Code。做模型和寫程式都會用到方案的額度
+- [Claude Code](https://code.claude.com/docs/en/setup) 和 Claude 的付費方案，要先自己裝好、登入。做模型和寫程式都會用到方案的額度
 - 最多大約 3 GB 的硬碟空間（看你的電腦已經有哪些軟體），要匯出 `.exe` 再多約 1.4 GB
 
 ### 一鍵安裝
@@ -94,7 +94,7 @@ flowchart TD
 3. 確認頁會列出要裝什麼、裝在哪裡、下載多少。按「開始」才會動手。
 4. 裝好後雙擊桌面的「iciici Forge」。
 
-用到的軟體是 Blender、Godot、Claude Code 和 Git。你原本裝的不會被改掉或移除，也不會設定環境變數。每個選項的差別、裝在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。
+用到的軟體是 Blender、Godot、Git 和 Claude Code。前三個缺了可以幫你裝；**Claude Code 只檢查有沒有，要自己裝**，沒有它也能先裝其他的。你原本裝的不會被改掉或移除，也不會設定環境變數。每個選項的差別、裝在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。
 
 ### 自己安裝
 

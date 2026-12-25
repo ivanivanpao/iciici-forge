@@ -69,7 +69,8 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
     WAYS = [{id: 'blender', options: [{how: 'own', path: 'C:\\\\A\\\\B.exe', help: ''}, {how: 'pick', help: ''}, {how: 'portable', mb: 400, help: ''}, {how: 'full', mb: 300, help: ''}, {how: 'skip', help: ''}]}]; wayOf = 'blender'; wayPick = null; renderSoft();
     r.ways = [[...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent), $('s-go').disabled]; document.querySelectorAll('[name=way]')[2].click(); r.ways.push($('s-go').disabled);
     WAYS[0].options.unshift({how: 'own', path: 'C:\\\\T\\\\b.exe', help: ''}); SOFT.old = [{name: 'C:\\\\T', id: 'blender', title: 'Blender 9.9', mb: 5, note: '', busy: []}]; renderSoft(); r.ways.push([...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent));
-    closeWays(); SOFT = s0; $('dlg-soft').close(); }
+    closeWays(); SOFT = {...SOFT, old: [], soft: [one('claude', 'Claude Code', 'none', {need: '', site: 'https://code.claude.com/docs/en/setup'})]}; renderSoft(); r.site = [$('s-body').innerText, $('s-foot').innerText, ($('s-body').querySelector('.soft a') || {}).href];
+    SOFT = s0; $('dlg-soft').close(); }
   { const e0 = OV.env, g0 = OV.engine; OV.env = {...e0, Blender: '找不到 Blender'}; r.need = [ready('model'), $('q-title').textContent, ready('gates')]; $('dlg-need').close(); OV.env = e0;
     OV.engine = {pending: ['Godot：4.7 → 4.8'], lines: ['Godot：4.7 → 4.8'], keep: '', backups: [{file: 'a.zip', at: '2026-01-02T03:04:05', why: '換版本之前', mb: 3}]};
     r.engine = [ready('gates'), $('dlg-engine').open, $('e-title').textContent, $('e-body').innerText, [...document.querySelectorAll('#e-foot button')].map(b => b.innerText)]; $('dlg-engine').close();
@@ -408,6 +409,8 @@ try:
     check('S4 左下角的軟體：Blender、Godot、Claude Code、Git 都正常；GUT 正常時不列', r['env'] == ['Blender+', 'Godot+', 'Claude Code+', 'Git+'], r['env'])
     s_ = r.get('soft') or ['', '']
     check('「軟體」頁：按左下角的名字就打開，四個都正常就說不用做任何事', '都正常，不用做任何事' in s_[0] and all(n in s_[0] for n in ('Blender 5.3', 'Godot 4.8', 'Claude Code', 'Git')) and '關閉' in s_[1], s_)
+    s_ = r.get('site') or ['', '', '']
+    check('「軟體」頁：沒有 Claude Code 就請使用者自己裝，給官方說明的連結，沒有「安裝…」', '找不到 Claude Code' in s_[0] and '請自己安裝' in s_[0] and '安裝…' not in s_[0] and '裝法' not in s_[1] and str(s_[2]).startswith('https://code.claude.com/'), s_)
     s_ = r.get('softBad') or ['', 0, 0]
     check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
     check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False, ['維持現在這樣（完整安裝）', '換回之前下載的免安裝版（不用下載）', '改用電腦上另一個 Blender 9.9（不用下載）']], r.get('ways'))

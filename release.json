@@ -53,14 +53,9 @@
     }
   ],
   "claude": {
-    "id": "claude", "name": "Claude Code", "version": "", "mb": 330, "disk": 330, "license": "Anthropic 的商業條款", "ver": "^(\\d+(?:\\.\\d+)+)", "exe": "claude.exe",
+    "id": "claude", "name": "Claude Code", "version": "", "ver": "^(\\d+(?:\\.\\d+)+)", "exe": "claude.exe",
     "what": "幫你做事的 AI", "about": "幫你做事的 AI，要有付費的 Claude 帳號",
     "less": "所有要 AI 的工作都不能用。可以匯入模型、看模型、試玩",
-    "only": "Claude Code 官方只有完整安裝，沒有免安裝版",
-    "full": {
-      "url": "https://claude.ai/install.ps1", "mb": 330,
-      "help": "用 Anthropic 官方的安裝程式，裝在你的使用者資料夾，不用管理員權限",
-      "change": "不會動到系統設定，裝在你的使用者資料夾"
-    }
+    "site": "https://code.claude.com/docs/en/setup"
   }
 }

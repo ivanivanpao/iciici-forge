@@ -118,8 +118,6 @@ def release_info(ver, godot='4.8', blender='5.3.1', python=None):
         if t.get('full'):
             WEB[f'/{id}-setup.exe'] = FAKE_SETUP
             t['full'].pop('sha256_url', None); t['full'].update(url=f'{BASE}/{id}-setup.exe', sha256=sha(FAKE_SETUP), mb=1)
-    WEB['/claude.ps1'] = b"Copy-Item -Recurse -Force (Join-Path $env:FORGE_FAKE_PC 'payload\\claude\\*') $env:FORGE_FAKE_PC"
-    info['claude'].update(mb=1, disk=1); info['claude']['full'].update(url=BASE + '/claude.ps1', mb=1)
     return info
 
 

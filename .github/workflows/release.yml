@@ -30,9 +30,8 @@ jobs:
           Copy-Item install.bat, install.ps1, release.json out
           "VERSION=$v" >> $env:GITHUB_ENV
           "DIR=$env:RUNNER_TEMP\試裝 forge" >> $env:GITHUB_ENV
-          # 這台已經有 Git，一般人的電腦不一定有：先當成什麼都沒有的電腦，才試得到全部自己下載。使用者資料夾用真的，Claude Code 會裝在那裡
-          New-Item -ItemType Directory "$env:RUNNER_TEMP\nothing\Program Files", "$env:RUNNER_TEMP\nothing\Local" | Out-Null
-          New-Item -ItemType Junction -Path "$env:RUNNER_TEMP\nothing\Home" -Target $env:USERPROFILE | Out-Null
+          # 這台已經有 Git，一般人的電腦不一定有：先當成什麼都沒有的電腦，才試得到全部自己下載。Claude Code 不幫忙裝，這裡也沒有，正好試沒有它的時候
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\nothing\Program Files", "$env:RUNNER_TEMP\nothing\Local", "$env:RUNNER_TEMP\nothing\Home" | Out-Null
           Set-Content "$env:RUNNER_TEMP\nothing\pc.json" '{"uninstall": [], "steam": "", "env": {}, "path": []}'
           "NOTHING=$env:RUNNER_TEMP\nothing" >> $env:GITHUB_ENV
           "NOGIT=$(($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'git.*')) }) -join ';')" >> $env:GITHUB_ENV
@@ -47,7 +46,7 @@ jobs:
         run: |
           $env:PATH = $env:NOGIT
           Set-Location -LiteralPath $env:DIR
-          & .venv\Scripts\python.exe -c "import orchestrator as O, os, shutil, subprocess; [subprocess.run([x, '--version'], check=True) for x in (os.environ['GODOT'], os.environ['BLENDER'], shutil.which('git'), os.environ['CLAUDE_CODE_GIT_BASH_PATH'])]; print(O.gut_source()); c = shutil.which('claude'); subprocess.run([c, '--version'], check=True) if c else print('::warning::Claude Code 沒有裝成功')"
+          & .venv\Scripts\python.exe -c "import orchestrator as O, os, shutil, subprocess; [subprocess.run([x, '--version'], check=True) for x in (os.environ['GODOT'], os.environ['BLENDER'], shutil.which('git'), os.environ['CLAUDE_CODE_GIT_BASH_PATH'])]; print(O.gut_source()); assert not shutil.which('claude'), '不該裝 Claude Code'"
           if ($LASTEXITCODE) { throw '有程式跑不起來' }
           & .venv\Scripts\python.exe orchestrator.py new-project try
           if ($LASTEXITCODE) { throw '建不了專案' }
@@ -62,7 +61,7 @@ jobs:
           & .venv\Scripts\python.exe update.py software --with "git=$own" --with blender=full
           if ($LASTEXITCODE) { throw '換不成原本的 Git 或完整安裝的 Blender' }
           & .venv\Scripts\python.exe update.py clean
-          & .venv\Scripts\python.exe -c "import json, update as U; d = U.records()['tools']; print(json.dumps(d, indent=1)); s = {x['id']: x for x in U.software()}; assert all(x['state'] == 'ok' for x in s.values()), s; assert (s['blender']['how'], s['git']['how']) == ('full', 'own'), s; import orchestrator, os, subprocess; subprocess.run([os.environ['BLENDER'], '--version'], check=True)"
+          & .venv\Scripts\python.exe -c "import json, update as U; d = U.records()['tools']; print(json.dumps(d, indent=1)); s = {x['id']: x for x in U.software()}; assert all(x['state'] == 'ok' for k, x in s.items() if k != 'claude'), s; assert (s['blender']['how'], s['git']['how']) == ('full', 'own'), s; import orchestrator, os, subprocess; subprocess.run([os.environ['BLENDER'], '--version'], check=True)"
           if ($LASTEXITCODE) { throw '換過之後不能用' }
       - name: 測試安裝視窗、更新、退回、舊專案換版本
         run: |
