@@ -17,7 +17,7 @@ refused('模型沒有發布', 'tower', '尚未發布')
 rc, out = orch('model', 'tower', '--rounds', '1', scenario='model_tower'); assert rc == 0, out
 rc, out = orch('release', 'tower'); assert rc == 0, out
 rc, out = orch('code', '--rounds', '1', scenario='game_ok'); g('merge', last_run('code-')[0]['branch'])
-refused('還沒通過關卡 2', '還沒通過關卡 2')
+refused('還沒通過組合檢查', '還沒通過組合檢查')
 rc, out = orch('run', '--rounds', '1', scenario='ok'); assert last_run('')[0]['state'] == 'approved', out
 (GAME / 'main.gd').write_text((GAME / 'main.gd').read_text('utf-8') + '# x\n', 'utf-8')
 refused('有還沒 commit 的修改', 'commit')

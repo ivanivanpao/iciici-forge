@@ -22,6 +22,7 @@ AI 開發者每次要用 Edit／Write 這類工具改檔、或用 Bash 執行指
     所以協調器「做完後比對、還原」的機制（Protect）仍然保留，當最後一道防線。
 """
 import json, os, re, shlex, sys
+from language import T
 
 
 def norm(p, base=None):
@@ -85,15 +86,15 @@ def main():
         if cmd is not None:                                          # 執行指令的工具
             if cmd.strip() in rules.get('commands', []) or not GIT_WORD.search(cmd) or git_read_only(cmd):
                 return 0
-            return block('git 只能用來看：git status、git diff、git log，不能加 --output、不能用 > 存成檔案，也不要用萬用字元或變數。要看的內容會直接印出來。')
+            return block(T('git 只能用來看：git status、git diff、git log，不能加 --output、不能用 > 存成檔案，也不要用萬用字元或變數。要看的內容會直接印出來。'))
         raw = ti.get('file_path') or ti.get('notebook_path')         # Edit／Write 用 file_path，NotebookEdit 用 notebook_path
         if not raw:
-            return block(f"看不出這次要改哪個檔案（工具：{data.get('tool_name')}），先擋下。{rules.get('hint', '')}")
+            return block(T('看不出這次要改哪個檔案（工具：{tool_name}），先擋下。{hint}', tool_name=data.get('tool_name'), hint=rules.get('hint', '')))
         if allowed(norm(raw, data.get('cwd')), rules):
             return 0
-        return block(f"不能改這個檔案：{raw}。這是驗收標準或工具本身，就算改了也會被還原。{rules.get('hint', '')}")
+        return block(T('不能改這個檔案：{raw}。這是驗收標準或工具本身，就算改了也會被還原。{hint}', raw=raw, hint=rules.get('hint', '')))
     except Exception as e:                               # 守門員自己出錯：擋下，不放行
-        return block(f'改檔檢查程式出錯，這次修改先擋下：{type(e).__name__}: {e}')
+        return block(T('改檔檢查程式出錯，這次修改先擋下：{name}: {e}', name=type(e).__name__, e=e))
 
 
 if __name__ == '__main__':

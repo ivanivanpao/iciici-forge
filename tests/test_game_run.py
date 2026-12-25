@@ -20,7 +20,7 @@ def refused(label, *words, args=()):
 
 refused('模型沒有發布', 'tower', '尚未發布')
 rc, out = orch('release', 'tower'); assert rc == 0, out
-refused('程式還沒通過關卡 1B', '1B', 'code')
+refused('程式還沒通過檢查', '還沒通過程式檢查', 'code')
 rc, out = orch('code', '--rounds', '1', '--dry-run')
 assert last_run('code-')[0]['state'] == 'approved', out
 g('merge', last_run('code-')[0]['branch'])
@@ -43,7 +43,7 @@ rel_glb = PJ / 'models' / '_released' / 'tower' / 'model.glb'; glb_bytes = rel_g
 refused('發布區的模型檔被換掉', 'tower', '被改動過')
 rel_glb.write_bytes(glb_bytes)
 rc, out = orch('status')
-check('S3 status 說得出程式過了、整體還沒', '關卡 1B）： 通過' in out and '還沒通過關卡 2' in out, out)
+check('S3 status 說得出程式過了、整體還沒', '程式檢查： 通過' in out and '還沒通過組合檢查' in out, out)
 main_now = g('rev-parse', 'main')
 
 # ---------- 兩邊都過了：第 1 輪直接檢查，不叫遊戲 AI ----------

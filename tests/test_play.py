@@ -30,7 +30,7 @@ def edit(text, quit_=True):
 
 # ---------- 還沒有版本 ----------
 rc, out = orch('play')
-check('還沒通過任何關卡：不開，說明要先做什麼', rc == 3 and '關卡 1B' in out, out)
+check('還沒通過任何關卡：不開，說明要先做什麼', rc == 3 and '要先通過程式檢查' in out, out)
 check('做模型前的提醒：方塊版還沒做好', '還沒通過檢查' in O.play_note(), O.play_note())
 approve('code', edit('dry'), dry=True)
 check('乾跑的通過不能試玩', O.play_target() is None)

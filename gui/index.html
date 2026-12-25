@@ -269,6 +269,7 @@ kbd{font:inherit;font-size:.9em;padding:1px 7px;border:1px solid var(--line-stro
 .step-h{display:flex;align-items:center;gap:11px}
 .step-h h3{margin:0;font-size:15.5px}
 .step-n{width:28px;height:28px;border-radius:3px;display:grid;place-items:center;border:1.5px solid var(--accent);color:var(--accent);font-size:16px;font-weight:700;line-height:1;flex:none}
+.steps button.b,.li-sub{white-space:normal}.steps button.b{text-align:left}
 .steps .help{margin:0}
 .stack{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .push{margin-top:auto;padding-top:4px}
@@ -554,8 +555,8 @@ addEventListener('keydown', e => {
       <p class="help" style="margin-top:10px">審查者發現模型本身有問題（嚴重度高或中）時會停下，撤回那個模型的發布，退回「① 模型」重做。</p>
     </div>
     <div class="card"><h2>匯出執行檔</h2>
-      <p class="help">把通過關卡 2 的版本做成 Windows 的 .exe，並開一次確認開得起來（不呼叫 AI）。成品在遊戲資料夾的 <code>build/&lt;時間&gt;/</code>。要先在 Godot 的「編輯器 &gt; 管理匯出範本」下載範本。</p>
-      <button class="b" id="r-export" onclick="if(!playHint('before_export')||confirm(playHint('before_export')+'要匯出嗎？'))cmd({cmd:'export'})">匯出</button></div>
+      <p class="help">把通過組合檢查的版本做成 Windows 的 .exe，並開一次確認開得起來（不呼叫 AI）。成品在遊戲資料夾的 <code>build/&lt;時間&gt;/</code>。要先在 Godot 的「編輯器 &gt; 管理匯出範本」下載範本。</p>
+      <button class="b" id="r-export" onclick="if(!playHint('before_export')||confirm(playHint('before_export')+T('要匯出嗎？')))cmd({cmd:'export'})">匯出</button></div>
     <div class="card"><h2>用到的模型</h2><div id="r-models"></div></div>
   </section>
 
@@ -584,6 +585,7 @@ addEventListener('keydown', e => {
   <!-- 設定 -->
   <section id="settings">
     <div class="page-head"><h2>設定</h2><p>目前專案的流程設定，存在專案資料夾的 flow.config.json。</p></div>
+    <div class="card"><label><b>語言（Language）</b>　<select id="lang" onchange="setLanguage(this.value)"></select></label></div>
     <div class="card">
       <div class="form" id="s-form"></div>
       <div class="row" style="margin-top:18px"><button class="b p" onclick="saveSettings()">儲存設定</button><span id="s-msg" class="muted"></span></div>
@@ -727,6 +729,13 @@ addEventListener('keydown', e => {
 
 <script>
 const TOKEN = '__TOKEN__';
+// 畫面的語言：中文是原文，也是查翻譯用的鍵（見 gates/language.py）。T('句子') 或 T`有 ${n} 個`，後者的鍵是「有 {0} 個」
+const LANG = __LANGUAGE__;
+function T(s, ...v) {
+  if (typeof s === 'string') return LANG.words[s] || s;
+  const k = s.reduce((a, x, i) => a + `{${i - 1}}` + x);
+  return (LANG.words[k] || k).replace(/\{(\d+)\}/g, (m, i) => i in v ? v[i] : m);
+}
 const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
 let OV = null, CUR_MODEL = null, CUR_RUN = null, SHOWN = '';        // SHOWN：這一頁是哪個專案的內容
 
@@ -736,7 +745,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {headers: {'X-Token': TOKEN}} :
     {method: 'POST', headers: {'X-Token': TOKEN, 'X-Project': SHOWN, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  const j = await r.json().catch(() => ({error: '伺服器回應格式錯誤'}));
+  const j = await r.json().catch(() => ({error: T('伺服器回應格式錯誤')}));
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
@@ -770,43 +779,43 @@ function md(src) {
 
 // ---------- 檔案編輯器（分頁、存檔、預覽）----------
 const HELP = {
-  'prompt.md': '遊戲設計文件：場景是什麼、限制、怎麼自我驗證。第一次寫程式前寫一次。',
-  'TASK.md': '這一輪要做或修什麼，以及怎樣才算完成。每次寫程式前更新。完成標準越具體越好。',
-  'human-feedback.md': '你試玩後的意見，下一輪會原封不動交給遊戲開發者。',
-  'checks/visual-checklist.md': '遊戲畫面的驗收清單（只增不減）。視覺審查者每一輪都逐條檢查。',
-  'checks/model-checklist.md': '所有模型共通的驗收清單。',
-  'spec.md': '模型規格（給人和 AI 看的文字）：長什麼樣、用途、座標約定、不可以什麼。寫成看圖就能判斷的句子。',
-  'spec.json': '接合規格 contract（尺寸、原點、碰撞，單位公尺）、檢查條件（三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。',
-  'person.json': '寫實人物的設定：gender 寫 male 或 female；height 是公尺；muscle、weight 是 0 到 1（0.5 是普通）；頭髮、衣服、皮膚寫素材的名稱，按「列出可以選的」查得到。',
-  'checklist.md': '這個模型專屬的驗收清單（只增不減）。你每抓到一個錯就加一條。',
-  'model-human-feedback.md': '你看過模型後的意見，下一輪會交給模型開發者。',
-  'SOURCES.md': '用到別人的素材時，每個檔案一列：來源、作者、授權。沒寫齊不能開工；匯出遊戲時會寫進 CREDITS.txt。',
-  'build_model.py': '在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。',
-  'motion.py': '綁骨架、做動作的程式。外形通過後由 AI 負責，介面上只能看不能改。',
-  'reopen.md': '遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。',
-  'shots.json': '遊戲的截圖清單：每張跑完哪個情境後拍、應該看到什麼。是你寫的驗收標準，AI 不能改。',
-  'flow.config.json': '流程設定的原始檔。一般用「設定」分頁改就好。',
+  'prompt.md': T('遊戲設計文件：場景是什麼、限制、怎麼自我驗證。第一次寫程式前寫一次。'),
+  'TASK.md': T('這一輪要做或修什麼，以及怎樣才算完成。每次寫程式前更新。完成標準越具體越好。'),
+  'human-feedback.md': T('你試玩後的意見，下一輪會原封不動交給遊戲開發者。'),
+  'checks/visual-checklist.md': T('遊戲畫面的驗收清單（只增不減）。視覺審查者每一輪都逐條檢查。'),
+  'checks/model-checklist.md': T('所有模型共通的驗收清單。'),
+  'spec.md': T('模型規格（給人和 AI 看的文字）：長什麼樣、用途、座標約定、不可以什麼。寫成看圖就能判斷的句子。'),
+  'spec.json': T('接合規格 contract（尺寸、原點、碰撞，單位公尺）、檢查條件（三角形上限…）與截圖角度。程式會自動檢查，不靠 AI。'),
+  'person.json': T('寫實人物的設定：gender 寫 male 或 female；height 是公尺；muscle、weight 是 0 到 1（0.5 是普通）；頭髮、衣服、皮膚寫素材的名稱，按「列出可以選的」查得到。'),
+  'checklist.md': T('這個模型專屬的驗收清單（只增不減）。你每抓到一個錯就加一條。'),
+  'model-human-feedback.md': T('你看過模型後的意見，下一輪會交給模型開發者。'),
+  'SOURCES.md': T('用到別人的素材時，每個檔案一列：來源、作者、授權。沒寫齊不能開工；匯出遊戲時會寫進 CREDITS.txt。'),
+  'build_model.py': T('在 Blender 裡產生模型的程式。由 AI 負責，介面上只能看不能改。'),
+  'motion.py': T('綁骨架、做動作的程式。外形通過後由 AI 負責，介面上只能看不能改。'),
+  'reopen.md': T('遊戲階段退回來的缺陷。下次做這個模型時 AI 會看到，通過後會自動改名封存。'),
+  'shots.json': T('遊戲的截圖清單：每張跑完哪個情境後拍、應該看到什麼。是你寫的驗收標準，AI 不能改。'),
+  'flow.config.json': T('流程設定的原始檔。一般用「設定」分頁改就好。'),
 };
 function helpFor(path) {
   const base = path.split('/').pop();
   if (path.startsWith('models/') && base === 'human-feedback.md') return HELP['model-human-feedback.md'];
-  if (path.startsWith('agents/')) return 'AI 角色的工作指令（工具內建，會隨工具更新，所以只能看）。想客製：把這份複製到 agents.local/ 同名檔案再改，協調器會優先用你的。';
-  if (path === 'agents.local/model-styles.md') return '你自己的模型風格：照 agents/model-styles.md 的格式，只寫要加或要改的那幾節，其他的照舊用工具內建的。';
-  if (path.startsWith('agents.local/')) return '你客製的 AI 角色指令，協調器會用這份取代 agents/ 裡的同名檔案。注意：工具更新 agents/ 時，你這份不會跟著更新。';
+  if (path.startsWith('agents/')) return T('AI 角色的工作指令（工具內建，會隨工具更新，所以只能看）。想客製：把這份複製到 agents.local/ 同名檔案再改，協調器會優先用你的。');
+  if (path === 'agents.local/model-styles.md') return T('你自己的模型風格：照 agents/model-styles.md 的格式，只寫要加或要改的那幾節，其他的照舊用工具內建的。');
+  if (path.startsWith('agents.local/')) return T('你客製的 AI 角色指令，協調器會用這份取代 agents/ 裡的同名檔案。注意：工具更新 agents/ 時，你這份不會跟著更新。');
   return HELP[path] || HELP[base] || '';
 }
 
 function editor(host, files) {
   host.innerHTML = `<div class="tabs"></div><div class="help"></div><div class="ph"></div>
     <textarea class="ed" spellcheck="false"></textarea><div class="md" style="display:none"></div>
-    <div class="row" style="margin-top:8px"><button class="b p sv">儲存（Ctrl+S）</button><button class="b rl">重新載入</button>
-    <button class="b pv">預覽</button><span class="msg muted"></span><span class="ro muted"></span></div>`;
+    <div class="row" style="margin-top:8px"><button class="b p sv">${T('儲存（Ctrl+S）')}</button><button class="b rl">${T('重新載入')}</button>
+    <button class="b pv">${T('預覽')}</button><span class="msg muted"></span><span class="ro muted"></span></div>`;
   const tabs = host.querySelector('.tabs'), ta = host.querySelector('textarea'), pv = host.querySelector('.md'), msg = host.querySelector('.msg');
   let cur = null, orig = '', writable = false;
   const dirty = () => writable && ta.value !== orig;
   files.forEach(f => { const b = document.createElement('button'); b.className = 'b'; b.textContent = f.label; b.onclick = () => open(f, b); tabs.appendChild(b); });
   async function open(f, btn) {
-    if (dirty() && !confirm('這份檔案還沒存，確定要切換？')) return;
+    if (dirty() && !confirm(T('這份檔案還沒存，確定要切換？'))) return;
     tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === btn));
     cur = f; host.querySelector('.help').textContent = helpFor(f.path);
     try {
@@ -814,28 +823,28 @@ function editor(host, files) {
       if (cur !== f) return;               // 等待時又點了別的檔案：這份不要顯示，不然存檔會存到別的檔案去
       orig = r.content; ta.value = r.content; writable = r.writable;
       ta.readOnly = !writable; host.querySelector('.sv').disabled = !writable;
-      host.querySelector('.ro').textContent = (writable ? '' : '唯讀') + (r.exists ? '' : '（檔案還不存在，存檔後建立）');
+      host.querySelector('.ro').textContent = (writable ? '' : T('唯讀')) + (r.exists ? '' : T('（檔案還不存在，存檔後建立）'));
       markPh();
       if (pv.style.display !== 'none') renderPv();
     } catch (e) {                          // 讀不到就不能存：不然會把原本的檔案蓋成空的
       if (cur !== f) return;
       orig = ta.value = ''; writable = false; ta.readOnly = host.querySelector('.sv').disabled = true; markPh(); renderPv();
-      host.querySelector('.ro').textContent = '讀取失敗，不能修改：' + e.message;
+      host.querySelector('.ro').textContent = T('讀取失敗，不能修改：') + e.message;
     }
   }
   function markPh() {
-    host.querySelector('.ph').innerHTML = ta.value.includes('【') ? '<div class="notice">這份檔案還有【】範本文字沒填，請換成你的內容。</div>' : '';
+    host.querySelector('.ph').innerHTML = ta.value.includes('【') ? `<div class="notice">${T('這份檔案還有【】範本文字沒填，請換成你的內容。')}</div>` : '';
   }
   function renderPv() { pv.innerHTML = cur && cur.path.endsWith('.md') ? md(ta.value) : '<pre>' + esc(ta.value) + '</pre>'; }
   async function save() {
     if (!cur || !writable) return;
-    if (!await okToWrite('存檔', '存的檔案')) return;
-    try { await api('/api/file', {path: cur.path, content: ta.value}); orig = ta.value; host.querySelector('.ro').textContent = ''; flash(msg, '已儲存 ' + cur.path); markPh(); if (cur.onSave) cur.onSave(); }
+    if (!await okToWrite(T('存檔'), T('存的檔案'))) return;
+    try { await api('/api/file', {path: cur.path, content: ta.value}); orig = ta.value; host.querySelector('.ro').textContent = ''; flash(msg, T('已儲存 ') + cur.path); markPh(); if (cur.onSave) cur.onSave(); }
     catch (e) { flash(msg, e.message, 'bad'); }
   }
   host.querySelector('.sv').onclick = save;
   host.querySelector('.rl').onclick = () => cur && open(cur, tabs.querySelector('.on'));
-  host.querySelector('.pv').onclick = () => { const show = pv.style.display === 'none'; pv.style.display = show ? 'block' : 'none'; ta.style.display = show ? 'none' : 'block'; host.querySelector('.pv').textContent = show ? '編輯' : '預覽'; if (show) renderPv(); };
+  host.querySelector('.pv').onclick = () => { const show = pv.style.display === 'none'; pv.style.display = show ? 'block' : 'none'; ta.style.display = show ? 'none' : 'block'; host.querySelector('.pv').textContent = show ? T('編輯') : T('預覽'); if (show) renderPv(); };
   ta.addEventListener('input', markPh);
   ta.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
@@ -860,68 +869,68 @@ function goTab(t) { document.querySelector(`#nav button[data-tab="${t}"]`).click
 
 // ---------- 總覽 ----------
 // 紀錄寫著 running 的，可能真的在跑，也可能做到一半被強制結束：伺服器看工作鎖分得出來（live），分不出來是 null
-function liveText(run) { return run.live ? '進行中' + (run.round ? `，第 ${run.round} 輪` : '') : run.live === false ? '做到一半中斷了' : '進行中（或中途被停止）'; }
+function liveText(run) { return run.live ? T('進行中') + (run.round ? T`，第 ${run.round} 輪` : '') : run.live === false ? T('做到一半中斷了') : T('進行中（或中途被停止）'); }
 function stateTag(run, names) {
   const on = run.state === 'running', cls = run.state === 'approved' ? 'ok' : !on ? 'bad' : run.live ? 'live' : run.live === false ? 'bad' : 'muted';
   return `<span class="tag ${cls}">${on ? liveText(run) : names[run.state] || esc(run.state)}</span>`;
 }
-const roundsText = run => run.live ? '' : ` <span class="muted">做完 ${run.rounds} 輪</span>`;
+const roundsText = run => run.live ? '' : ` <span class="muted">${T`做完 ${run.rounds} 輪`}</span>`;
 function runText(run) {
-  if (!run) return '<span class="muted">未跑過</span>';
-  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 .blend', shape_ok: '外形通過，等你看過再做動作', need_motion: '外形通過，等你做動作'};
-  return stateTag(run, names) + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') + roundsText(run);
+  if (!run) return `<span class="muted">${T('未跑過')}</span>`;
+  const names = {approved: T('通過'), max_rounds: T('輪數用完仍未通過'), stalled: T('卡住'), needs_fix: T('沒過，等你修改 .blend'), shape_ok: T('外形通過，等你看過再做動作'), need_motion: T('外形通過，等你做動作')};
+  return stateTag(run, names) + (run.dry_run ? ` <span class="tag warn">${T('乾跑')}</span>` : '') + roundsText(run);
 }
 function relText(r) {
-  if (!r) return '<span class="muted">未發布</span>';
-  return `<span class="tag ok">v${r.version}</span>` + (r.dry_run ? ' <span class="tag warn">乾跑假發布</span>' : '') +
-    (r.tampered ? ' <span class="tag bad">發布檔被改動</span>' : '') + (r.newer ? ' <span class="tag warn">工坊版本比發布版新</span>' : '');
+  if (!r) return `<span class="muted">${T('未發布')}</span>`;
+  return `<span class="tag ok">v${r.version}</span>` + (r.dry_run ? ` <span class="tag warn">${T('乾跑假發布')}</span>` : '') +
+    (r.tampered ? ` <span class="tag bad">${T('發布檔被改動')}</span>` : '') + (r.newer ? ` <span class="tag warn">${T('工坊版本比發布版新')}</span>` : '');
 }
-const RUN_NAMES = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', blocked_on_model: '模型有問題，已退件', error: '出錯停止'};
+const RUN_NAMES = {approved: T('通過'), max_rounds: T('輪數用完仍未通過'), stalled: T('卡住'), blocked_on_model: T('模型有問題，已退件'), error: T('出錯停止')};
 function gameRunText(run) {
-  if (!run) return '<span class="muted">未跑過</span>';
-  return stateTag(run, RUN_NAMES) + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') +
-    (run.integration ? ' <span class="tag warn">有接合問題</span>' : '') + roundsText(run) + ` <a href="#" data-run="${esc(run.id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>`;
+  if (!run) return `<span class="muted">${T('未跑過')}</span>`;
+  return stateTag(run, RUN_NAMES) + (run.dry_run ? ` <span class="tag warn">${T('乾跑')}</span>` : '') +
+    (run.integration ? ` <span class="tag warn">${T('有接合問題')}</span>` : '') + roundsText(run) + ` <a href="#" data-run="${esc(run.id)}" onclick="openRun(this.dataset.run);return false">${T('看紀錄')}</a>`;
 }
 // 程式或組合的狀態（總覽與各自的分頁共用）
 function stageHtml(st, okText) {
-  return st.ok ? `<span class="tag ok">${okText}</span>` : st.blocked.length ? '<span class="tag warn">還不能開始</span>' : '<span class="tag">可以開始</span>';
+  return st.ok ? `<span class="tag ok">${okText}</span>` : st.blocked.length ? `<span class="tag warn">${T('還不能開始')}</span>` : `<span class="tag">${T('可以開始')}</span>`;
 }
 function stageCard(st, okText) {
   const why = st.blocked.length ? st.blocked : (st.why ? [st.why] : []);
-  return `<div class="card"><h2>狀態</h2><dl class="kv"><dt>現在</dt><dd>${stageHtml(st, okText)}</dd><dt>最近一次</dt><dd>${gameRunText(st.run)}</dd></dl>
+  return `<div class="card"><h2>${T('狀態')}</h2><dl class="kv"><dt>${T('現在')}</dt><dd>${stageHtml(st, okText)}</dd><dt>${T('最近一次')}</dt><dd>${gameRunText(st.run)}</dd></dl>
     ${why.length ? `<div class="notice">${why.map(esc).join('<br>')}</div>` : ''}</div>`;
 }
 function nextSteps(o) {
   const s = [];
-  for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' || n === 'Git' ? 'warn' : 'bad', `${esc(why)}${n === 'GUT' ? '' : ' <button class="b" onclick="openSoft()">看軟體</button>'}`]);
-  if (o.engine && o.engine.pending.length) s.push(['warn', `工具更新了，這個專案還沒決定要不要跟著換：${o.engine.pending.map(esc).join('；')} <button class="b p" onclick="openEngine()">選要不要換</button>`]);
-  else if (o.engine && o.engine.keep) s.push(['', `這個專案先繼續用舊的 ${esc(o.engine.keep)} <button class="b" onclick="openEngine()">換成新版</button>`]);
+  for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' || n === 'Git' ? 'warn' : 'bad', `${esc(why)}${n === 'GUT' ? '' : ` <button class="b" onclick="openSoft()">${T('看軟體')}</button>`}`]);
+  if (o.engine && o.engine.pending.length) s.push(['warn', `${T`工具更新了，這個專案還沒決定要不要跟著換：${o.engine.pending.map(esc).join(T('；'))}`} <button class="b p" onclick="openEngine()">${T('選要不要換')}</button>`]);
+  else if (o.engine && o.engine.keep) s.push(['', `${T`這個專案先繼續用舊的 ${esc(o.engine.keep)}`} <button class="b" onclick="openEngine()">${T('換成新版')}</button>`]);
   for (const m of o.models.filter(m => m.in_uses)) {
-    const make = m.source === 'manual' ? `在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>，再到「① 模型」按「檢查模型」` : '到「① 模型」按「開始做模型」';
-    if (m.todo.length) s.push(['warn', `模型 <b>${esc(m.name)}</b> 的 ${m.todo.join('、')} 還有【】沒填 → 到「① 模型」填寫。程式也要用到接合規格，先填好兩邊才能開始。`]);
-    else if (m.reopen) s.push(['warn', `模型 <b>${esc(m.name)}</b> 被組合階段退件 → ${make}。`]);
-    else if (!m.released && (!m.run || m.run.state !== 'approved')) s.push(['', `模型 <b>${esc(m.name)}</b> 還沒通過 → ${make}。`]);
-    else if (!m.released && m.run.dry_run) s.push(['', `模型 <b>${esc(m.name)}</b> 只有乾跑通過（審查是假的）→ 拿掉乾跑再做一次才能發布。`]);
-    else if (!m.released) s.push(['', `模型 <b>${esc(m.name)}</b> 通過了 → 到「① 模型」開檢視器看一看，滿意就按「發布」。`]);
+    const make = m.source === 'manual' ? `${T`在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>，再到「① 模型」按「檢查模型」`}` : T('到「① 模型」按「開始做模型」');
+    if (m.todo.length) s.push(['warn', `${T`模型 <b>${esc(m.name)}</b> 的 ${m.todo.join(T('、'))} 還有【】沒填 → 到「① 模型」填寫。程式也要用到接合規格，先填好兩邊才能開始。`}`]);
+    else if (m.reopen) s.push(['warn', `${T`模型 <b>${esc(m.name)}</b> 被組合階段退件 → ${make}。`}`]);
+    else if (!m.released && (!m.run || m.run.state !== 'approved')) s.push(['', `${T`模型 <b>${esc(m.name)}</b> 還沒通過 → ${make}。`}`]);
+    else if (!m.released && m.run.dry_run) s.push(['', `${T`模型 <b>${esc(m.name)}</b> 只有乾跑通過（審查是假的）→ 拿掉乾跑再做一次才能發布。`}`]);
+    else if (!m.released) s.push(['', `${T`模型 <b>${esc(m.name)}</b> 通過了 → 到「① 模型」開檢視器看一看，滿意就按「發布」。`}`]);
   }
   const pt = o.playtest, v = pt.now;
-  if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `<b>還沒試玩</b>：${v.kind === 'code' ? '方塊版通過檢查了，先玩玩看，再做模型比較不會白做' : '真模型版通過檢查了，玩玩看'} <button class="b p" onclick="cmd({cmd:'play'})">試玩</button> <button class="b" onclick="verdict('skip')">這一版不用提醒</button>`]);
-  else if (v && v.played && !v.verdict) s.push(['', '玩過了 → 在下面的「試玩」選擇要不要收下這一版。']);
+  if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `${T`<b>還沒試玩</b>：${v.kind === 'code' ? T('方塊版通過檢查了，先玩玩看，再做模型比較不會白做') : T('真模型版通過檢查了，玩玩看')}`} <button class="b p" onclick="cmd({cmd:'play'})">${T('試玩')}</button> <button class="b" onclick="verdict('skip')">${T('這一版不用提醒')}</button>`]);
+  else if (v && v.played && !v.verdict) s.push(['', T('玩過了 → 在下面的「試玩」選擇要不要收下這一版。')]);
   const wait = (o.sounds && o.sounds.list || []).filter(x => x.state !== 'released').map(x => esc(x.name));
-  if (wait.length) s.push(['', `還沒發布的音效：${wait.join('、')} → 到「音效」處理。寫程式不用等，組合之前要發布。`]);
+  if (wait.length) s.push(['', T`還沒發布的音效：${wait.join(T('、'))} → 到「音效」處理。寫程式不用等，組合之前要發布。`]);
   const fb = pt.feedback;
-  if (fb && fb.state === 'draft') s.push(['warn', '試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。']);
-  else if (fb && fb.pending) s.push(['warn', `有 ${fb.pending} 條試玩意見還沒改完 → 到「② 程式」按「開始寫程式」，會以你收下的那一版為底來改。`]);
-  else if (v && v.verdict === 'change' && pt.draft.trim()) s.push(['warn', `試玩意見還沒整理${fb && fb.error ? '（上次沒有完成：' + esc(fb.error.slice(0, 200)) + '）' : ''} → 按下面的「整理意見」。`]);
-  else if (v && v.verdict === 'reject') s.push(['', '你不要最近通過的那一版 → 到「② 程式」重新做，會從你原本的分支開始。']);
-  if (o.todo.length) s.push(['warn', `${o.todo.join('、')} 還有【】沒填 → 到「② 程式」填寫。`]);
-  else if (!o.code.blocked.length && !o.code.ok) s.push(['', `程式：${esc(o.code.why)} → 到「② 程式」。`]);
-  if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', '模型和程式都過關了 → 到「③ 組合」開始組合。']);
-  if (o.run.ok) s.push(['ok', '這個版本已經通過整體檢查 → 親自玩玩看，要做成執行檔就到「③ 組合」按「匯出」。']);
-  return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : '<p class="muted">沒有待辦事項。</p>';
+  if (fb && fb.state === 'draft') s.push(['warn', T('試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。')]);
+  else if (fb && fb.pending) s.push(['warn', T`有 ${fb.pending} 條試玩意見還沒改完 → 到「② 程式」按「開始寫程式」，會以你收下的那一版為底來改。`]);
+  else if (v && v.verdict === 'change' && pt.draft.trim()) s.push(['warn', T`試玩意見還沒整理${fb && fb.error ? T('（上次沒有完成：') + esc(fb.error.slice(0, 200)) + T('）') : ''} → 按下面的「整理意見」。`]);
+  else if (v && v.verdict === 'reject') s.push(['', T('你不要最近通過的那一版 → 到「② 程式」重新做，會從你原本的分支開始。')]);
+  if (o.todo.length) s.push(['warn', T`${o.todo.join(T('、'))} 還有【】沒填 → 到「② 程式」填寫。`]);
+  else if (!o.code.blocked.length && !o.code.ok) s.push(['', T`程式：${esc(o.code.why)} → 到「② 程式」。`]);
+  if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', T('模型和程式都過關了 → 到「③ 組合」開始組合。')]);
+  if (o.run.ok) s.push(['ok', T('這個版本已經通過整體檢查 → 親自玩玩看，要做成執行檔就到「③ 組合」按「匯出」。')]);
+  return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : `<p class="muted">${T('沒有待辦事項。')}</p>`;
 }
 function envBadges(e) {
-  return Object.entries(e).map(([n, why]) => `<button class="tag ${why ? 'bad' : 'ok'}" title="${esc(why || '正常')}" onclick="openSoft()">${esc(n)}</button>`).join('');
+  return Object.entries(e).map(([n, why]) => `<button class="tag ${why ? 'bad' : 'ok'}" title="${esc(why || T('正常'))}" onclick="openSoft()">${esc(n)}</button>`).join('');
 }
 // 總覽上方的關卡地圖：模型、程式兩條路各自過關 → 匯到組合（模型只算遊戲用到的）。過關的那條路會亮
 const icon = (d, w = 24) => `<svg class="i" viewBox="0 0 ${w} ${w}" aria-hidden="true">${d}</svg>`;
@@ -929,12 +938,12 @@ const CUBE = icon('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4
 const navIcon = tab => icon(document.querySelector(`#nav [data-tab="${tab}"] svg`).innerHTML);
 function flowStages(o) {
   const uses = o.models.filter(m => m.in_uses), n = uses.length, rel = uses.filter(m => m.released).length;
-  const short = st => st.blocked.length ? '還不能開始' : (st.run ? st.run.state === 'running' ? liveText(st.run) : RUN_NAMES[st.run.state] || st.run.state : '可以開始');
+  const short = st => st.blocked.length ? T('還不能開始') : (st.run ? st.run.state === 'running' ? liveText(st.run) : RUN_NAMES[st.run.state] || st.run.state : T('可以開始'));
   const now = (st, ok) => st.run && st.run.live ? liveText(st.run) : st.ok ? ok : short(st);
   const stages = [
-    ['① 模型', n ? `${rel}／${n} 個已發布` : '遊戲還沒指定要用的模型', n && rel === n ? 'done' : 'active', 'models'],
-    ['② 程式', now(o.code, '通過關卡 1B'), o.code.ok ? 'done' : 'active', 'code'],
-    ['③ 組合', now(o.run, '通過關卡 2'), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
+    [T('① 模型'), n ? T`${rel}／${n} 個已發布` : T('遊戲還沒指定要用的模型'), n && rel === n ? 'done' : 'active', 'models'],
+    [T('② 程式'), now(o.code, T('程式檢查通過')), o.code.ok ? 'done' : 'active', 'code'],
+    [T('③ 組合'), now(o.run, T('組合檢查通過')), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
   ];
   return {uses, n, rel, stages};
 }
@@ -959,8 +968,8 @@ let MAP = null, mapOn = false;
 try { mapOn = localStorage.getItem('gdf-map') === '3d'; } catch (e) {}
 function mapState(o) {
   const {uses, stages: [m, c, r]} = flowStages(o);
-  const of = x => x.run && x.run.live ? [x.released && !x.reopen ? 'released' : 'running', liveText(x.run)] : x.reopen ? ['bad', '被退件'] : x.released ? (x.released.tampered ? ['bad', '檔案被改過'] : ['released', x.released.dry_run ? '乾跑' : x.released.newer ? '發布後改過' : '']) :
-    !x.run ? ['todo', '還沒做'] : x.run.state === 'approved' ? ['ready', '等你發布'] : x.run.state === 'running' ? (x.run.live === false ? ['bad', '中斷了'] : ['running', '還在做']) : ['bad', '還沒過'];
+  const of = x => x.run && x.run.live ? [x.released && !x.reopen ? 'released' : 'running', liveText(x.run)] : x.reopen ? ['bad', T('被退件')] : x.released ? (x.released.tampered ? ['bad', T('檔案被改過')] : ['released', x.released.dry_run ? T('乾跑') : x.released.newer ? T('發布後改過') : '']) :
+    !x.run ? ['todo', T('還沒做')] : x.run.state === 'approved' ? ['ready', T('等你發布')] : x.run.state === 'running' ? (x.run.live === false ? ['bad', T('中斷了')] : ['running', T('還在做')]) : ['bad', T('還沒過')];
   return {models: uses.map(x => { const [state, note] = of(x); return {name: x.name, state, note, file: x.glb && ['released', 'ready'].includes(state) ? x.glb : ''}; }),
     done: m[2] === 'done', text: m[1], code: {done: c[2] === 'done', text: c[1]}, run: {done: r[2] === 'done', text: r[1]}};
 }
@@ -973,10 +982,10 @@ async function renderMap() {
     if (!MAP) {
       MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: goTab, load: async m => {
         const r = await fetch('/model/' + encodeURIComponent(m.name), {headers: {'X-Token': TOKEN}}); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.arrayBuffer(); }});
-      $('map-card').textContent = MAP.card ? '顯示卡：' + MAP.card : '';
+      $('map-card').textContent = MAP.card ? T('顯示卡：') + MAP.card : '';
     }
     MAP.update(mapState(OV));
-  } catch (e) { MAP = null; $('map-view').replaceChildren(); setMap(false); $('ov-error').innerHTML = `<div class="notice">3D 地圖打不開，先用平面的：${esc(e.message)}</div>`; }
+  } catch (e) { MAP = null; $('map-view').replaceChildren(); setMap(false); $('ov-error').innerHTML = `<div class="notice">${T`3D 地圖打不開，先用平面的：${esc(e.message)}`}</div>`; }
 }
 function setMap(on) { mapOn = on; try { localStorage.setItem('gdf-map', on ? '3d' : 'flat'); } catch (e) {} renderMap(); }
 // 模型的縮圖：最近一次製作的截圖，用參考圖頂替；都沒有就留線框方塊。同一次製作的同一輪只問伺服器一次
@@ -999,17 +1008,17 @@ async function fillThumbs() {
 async function loadOverview() {
   try { OV = await api('/api/overview'); } catch (e) { $('ov-error').innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; $('ov-body').hidden = true; return; }
   $('env').innerHTML = envBadges(OV.env || {});
-  $('proj').innerHTML = (OV.project ? '' : '<option value="">（還沒有專案）</option>') +
+  $('proj').innerHTML = (OV.project ? '' : `<option value="">${T('（還沒有專案）')}</option>`) +
     (OV.projects || []).map(n => `<option value="${esc(n)}" ${n === OV.project ? 'selected' : ''}>${esc(n)}</option>`).join('');
   if (OV.error) { $('ov-error').innerHTML = `<div class="notice bad">${esc(OV.error)}</div>`; $('ov-body').hidden = true; return; }   // 專案清單照樣顯示，才切換得到別的專案
   $('ov-body').hidden = !OV.project;
   if (!OV.project) {
-    $('ov-error').innerHTML = '<div class="notice">還沒有專案。一個遊戲一個專案：按上方「＋ 新增專案」建立第一個，其他頁面才能使用。</div>';
+    $('ov-error').innerHTML = `<div class="notice">${T('還沒有專案。一個遊戲一個專案：按上方「＋ 新增專案」建立第一個，其他頁面才能使用。')}</div>`;
     return;
   }
   if (SHOWN && SHOWN !== OV.project) {                  // 別的視窗或指令換了專案：編輯框裡還是原本那個專案的內容，不能混在一起
     $('ov-body').hidden = true;
-    $('ov-error').innerHTML = `<div class="notice bad">目前專案已經在別的地方換成 ${esc(OV.project)}，這一頁還是 ${esc(SHOWN)} 的內容。沒存的內容請先複製起來，再 <button class="b" onclick="location.reload()">重新整理</button>，或在上方選單切回 ${esc(SHOWN)}。</div>`;
+    $('ov-error').innerHTML = `<div class="notice bad">${T`目前專案已經在別的地方換成 ${esc(OV.project)}，這一頁還是 ${esc(SHOWN)} 的內容。沒存的內容請先複製起來，再`} <button class="b" onclick="location.reload()">${T('重新整理')}</button>${T`，或在上方選單切回 ${esc(SHOWN)}。`}</div>`;
     return;
   }
   SHOWN = OV.project;
@@ -1017,27 +1026,27 @@ async function loadOverview() {
   askEngine();
   $('ov-flow').innerHTML = flowStrip(OV);
   for (const [tab, on] of [['models', OV.models.some(m => m.run && m.run.live)], ['code', OV.code.run && OV.code.run.live], ['combine', OV.run.run && OV.run.run.live]]) {
-    const b = document.querySelector(`#nav [data-tab="${tab}"]`); b.classList.toggle('work', !!on); b.title = on ? '有工作在跑' : '';
+    const b = document.querySelector(`#nav [data-tab="${tab}"]`); b.classList.toggle('work', !!on); b.title = on ? T('有工作在跑') : '';
   }
   renderMap();
   $('ov-next').innerHTML = nextSteps(OV);
   $('ov-models').innerHTML = OV.models.length ? '<div class="mgrid">' + OV.models.map(m => `<button class="mcard" data-name="${esc(m.name)}" onclick="pickModel(this.dataset.name);goTab('models')">
       <span class="thumb" data-name="${esc(m.name)}">${CUBE}</span>
-      <span class="mcard-top"><span class="mname">${esc(m.name)}</span>${m.in_uses ? '<span class="tag">遊戲用到</span>' : ''}${m.reopen ? '<span class="tag bad">被退件</span>' : ''}</span>
-      <span class="mrow"><span class="k">製作</span>${runText(m.run)}</span>
-      <span class="mrow"><span class="k">發布</span>${relText(m.released)}</span></button>`).join('') + '</div>'
-    : '<div class="empty">還沒有模型。按右上角「＋ 新增模型」建立第一個。</div>';
+      <span class="mcard-top"><span class="mname">${esc(m.name)}</span>${m.in_uses ? `<span class="tag">${T('遊戲用到')}</span>` : ''}${m.reopen ? `<span class="tag bad">${T('被退件')}</span>` : ''}</span>
+      <span class="mrow"><span class="k">${T('製作')}</span>${runText(m.run)}</span>
+      <span class="mrow"><span class="k">${T('發布')}</span>${relText(m.released)}</span></button>`).join('') + '</div>'
+    : `<div class="empty">${T('還沒有模型。按右上角「＋ 新增模型」建立第一個。')}</div>`;
   const g = OV.game;
   $('ov-game').innerHTML = `<dl class="kv">
-    <dt>② 程式</dt><dd>${stageHtml(OV.code, '通過關卡 1B')} ${gameRunText(OV.code.run)}</dd>
-    <dt>③ 組合</dt><dd>${stageHtml(OV.run, '通過關卡 2')} ${gameRunText(OV.run.run)}</dd>
-    <dt>遊戲資料夾</dt><dd><code>${esc(g.project_dir)}</code> ${g.project_exists ? '<span class="tag ok">存在</span>' : '<span class="tag bad">不存在</span>'}</dd>
-    <dt>截圖清單</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? '<span class="tag ok">存在</span>' : '<span class="tag bad">找不到</span>'}</dd></dl>`;
-  $('c-status').innerHTML = stageCard(OV.code, '目前分支上的程式通過了關卡 1B');
-  $('r-status').innerHTML = stageCard(OV.run, '目前的程式和模型通過了關卡 2');
+    <dt>${T('② 程式')}</dt><dd>${stageHtml(OV.code, T('程式檢查通過'))} ${gameRunText(OV.code.run)}</dd>
+    <dt>${T('③ 組合')}</dt><dd>${stageHtml(OV.run, T('組合檢查通過'))} ${gameRunText(OV.run.run)}</dd>
+    <dt>${T('遊戲資料夾')}</dt><dd><code>${esc(g.project_dir)}</code> ${g.project_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('不存在')}</span>`}</dd>
+    <dt>${T('截圖清單')}</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('找不到')}</span>`}</dd></dl>`;
+  $('c-status').innerHTML = stageCard(OV.code, T('目前分支上的程式通過了檢查'));
+  $('r-status').innerHTML = stageCard(OV.run, T('目前的程式和模型一起通過了檢查'));
   const uses = OV.models.filter(m => m.in_uses);
   $('r-models').innerHTML = uses.length ? '<dl class="kv">' + uses.map(m => `<dt>${esc(m.name)}</dt><dd>${relText(m.released)}</dd>`).join('') + '</dl>'
-    : '<p class="muted">遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。</p>';
+    : `<p class="muted">${T('遊戲還沒有用到模型。到「設定」的「遊戲用到的模型」勾選。')}</p>`;
   $('r-export').disabled = !OV.run.ok;
   renderPlay();
   renderFeedback();
@@ -1057,7 +1066,7 @@ async function switchProject(name) {
 async function newProject() {
   try {
     const r = await api('/api/project/new', {name: $('p-name').value.trim(), game: $('p-game').value.trim(), path: $('p-path').value.trim()});
-    if (!r.git_ok) alert('專案已建立，但遊戲資料夾的 git init 失敗，寫程式前請自己在遊戲資料夾執行 git init -b main：\n' + r.git_output);
+    if (!r.git_ok) alert(T('專案已建立，但遊戲資料夾的 git init 失敗，寫程式前請自己在遊戲資料夾執行 git init -b main：\n') + r.git_output);
     location.reload();
   } catch (e) { alert(e.message); }
 }
@@ -1067,22 +1076,22 @@ function renderModelList() {
   // 左邊清單的狀態點：被退件＝紅、已發布＝綠、通過待發布＝青、其他＝灰
   const dot = m => m.reopen ? 'bad' : (m.released ? 'ok' : (m.run && m.run.state === 'approved' ? 'acc' : ''));
   $('m-list').innerHTML = OV.models.map(m => `<button class="b ${m.name === CUR_MODEL ? 'on' : ''}" data-name="${esc(m.name)}" onclick="pickModel(this.dataset.name)"><span class="dot ${dot(m)}"></span><span class="li-name">${esc(m.name)}</span>
-    ${m.released ? '<span class="tag ok">v' + m.released.version + '</span>' : ''}${m.reopen ? ' <span class="tag bad">退件</span>' : ''}</button>`).join('');
+    ${m.released ? '<span class="tag ok">v' + m.released.version + '</span>' : ''}${m.reopen ? ` <span class="tag bad">${T('退件')}</span>` : ''}</button>`).join('');
   if (CUR_MODEL) renderModelHead();
 }
 function pickModel(name) {
   CUR_MODEL = name; renderModelList();
   const m = OV.models.find(x => x.name === name);
   $('m-detail').innerHTML = `<div id="m-head"></div>
-    <div class="card"><h2>你要寫的檔案</h2><div id="m-editor" data-ed></div></div>`;
+    <div class="card"><h2>${T('你要寫的檔案')}</h2><div id="m-editor" data-ed></div></div>`;
   renderModelHead();
-  const files = [{label: 'spec.md 規格', path: `models/${name}/spec.md`}, {label: 'spec.json 檢查條件', path: `models/${name}/spec.json`},
-    {label: 'checklist.md 專屬清單', path: `models/${name}/checklist.md`}, {label: 'human-feedback.md 你的意見', path: `models/${name}/human-feedback.md`},
-    ...(m && m.source === 'manual' ? [] : [{label: 'build_model.py（AI 寫的，唯讀）', path: `models/${name}/build_model.py`}]),
-    ...(m && m.motion && m.motion.file === 'motion.py' ? [{label: 'motion.py 動作（AI 寫的，唯讀）', path: `models/${name}/motion.py`}] : [])];
-  if (m && m.person) files.splice(2, 0, {label: 'person.json 人物設定', path: `models/${name}/person.json`});
-  if (m && m.inputs) files.push({label: 'inputs/SOURCES.md 素材來源', path: `models/${name}/inputs/SOURCES.md`});
-  if (m && m.reopen) files.push({label: 'reopen.md 退件內容（唯讀）', path: `models/${name}/reopen.md`});
+  const files = [{label: T('spec.md 規格'), path: `models/${name}/spec.md`}, {label: T('spec.json 檢查條件'), path: `models/${name}/spec.json`},
+    {label: T('checklist.md 專屬清單'), path: `models/${name}/checklist.md`}, {label: T('human-feedback.md 你的意見'), path: `models/${name}/human-feedback.md`},
+    ...(m && m.source === 'manual' ? [] : [{label: T('build_model.py（AI 寫的，唯讀）'), path: `models/${name}/build_model.py`}]),
+    ...(m && m.motion && m.motion.file === 'motion.py' ? [{label: T('motion.py 動作（AI 寫的，唯讀）'), path: `models/${name}/motion.py`}] : [])];
+  if (m && m.person) files.splice(2, 0, {label: T('person.json 人物設定'), path: `models/${name}/person.json`});
+  if (m && m.inputs) files.push({label: T('inputs/SOURCES.md 素材來源'), path: `models/${name}/inputs/SOURCES.md`});
+  if (m && m.reopen) files.push({label: T('reopen.md 退件內容（唯讀）'), path: `models/${name}/reopen.md`});
   files.forEach(f => f.onSave = loadOverview);
   editor($('m-editor'), files);
 }
@@ -1100,44 +1109,44 @@ function renderModelHead() {
 }
 function drawModelHead(m) {
   $('m-head').innerHTML = `<div class="card"><div class="m-top"><div>
-    <div class="card-head"><h2>${esc(m.name)}</h2>${m.in_uses ? '<span class="tag">遊戲用到</span>' : ''}</div>
-    <dl class="kv"><dt>來源檔</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? '你在 Blender 做，工具只檢查' : 'AI 寫的建模腳本'} ${m.has_source ? '' : '<span class="tag warn">還沒有這個檔案</span>'}</dd>
-      ${m.motion ? `<dt>動作的檔案</dt><dd><code>${esc(m.motion.file)}</code> ${m.motion.file === 'motion.py' ? '外形通過後，AI 接著寫' : '外形通過後，你在 Blender 做（要打開哪個檔案，寫在製作紀錄裡）'} ${m.motion.exists ? '' : '<span class="tag">還沒有</span>'}</dd>` : ''}
-      <dt>步驟</dt><dd>${m.steps === null ? '<span class="help">沒有設定（舊規格，照原本的方式檢查）</span>' : Object.entries(m.steps).map(([k, w]) => `<span class="tag">${esc(OV.steps.names[k] || k)}：${esc(OV.steps.who[w] || w)}</span>`).join(' ') || '只做粗模'}</dd>
-      <dt>風格</dt><dd>${m.style ? `<span class="tag">${esc(m.style)}</span>` : '沒有指定，照 spec.md 寫的做'} <span class="help">在 spec.json 的 <code>style</code> 改，可以寫：${Object.entries(OV.steps.styles).map(([k, s]) => `${esc(k)}（${esc(s.name)}）`).join('、')}</span></dd>
-      ${m.character ? '<dt>種類</dt><dd><span class="tag">角色</span> <span class="help">AI 會另外拿到角色的做法和審查標準</span></dd>' : ''}
-      <dt>最近一次製作</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>` : ''}</dd>
-      <dt>發布</dt><dd>${relText(m.released)}</dd></dl></div><div class="thumb" data-name="${esc(m.name)}">${CUBE}</div></div>
-    ${m.todo.length ? `<div class="notice">${m.todo.join('、')} 還有【】沒填，AI 會照著範本文字做，請先填好。</div>` : ''}
-    ${m.reopen ? '<div class="notice bad">這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。</div>' : ''}</div>
+    <div class="card-head"><h2>${esc(m.name)}</h2>${m.in_uses ? `<span class="tag">${T('遊戲用到')}</span>` : ''}</div>
+    <dl class="kv"><dt>${T('來源檔')}</dt><dd><code>${esc(m.source_file)}</code> ${m.source === 'manual' ? T('你在 Blender 做，工具只檢查') : T('AI 寫的建模腳本')} ${m.has_source ? '' : `<span class="tag warn">${T('還沒有這個檔案')}</span>`}</dd>
+      ${m.motion ? `<dt>${T('動作的檔案')}</dt><dd><code>${esc(m.motion.file)}</code> ${m.motion.file === 'motion.py' ? T('外形通過後，AI 接著寫') : T('外形通過後，你在 Blender 做（要打開哪個檔案，寫在製作紀錄裡）')} ${m.motion.exists ? '' : `<span class="tag">${T('還沒有')}</span>`}</dd>` : ''}
+      <dt>${T('步驟')}</dt><dd>${m.steps === null ? `<span class="help">${T('沒有設定（舊規格，照原本的方式檢查）')}</span>` : Object.entries(m.steps).map(([k, w]) => `<span class="tag">${T`${esc(OV.steps.names[k] || k)}：${esc(OV.steps.who[w] || w)}`}</span>`).join(' ') || T('只做粗模')}</dd>
+      <dt>${T('風格')}</dt><dd>${m.style ? `<span class="tag">${esc(m.style)}</span>` : T('沒有指定，照 spec.md 寫的做')} <span class="help">${T`在 spec.json 的 <code>style</code> 改，可以寫：${Object.entries(OV.steps.styles).map(([k, s]) => T`${esc(k)}（${esc(s.name)}）`).join(T('、'))}`}</span></dd>
+      ${m.character ? `<dt>${T('種類')}</dt><dd><span class="tag">${T('角色')}</span> <span class="help">${T('AI 會另外拿到角色的做法和審查標準')}</span></dd>` : ''}
+      <dt>${T('最近一次製作')}</dt><dd>${runText(m.run)} ${m.run ? `<a href="#" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run);return false">${T('看紀錄')}</a>` : ''}</dd>
+      <dt>${T('發布')}</dt><dd>${relText(m.released)}</dd></dl></div><div class="thumb" data-name="${esc(m.name)}">${CUBE}</div></div>
+    ${m.todo.length ? `<div class="notice">${T`${m.todo.join(T('、'))} 還有【】沒填，AI 會照著範本文字做，請先填好。`}</div>` : ''}
+    ${m.reopen ? `<div class="notice bad">${T('這個模型被遊戲階段退件，退件內容在下方「reopen.md」。重新做模型時 AI 會看到。')}</div>` : ''}</div>
     <div class="steps">
-      <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? '檢查你做的模型' : '讓 AI 做模型'}</h3></div>
-        ${m.source === 'manual' ? `<p class="help">在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">匯入模型檔</button>${m.has_source ? '<button class="b" onclick="openFewer()">太細了，做一個面數少的</button>' : ''}${m.has_source && m.steps && m.steps.anim ? '<button class="b" onclick="openClips()">選要留哪些動作</button>' : ''}</div>`
-          : '<div class="row">最多 <input type="number" id="m-rounds" min="1" max="50" placeholder="設定值"> 輪</div>'}
-        <label class="help"><input type="checkbox" id="m-dry"> 乾跑（不呼叫 AI，只測流程，不能發布）</label>
-        <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? '檢查模型' : '開始做模型'}</button></div></div>
-      <div class="card"><div class="step-h"><span class="step-n">2</span><h3>自己看</h3></div>
-        <div class="stack"><button class="b" onclick="openLab()">開檢視器視窗（可拖曳旋轉）</button><p class="help" style="margin:0">先看到展示畫面（天空、陽光、影子），按 Tab 換成檢查畫面（格線、箭頭、人形）。</p>
-          ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">看最近一次的截圖與審查意見</button>` : ''}</div></div>
-      <div class="card"><div class="step-h"><span class="step-n">3</span><h3>滿意就發布</h3></div>
-        <p class="help">發布條件：最近一次製作通過、不是乾跑、通過後來源檔、規格、驗收清單、參考圖都沒被改過</p>
-        <div class="row push"><button class="b p" onclick="release()">發布</button>
-          <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>撤回發布</button></div></div>
+      <div class="card"><div class="step-h"><span class="step-n">1</span><h3>${m.source === 'manual' ? T('檢查你做的模型') : T('讓 AI 做模型')}</h3></div>
+        ${m.source === 'manual' ? `<p class="help">${T`在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>。只檢查一次，不會改你的檔案；沒過會列出要修的地方。`}</p><div class="row"><button class="b" onclick="openImport(CUR_MODEL)">${T('匯入模型檔')}</button>${m.has_source ? `<button class="b" onclick="openFewer()">${T('太細了，做一個面數少的')}</button>` : ''}${m.has_source && m.steps && m.steps.anim ? `<button class="b" onclick="openClips()">${T('選要留哪些動作')}</button>` : ''}</div>`
+          : `<div class="row">${T('最多')} <input type="number" id="m-rounds" min="1" max="50" placeholder="${T('設定值')}"> ${T('輪')}</div>`}
+        <label class="help"><input type="checkbox" id="m-dry"> ${T('乾跑（不呼叫 AI，只測流程，不能發布）')}</label>
+        <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? T('檢查模型') : T('開始做模型')}</button></div></div>
+      <div class="card"><div class="step-h"><span class="step-n">2</span><h3>${T('自己看')}</h3></div>
+        <div class="stack"><button class="b" onclick="openLab()">${T('開檢視器視窗（可拖曳旋轉）')}</button><p class="help" style="margin:0">${T('先看到展示畫面（天空、陽光、影子），按 Tab 換成檢查畫面（格線、箭頭、人形）。')}</p>
+          ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">${T('看最近一次的截圖與審查意見')}</button>` : ''}</div></div>
+      <div class="card"><div class="step-h"><span class="step-n">3</span><h3>${T('滿意就發布')}</h3></div>
+        <p class="help">${T('發布條件：最近一次製作通過、不是乾跑、通過後來源檔、規格、驗收清單、參考圖都沒被改過')}</p>
+        <div class="row push"><button class="b p" onclick="release()">${T('發布')}</button>
+          <button class="b d" onclick="unrelease()" ${m.released ? '' : 'disabled'}>${T('撤回發布')}</button></div></div>
     </div>
-    ${m.person ? `<div class="card"><h3>產生人物（不用 AI）</h3>
-      <p class="help">先在下方「person.json 人物設定」寫性別、年齡、身高、頭髮、衣服，存檔後按「產生人物」。會用 Blender 的 MPFB 外掛做出一個穿好衣服的人，當成這個模型的高模，來源和授權也會填好；原本的高模會搬到 _old，不會刪除。要先安裝外掛和素材包，方法在 docs/characters.md。</p>
-      <div class="row"><button class="b p" onclick="cmd({cmd: 'person', name: CUR_MODEL})">產生人物</button><button class="b" onclick="cmd({cmd: 'person', list: true})">列出可以選的頭髮、衣服、皮膚</button></div></div>` : ''}
+    ${m.person ? `<div class="card"><h3>${T('產生人物（不用 AI）')}</h3>
+      <p class="help">${T('先在下方「person.json 人物設定」寫性別、年齡、身高、頭髮、衣服，存檔後按「產生人物」。會用 Blender 的 MPFB 外掛做出一個穿好衣服的人，當成這個模型的高模，來源和授權也會填好；原本的高模會搬到 _old，不會刪除。要先安裝外掛和素材包，方法在 docs/characters.md。')}</p>
+      <div class="row"><button class="b p" onclick="cmd({cmd: 'person', name: CUR_MODEL})">${T('產生人物')}</button><button class="b" onclick="cmd({cmd: 'person', list: true})">${T('列出可以選的頭髮、衣服、皮膚')}</button></div></div>` : ''}
     ${m.inputs ? '<div class="card" id="m-inputs"></div>' : ''}
-    <div class="card"><div class="card-head"><h3>參考圖（給 AI 看的，不會放進遊戲）</h3><span class="spacer"></span>${pickButton('ref', '.png,.jpg,.jpeg,.webp')}</div>
+    <div class="card"><div class="card-head"><h3>${T('參考圖（給 AI 看的，不會放進遊戲）')}</h3><span class="spacer"></span>${pickButton('ref', '.png,.jpg,.jpeg,.webp')}</div>
     ${m.refs.length ? `<div class="shots">${m.refs.map(r => `<figure><img src="${refUrl(m.name, r.file)}" alt="${esc(r.file)}" onclick="zoom(this.src)">
-      <figcaption><b>${esc(r.file)}</b>${r.skip ? ` <span class="tag bad">${esc(r.skip)}，不會用</span>` : ''} <a href="#" data-kind="ref" data-name="${esc(r.file)}" onclick="removePicture(this);return false">移除</a></figcaption></figure>`).join('')}</div>
-      <p class="help" style="margin-top:10px">模型開發者與視覺審查者每一輪都會看這些圖。要參考哪些地方、哪些不用照做，寫在 spec.md；跟 spec.md 衝突時以 spec.md 為準。</p>`
-    : `<p class="help">沒有參考圖。想讓 AI 照著某張圖做，按「選擇圖片」（png／jpg／webp，最多 4 張、每張 5MB 以內），再到 spec.md 寫要參考哪些地方。</p>`}
-    ${m.inputs || !m.steps || m.source === 'manual' ? '' : '<p class="help">參考圖只是給 AI 看樣子。要把照片真的貼到模型上（例如實拍木紋），在 spec.json 的 steps 寫 <code>"uv": "script", "texture": "asset"</code>（自己拍的照片寫 <code>"manual"</code>），存檔後這裡會多一區讓你放素材。</p>'}</div>
-    <div class="card"><h3>不滿意？</h3>
-    <p class="help">把意見寫進下方「human-feedback.md」再做一次${m.motion ? '（只跟動作有關的寫在 <code>## 動作</code> 標題下面，外形就不會重做）' : ''}；會一再出現的錯，存成永久規則：</p>
-    <div class="row"><input type="text" id="m-check" style="flex:1;min-width:240px" placeholder="例如：刀口要與握柄平行，不是垂直">
-      <button class="b" onclick="addCheck(CUR_MODEL,'m-check')">加入這個模型的清單</button></div></div>`;
+      <figcaption>${T`<b>${esc(r.file)}</b>${r.skip ? ` <span class="tag bad">${T`${esc(r.skip)}，不會用`}</span>` : ''} <a href="#" data-kind="ref" data-name="${esc(r.file)}" onclick="removePicture(this);return false">移除</a>`}</figcaption></figure>`).join('')}</div>
+      <p class="help" style="margin-top:10px">${T('模型開發者與視覺審查者每一輪都會看這些圖。要參考哪些地方、哪些不用照做，寫在 spec.md；跟 spec.md 衝突時以 spec.md 為準。')}</p>`
+    : `<p class="help">${T('沒有參考圖。想讓 AI 照著某張圖做，按「選擇圖片」（png／jpg／webp，最多 4 張、每張 5MB 以內），再到 spec.md 寫要參考哪些地方。')}</p>`}
+    ${m.inputs || !m.steps || m.source === 'manual' ? '' : `<p class="help">${T('參考圖只是給 AI 看樣子。要把照片真的貼到模型上（例如實拍木紋），在 spec.json 的 steps 寫 <code>"uv": "script", "texture": "asset"</code>（自己拍的照片寫 <code>"manual"</code>），存檔後這裡會多一區讓你放素材。')}</p>`}</div>
+    <div class="card"><h3>${T('不滿意？')}</h3>
+    <p class="help">${T`把意見寫進下方「human-feedback.md」再做一次${m.motion ? `${T('（只跟動作有關的寫在 <code>## 動作</code> 標題下面，外形就不會重做）')}` : ''}；會一再出現的錯，存成永久規則：`}</p>
+    <div class="row"><input type="text" id="m-check" style="flex:1;min-width:240px" placeholder="${T('例如：刀口要與握柄平行，不是垂直')}">
+      <button class="b" onclick="addCheck(CUR_MODEL,'m-check')">${T('加入這個模型的清單')}</button></div></div>`;
   if (m.inputs) renderInputs();
   fillThumbs();
 }
@@ -1145,32 +1154,32 @@ function drawModelHead(m) {
 // SRCS：每個模型畫面上正在填的 {rows: {檔案: {source, author, license}}, dirty}；有沒存的修改時（dirty）不讓總覽的更新蓋掉。SRC 是現在這個模型的
 const SRCS = {};
 let SRC = {rows: {}, dirty: false};
-const SRC_FIELDS = {source: ['來源（網址，或怎麼來的）', '例如 https://polyhaven.com/a/…'], author: ['作者', '下載頁寫的作者名稱'], license: ['授權', '照下載頁寫的，例如 CC0']};
-const pickButton = (kind, types) => `<button class="b" onclick="this.nextElementSibling.click()">選擇圖片</button><input type="file" accept="${types}" multiple hidden data-kind="${kind}" onchange="addPictures(this)">`;
+const SRC_FIELDS = {source: [T('來源（網址，或怎麼來的）'), T('例如 https://polyhaven.com/a/…')], author: [T('作者'), T('下載頁寫的作者名稱')], license: [T('授權'), T('照下載頁寫的，例如 CC0')]};
+const pickButton = (kind, types) => `<button class="b" onclick="this.nextElementSibling.click()">${T('選擇圖片')}</button><input type="file" accept="${types}" multiple hidden data-kind="${kind}" onchange="addPictures(this)">`;
 function renderInputs() {
   const m = OV.models.find(x => x.name === CUR_MODEL), o = m && m.inputs, el = $('m-inputs'); if (!o || !el) return;
   if (!(SRCS[m.name] || {}).dirty) SRCS[m.name] = {model: m.name, rows: JSON.parse(JSON.stringify(o.rows)), dirty: false};
   SRC = SRCS[m.name];
   const names = [...new Set([...o.files.map(f => f.name), ...Object.keys(SRC.rows).filter(n => SRC.rows[n])])];
-  el.innerHTML = `<div class="card-head"><h3>素材（會真的用在模型上）</h3><span class="spacer"></span>${o.pictures ? pickButton('input', '.png,.jpg,.jpeg') : ''}</div>
-    <p class="help">${o.asset ? '現成素材：每個檔案的三格都要填，沒填齊不能開工；匯出遊戲時會寫進 CREDITS.txt。工具只檢查有沒有填，授權是不是真的，要自己看下載頁。' : '你自己做的檔案，來源可以不填；用到別人的素材才要填。'}</p>
+  el.innerHTML = `<div class="card-head"><h3>${T('素材（會真的用在模型上）')}</h3><span class="spacer"></span>${o.pictures ? pickButton('input', '.png,.jpg,.jpeg') : ''}</div>
+    <p class="help">${o.asset ? T('現成素材：每個檔案的三格都要填，沒填齊不能開工；匯出遊戲時會寫進 CREDITS.txt。工具只檢查有沒有填，授權是不是真的，要自己看下載頁。') : T('你自己做的檔案，來源可以不填；用到別人的素材才要填。')}</p>
     ${names.map(n => { const f = o.files.find(x => x.name === n), r = SRC.rows[n] || {};
       return `<div class="src">${f && f.image ? `<img src="${refUrl(m.name, n, 'input')}&v=${f.v}" alt="${esc(n)}" onclick="zoom(this.src)">` : '<span></span>'}
-        <div><b>${esc(n)}</b> ${f ? (f.image ? `<a href="#" data-kind="input" data-name="${esc(n)}" onclick="removePicture(this);return false">移除</a>` : '')
-          : `<span class="tag">${m.source === 'manual' ? '在 source.blend 裡' : '找不到這個檔案'}</span> <a href="#" data-name="${esc(n)}" onclick="dropSource(this.dataset.name);return false">拿掉這一列</a>`}
-        <div class="snd-f">${Object.entries(SRC_FIELDS).map(([k, [label, eg]]) => `<label>${label}<input type="text" value="${esc(r[k] || '')}" placeholder="${esc(eg)}" data-name="${esc(n)}" data-k="${k}" ${k === 'license' ? 'list="licenses"' : ''} oninput="srcEdit(this)"></label>`).join('')}</div></div></div>`; }).join('') || '<p class="help">還沒有檔案。</p>'}
+        <div><b>${esc(n)}</b> ${f ? (f.image ? `<a href="#" data-kind="input" data-name="${esc(n)}" onclick="removePicture(this);return false">${T('移除')}</a>` : '')
+          : `<span class="tag">${m.source === 'manual' ? T('在 source.blend 裡') : T('找不到這個檔案')}</span> <a href="#" data-name="${esc(n)}" onclick="dropSource(this.dataset.name);return false">${T('拿掉這一列')}</a>`}
+        <div class="snd-f">${Object.entries(SRC_FIELDS).map(([k, [label, eg]]) => `<label>${label}<input type="text" value="${esc(r[k] || '')}" placeholder="${esc(eg)}" data-name="${esc(n)}" data-k="${k}" ${k === 'license' ? 'list="licenses"' : ''} oninput="srcEdit(this)"></label>`).join('')}</div></div></div>`; }).join('') || `<p class="help">${T('還沒有檔案。')}</p>`}
     <datalist id="licenses">${Object.entries(o.licenses).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</datalist>
-    <div class="row">${names.length ? '<button class="b p" id="src-save" onclick="saveSources()">儲存來源和授權</button>' : ''}
-      ${m.source === 'manual' ? '<button class="b" onclick="addSource()">加一個素材</button>' : ''}<span class="muted" id="src-msg"></span></div>
+    <div class="row">${names.length ? `<button class="b p" id="src-save" onclick="saveSources()">${T('儲存來源和授權')}</button>` : ''}
+      ${m.source === 'manual' ? `<button class="b" onclick="addSource()">${T('加一個素材')}</button>` : ''}<span class="muted" id="src-msg"></span></div>
     ${o.problems.length ? `<div class="notice">${o.problems.map(esc).join('<br>')}</div>` : ''}`;
   srcMark();
 }
-function srcMark() { if ($('src-save')) $('src-save').disabled = !SRC.dirty; $('src-msg').textContent = SRC.dirty ? '有還沒存的修改' : ''; }
+function srcMark() { if ($('src-save')) $('src-save').disabled = !SRC.dirty; $('src-msg').textContent = SRC.dirty ? T('有還沒存的修改') : ''; }
 function srcEdit(el) { SRC.rows[el.dataset.name] = {...SRC.rows[el.dataset.name], [el.dataset.k]: el.value}; SRC.dirty = true; srcMark(); }
 function dropSource(n) { SRC.rows[n] = null; SRC.dirty = true; renderInputs(); }
-function addSource() { const n = (prompt('素材的名稱（例如木紋貼圖）') || '').trim(); if (n) { SRC.rows[n] = SRC.rows[n] || {}; SRC.dirty = true; renderInputs(); } }
+function addSource() { const n = (prompt(T('素材的名稱（例如木紋貼圖）')) || '').trim(); if (n) { SRC.rows[n] = SRC.rows[n] || {}; SRC.dirty = true; renderInputs(); } }
 async function saveSources() {
-  if (!await okToWrite('存檔', '存的來源')) return false;
+  if (!await okToWrite(T('存檔'), T('存的來源'))) return false;
   const now = SRC;
   try { await api('/api/model/sources', {model: now.model, rows: now.rows}); } catch (e) { alert(e.message); return false; }
   now.dirty = false; await loadOverview();
@@ -1179,74 +1188,74 @@ async function saveSources() {
 }
 async function addPictures(input) {
   const files = [...input.files], kind = input.dataset.kind, model = CUR_MODEL; input.value = '';
-  if (!files.length || !await okToWrite('放進圖片', '放的圖片')) return;
+  if (!files.length || !await okToWrite(T('放進圖片'), T('放的圖片'))) return;
   for (const file of files) {
     const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
     const send = replace => api('/api/model/picture', {model, kind, name: file.name, data, replace});
     try {
       const r = await send(false);
-      if (r.exists && confirm(`已經有 ${r.exists}，要換成新選的圖片嗎？\n\n舊的會搬到旁邊的 _old 資料夾，不會刪除。`)) await send(true);
+      if (r.exists && confirm(T`已經有 ${r.exists}，要換成新選的圖片嗎？\n\n舊的會搬到旁邊的 _old 資料夾，不會刪除。`)) await send(true);
     } catch (e) { alert(e.message); }
   }
   loadOverview();
 }
 async function removePicture(el) {
   const {kind, name} = el.dataset;
-  if (!confirm(`移除 ${name}？\n\n檔案會搬到旁邊的 _old 資料夾，不會刪除。${kind === 'input' ? '填好的來源和授權會留著，不要的話再按「拿掉這一列」。' : ''}`) || !await okToWrite('移除圖片', '移除的圖片')) return;
+  if (!confirm(T`移除 ${name}？\n\n檔案會搬到旁邊的 _old 資料夾，不會刪除。${kind === 'input' ? T('填好的來源和授權會留著，不要的話再按「拿掉這一列」。') : ''}`) || !await okToWrite(T('移除圖片'), T('移除的圖片'))) return;
   try { await api('/api/model/picture/remove', {model: CUR_MODEL, kind, name}); } catch (e) { alert(e.message); }
   loadOverview();
 }
 // ---------- 模型排隊 ----------
-const Q_NAMES = {waiting: '還沒輪到', running: '進行中', approved: '通過', max_rounds: '沒過', stalled: '卡住', needs_fix: '等你修改', shape_ok: '外形通過', need_motion: '等你做動作', error: '出錯', not_ready: '還不能開始', removed: '已移除',
-  not_started: '沒做', stopped: '被停止'};
+const Q_NAMES = {waiting: T('還沒輪到'), running: T('進行中'), approved: T('通過'), max_rounds: T('沒過'), stalled: T('卡住'), needs_fix: T('等你修改'), shape_ok: T('外形通過'), need_motion: T('等你做動作'), error: T('出錯'), not_ready: T('還不能開始'), removed: T('已移除'),
+  not_started: T('沒做'), stopped: T('被停止')};
 let Q_ORDER = [];                          // 勾選的順序就是做的順序
 function renderQueue() {
   const names = OV.models.map(m => m.name);
   Q_ORDER = Q_ORDER.filter(n => names.includes(n));
   $('q-pick').innerHTML = names.length ? names.map(n => { const i = Q_ORDER.indexOf(n);
-    return `<label style="display:block"><input type="checkbox" value="${esc(n)}" ${i < 0 ? '' : 'checked'} onchange="pickQueue(this)"> ${esc(n)}${i < 0 ? '' : ` <span class="tag">第 ${i + 1} 個</span>`}</label>`; }).join('') : '<p class="muted">還沒有模型。</p>';
+    return `<label style="display:block"><input type="checkbox" value="${esc(n)}" ${i < 0 ? '' : 'checked'} onchange="pickQueue(this)"> ${esc(n)}${i < 0 ? '' : ` <span class="tag">${T`第 ${i + 1} 個`}</span>`}</label>`; }).join('') : `<p class="muted">${T('還沒有模型。')}</p>`;
   const q = OV.queue;
-  $('q-now').innerHTML = !q ? '' : `<h3>${q.state === 'running' ? '排隊進行中' : '最近一次排隊'}${q.dry_run ? '（乾跑）' : ''}</h3><ol style="padding-left:20px;margin:0">` + q.items.map(i =>
+  $('q-now').innerHTML = !q ? '' : `<h3>${q.state === 'running' ? T('排隊進行中') : T('最近一次排隊')}${q.dry_run ? T('（乾跑）') : ''}</h3><ol style="padding-left:20px;margin:0">` + q.items.map(i =>
     `<li title="${esc(i.reason || '')}">${esc(i.name)} <span class="tag ${i.state === 'approved' ? 'ok' : ['waiting', 'running', 'removed'].includes(i.state) ? '' : 'bad'}">${Q_NAMES[i.state] || esc(i.state)}</span>` +
-    (i.run ? ` <a href="#" data-run="${esc(i.run)}" onclick="openRun(this.dataset.run);return false">紀錄</a>` : '') +
-    (q.state === 'running' && i.state === 'waiting' ? ` <a href="#" data-name="${esc(i.name)}" onclick="removeQueued(this.dataset.name);return false">移除</a>` : '') + '</li>').join('') + '</ol>' +
-    (q.error ? `<div class="notice bad">${esc(q.error)}</div>` : '') + (q.state !== 'running' ? `<a href="#" data-run="${esc(q.id)}" onclick="openRun(this.dataset.run);return false">看總表</a>` : '');
+    (i.run ? ` <a href="#" data-run="${esc(i.run)}" onclick="openRun(this.dataset.run);return false">${T('紀錄')}</a>` : '') +
+    (q.state === 'running' && i.state === 'waiting' ? ` <a href="#" data-name="${esc(i.name)}" onclick="removeQueued(this.dataset.name);return false">${T('移除')}</a>` : '') + '</li>').join('') + '</ol>' +
+    (q.error ? `<div class="notice bad">${esc(q.error)}</div>` : '') + (q.state !== 'running' ? `<a href="#" data-run="${esc(q.id)}" onclick="openRun(this.dataset.run);return false">${T('看總表')}</a>` : '');
 }
 function pickQueue(el) { Q_ORDER = Q_ORDER.filter(n => n !== el.value); if (el.checked) Q_ORDER.push(el.value); renderQueue(); }
 async function runQueue() {
-  if (!Q_ORDER.length) return alert('先勾選要做的模型');
+  if (!Q_ORDER.length) return alert(T('先勾選要做的模型'));
   const dry = $('q-dry').checked, set = (await api('/api/config')).model_max_rounds, max = Number($('q-rounds').value) || set;
   const rounds = Q_ORDER.reduce((a, n) => a + (OV.models.find(m => m.name === n).source === 'manual' ? 1 : max), 0);
-  if (!dry && !confirm(playHint('before_model') + `要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
+  if (!dry && !confirm(playHint('before_model') + T`要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
   await cmd({cmd: 'model', names: Q_ORDER, rounds: $('q-rounds').value, dry}); loadOverview();
 }
 async function removeQueued(name) { try { await api('/api/queue/remove', {name}); } catch (e) { alert(e.message); } loadOverview(); }
 
 async function runModel() {
   const dry = $('m-dry').checked, manual = !$('m-rounds');
-  if (!dry && !confirm(playHint('before_model') + (manual ? `要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : `要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`))) return;
+  if (!dry && !confirm(playHint('before_model') + (manual ? T`要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : T`要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`))) return;
   await cmd({cmd: 'model', name: CUR_MODEL, rounds: manual ? '' : $('m-rounds').value, dry});
 }
 async function openLab() {
   await cmd({cmd: 'lab', name: CUR_MODEL});      // 開的是 Godot 視窗，過程顯示在執行紀錄，關掉視窗就結束
 }
 async function release() {
-  if (!confirm(`確定發布 ${CUR_MODEL}？發布後遊戲就會使用這個版本。`)) return;
+  if (!confirm(T`確定發布 ${CUR_MODEL}？發布後遊戲就會使用這個版本。`)) return;
   quick({cmd: 'release', name: CUR_MODEL});
 }
 async function unrelease() {
-  if (!confirm(`確定撤回 ${CUR_MODEL} 的發布？遊戲階段會被擋下，直到重新發布。`)) return;
+  if (!confirm(T`確定撤回 ${CUR_MODEL} 的發布？遊戲階段會被擋下，直到重新發布。`)) return;
   quick({cmd: 'unrelease', name: CUR_MODEL});
 }
 async function quick(body) {
-  try { const r = await api('/api/cmd', body); alert((r.rc === 0 ? '完成\n\n' : '失敗\n\n') + (r.output || '').trim()); }
+  try { const r = await api('/api/cmd', body); alert((r.rc === 0 ? T('完成\n\n') : T('失敗\n\n')) + (r.output || '').trim()); }
   catch (e) { alert(e.message); }
   loadOverview();
 }
 async function addCheck(model, inputId) {
   const text = $(inputId).value.trim(); if (!text) return;
-  if (!await okToWrite('加入', '加入的規則')) return;
-  try { const r = await api('/api/cmd', {cmd: 'add-check', text, model}); if (r.rc !== 0) return alert(r.output); $(inputId).value = ''; alert('已加入清單：' + text); }
+  if (!await okToWrite(T('加入'), T('加入的規則'))) return;
+  try { const r = await api('/api/cmd', {cmd: 'add-check', text, model}); if (r.rc !== 0) return alert(r.output); $(inputId).value = ''; alert(T('已加入清單：') + text); }
   catch (e) { alert(e.message); }
 }
 // 新增模型時勾選步驟：每一步勾不勾、由誰做。規則由伺服器（gates/model_steps.py）檢查，這裡只負責畫面
@@ -1254,17 +1263,17 @@ let N_STEPS = {};
 const newSource = () => document.querySelector('[name=n-source]:checked').value;
 function openNewModel() {
   N_STEPS = {}; $('n-char').checked = false; renderSteps();
-  $('n-style').innerHTML = '<option value="">不指定（照 spec.md 寫的做）</option>' + Object.entries(OV.steps.styles).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)}</option>`).join('');
+  $('n-style').innerHTML = `<option value="">${T('不指定（照 spec.md 寫的做）')}</option>` + Object.entries(OV.steps.styles).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)}</option>`).join('');
   $('n-style-pics').innerHTML = Object.entries(OV.steps.styles).filter(([, s]) => s.picture).map(([k, s]) =>
-    `<figure data-style="${esc(k)}"><button type="button" aria-label="選${esc(s.name)}" onclick="$('n-style').value = this.parentNode.dataset.style; styleTip()"><img src="/style/${encodeURIComponent(k)}?t=${TOKEN}" alt=""></button><figcaption>${esc(s.name)} <a href="#" onclick="zoom(this.closest('figure').querySelector('img').src); return false">放大</a></figcaption></figure>`).join('');
+    `<figure data-style="${esc(k)}"><button type="button" aria-label="${T`選${esc(s.name)}`}" onclick="$('n-style').value = this.parentNode.dataset.style; styleTip()"><img src="/style/${encodeURIComponent(k)}?t=${TOKEN}" alt=""></button><figcaption>${T`${esc(s.name)} <a href="#" onclick="zoom(this.closest('figure').querySelector('img').src); return false">放大</a>`}</figcaption></figure>`).join('');
   styleTip(); $('dlg-new').showModal();
 }
 function styleTip() {
   const s = OV.steps.styles[$('n-style').value];
   document.querySelectorAll('#n-style-pics figure').forEach(f => f.classList.toggle('on', f.dataset.style === $('n-style').value));
   const who = $('n-char').checked, tip = who && s && s.char_tip;       // 角色有自己的建議，沒寫就用一般的
-  $('n-style-tip').textContent = (s ? tip || s.tip : '每個模型自己選，之後可以在 spec.json 的 style 改。');
-  if (who) $('n-style-tip').insertAdjacentHTML('beforeend', '\n<button type="button" class="b" onclick="characterSteps()">照角色常用的勾步驟</button>');
+  $('n-style-tip').textContent = (s ? tip || s.tip : T('每個模型自己選，之後可以在 spec.json 的 style 改。'));
+  if (who) $('n-style-tip').insertAdjacentHTML('beforeend', `\n<button type="button" class="b" onclick="characterSteps()">${T('照角色常用的勾步驟')}</button>`);
 }
 function characterSteps() {       // 寫實的人用現成人體素材當高模（見 agents/model-styles.md），其他風格從頭做
   const real = $('n-style').value === 'realistic' && newSource() === 'script';
@@ -1279,7 +1288,7 @@ function renderSteps() {
     `<button class="b" data-k="${k}" onclick="pickSteps(this.dataset.k)">${label}</button>`).join('');
   $('n-steps').innerHTML = Object.entries(S.names).map(([k, label]) => `<div class="row" style="margin:2px 0;min-height:30px"><label style="min-width:92px"><input type="checkbox" data-k="${k}" ${k in N_STEPS ? 'checked' : ''}
     onchange="toggleStep(this.dataset.k, this.checked)"> ${label}</label>${k in N_STEPS && can[k].length > 1 ? `<select data-k="${k}" onchange="N_STEPS[this.dataset.k] = this.value">${can[k].map(w => `<option value="${w}" ${N_STEPS[k] === w ? 'selected' : ''}>${S.who[w]}</option>`).join('')}</select>` : ''}</div>`).join('');
-  $('n-steps-help').textContent = Object.keys(N_STEPS).length ? '工具會照勾選的項目檢查：勾了沒做、沒勾卻做了，都不會過。' : '都不勾：只做模型的形狀和顏色。';
+  $('n-steps-help').textContent = Object.keys(N_STEPS).length ? T('工具會照勾選的項目檢查：勾了沒做、沒勾卻做了，都不會過。') : T('都不勾：只做模型的形狀和顏色。');
 }
 async function newModel() {
   try { const r = await api('/api/newmodel', {steps: N_STEPS, style: $('n-style').value, character: $('n-char').checked, name: $('n-name').value.trim(), title: $('n-title').value.trim(), add_to_uses: $('n-uses').checked, source: newSource()});
@@ -1295,28 +1304,28 @@ let FOUND = null;                                      // 從「找現成的模�
 function openImport(name, found) {
   FOUND = found || null; $('i-found').hidden = !FOUND; $('i-pick').disabled = !!(FOUND && FOUND.auto);
   const m = name && OV.models.find(x => x.name === name);
-  IMP = []; IMP_BATCH = $('i-clips').innerHTML = ''; $('i-clips-go').disabled = !!(FOUND && FOUND.auto); $('i-files').value = ''; $('i-picked').textContent = '還沒選'; $('i-msg').textContent = ''; $('i-go').disabled = false;
+  IMP = []; IMP_BATCH = $('i-clips').innerHTML = ''; $('i-clips-go').disabled = !!(FOUND && FOUND.auto); $('i-files').value = ''; $('i-picked').textContent = T('還沒選'); $('i-msg').textContent = ''; $('i-go').disabled = false;
   for (const k of ['title', 'size', 'source', 'author', 'license']) $('i-' + k).value = '';
   $('i-mine').checked = $('i-char').checked = false; importMine();
   $('i-name').value = name || ''; $('i-name').disabled = $('i-title').disabled = $('i-char').disabled = $('i-uses').disabled = !!m;
   document.querySelector('[name=i-use][value=game]').checked = document.querySelector('[name=i-by][value=auto]').checked = true; $('i-faces').value = ''; importUse();
   if (FOUND) {
     const id = FOUND.name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 40);
-    $('i-name').value = id; $('i-source').value = `「${FOUND.name}」${FOUND.url}`; $('i-author').value = FOUND.author; $('i-license').value = FOUND.license;
-    if (FOUND.auto) $('i-picked').textContent = '按匯入後，工具會從 Poly Haven 下載';
-    $('i-found').innerHTML = (FOUND.auto ? '' : `先到 ${findLink(FOUND.url, '這個模型的網頁')} 下載（可以選的話選 glTF 或 GLB；是壓縮檔就先解開），再按「選擇檔案」。<br>`) +
-      '來源、作者、授權已經照網站填好，請確認跟網頁寫的一樣。' + FOUND.warns.map(w => '<br>注意：' + esc(w)).join('');
+    $('i-name').value = id; $('i-source').value = T`「${FOUND.name}」${FOUND.url}`; $('i-author').value = FOUND.author; $('i-license').value = FOUND.license;
+    if (FOUND.auto) $('i-picked').textContent = T('按匯入後，工具會從 Poly Haven 下載');
+    $('i-found').innerHTML = (FOUND.auto ? '' : `${T`先到 ${findLink(FOUND.url, T('這個模型的網頁'))} 下載（可以選的話選 glTF 或 GLB；是壓縮檔就先解開），再按「選擇檔案」。<br>`}`) +
+      T('來源、作者、授權已經照網站填好，請確認跟網頁寫的一樣。') + FOUND.warns.map(w => `${T('<br>注意：')}` + esc(w)).join('');
   }
   $('dlg-imp').showModal();
 }
 function importUse() { $('i-fewer').style.display = document.querySelector('[name=i-use]:checked').value === 'fewer' ? '' : 'none'; }
 function fewerFields(p) {       // 面數沒填好就回傳 null
   const faces = +$(p + '-faces').value;
-  if (!Number.isInteger(faces) || faces < 20 || faces > 1000000) { alert('請填最多幾個三角形（20 到 1000000 的整數）'); return null; }
+  if (!Number.isInteger(faces) || faces < 20 || faces > 1000000) { alert(T('請填最多幾個三角形（20 到 1000000 的整數）')); return null; }
   return {faces, ai: document.querySelector(`[name=${p}-by]:checked`).value === 'ai'};
 }
 function openFewer() {
-  $('f-now').textContent = `用模型 ${CUR_MODEL} 現在的檔案來做，不用重新選檔。`; $('f-faces').value = ''; document.querySelector('[name=f-by][value=auto]').checked = true;
+  $('f-now').textContent = T`用模型 ${CUR_MODEL} 現在的檔案來做，不用重新選檔。`; $('f-faces').value = ''; document.querySelector('[name=f-by][value=auto]').checked = true;
   $('dlg-fewer').showModal();
 }
 async function makeFewer() {
@@ -1326,63 +1335,63 @@ async function makeFewer() {
 // ---------- 選要留哪些動作 ----------
 function clipBoxes(el, r) {
   const all = Object.entries(r.clips);
-  el.innerHTML = all.length ? `<div class="help" style="margin-top:8px">有 ${all.length} 個動作，每秒 ${r.fps} 格。沒有勾的不會留下。 <a href="#" onclick="allClips(this,true);return false">全選</a>　<a href="#" onclick="allClips(this,false);return false">全不選</a></div>
+  el.innerHTML = all.length ? `<div class="help" style="margin-top:8px">${T`有 ${all.length} 個動作，每秒 ${r.fps} 格。沒有勾的不會留下。 <a href="#" onclick="allClips(this,true);return false">全選</a>　<a href="#" onclick="allClips(this,false);return false">全不選</a>`}</div>
     <div class="clips" style="max-height:220px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px">${all.map(([n, v]) =>
-      `<label><input type="checkbox" checked value="${esc(n)}"> ${esc(n)} <span class="muted">${v.seconds.toFixed(2)} 秒${v.loop ? '，循環' : ''}</span></label>`).join('')}</div>` : '<div class="help" style="margin-top:8px">這個檔案沒有動作。</div>';
+      `<label><input type="checkbox" checked value="${esc(n)}"> ${esc(n)} <span class="muted">${T`${v.seconds.toFixed(2)} 秒${v.loop ? T('，循環') : ''}`}</span></label>`).join('')}</div>` : `<div class="help" style="margin-top:8px">${T('這個檔案沒有動作。')}</div>`;
 }
 function allClips(a, on) { a.closest('div').nextElementSibling.querySelectorAll('input').forEach(x => x.checked = on); }
 function clipPick(el) {         // 沒有列出來，或全部都勾：undefined（全部留下）；一個都沒勾：null
   const all = [...el.querySelectorAll('.clips input')], on = all.filter(x => x.checked).map(x => x.value);
-  if (all.length && !on.length) { alert('至少要留一個動作'); return null; }
+  if (all.length && !on.length) { alert(T('至少要留一個動作')); return null; }
   return on.length === all.length ? undefined : on;
 }
 async function showImportClips() {
   const main = IMP.filter(f => MODEL_EXT.test(f.name));
-  if (main.length !== 1) return alert('請先選一個模型檔');
+  if (main.length !== 1) return alert(T('請先選一個模型檔'));
   const picked = IMP;
-  $('i-clips-go').disabled = $('i-go').disabled = true; $('i-clips').innerHTML = '<div class="help" style="margin-top:8px">Blender 讀取中，大約要幾秒…</div>';
+  $('i-clips-go').disabled = $('i-go').disabled = true; $('i-clips').innerHTML = `<div class="help" style="margin-top:8px">${T('Blender 讀取中，大約要幾秒…')}</div>`;
   try { await uploadImport(); const r = await api('/api/import/clips', {batch: IMP_BATCH, file: main[0].name}); if (picked === IMP) clipBoxes($('i-clips'), r); }
   catch (e) { $('i-clips').innerHTML = ''; alert(e.message); }
   finally { $('i-clips-go').disabled = $('i-go').disabled = false; $('i-msg').textContent = ''; }
 }
 async function openClips() {
-  $('k-now').textContent = `讀取模型 ${CUR_MODEL} 現在的檔案，大約要幾秒…`; $('k-list').innerHTML = ''; $('k-go').disabled = true; $('dlg-clips').showModal();
+  $('k-now').textContent = T`讀取模型 ${CUR_MODEL} 現在的檔案，大約要幾秒…`; $('k-list').innerHTML = ''; $('k-go').disabled = true; $('dlg-clips').showModal();
   const name = $('dlg-clips').dataset.name = CUR_MODEL;
   try {
     const r = await api('/api/import/clips', {again: true, name}); if ($('dlg-clips').dataset.name !== name) return;
-    clipBoxes($('k-list'), r); $('k-now').textContent = `模型 ${name} 現在的檔案：`; $('k-go').disabled = !Object.keys(r.clips).length;
+    clipBoxes($('k-list'), r); $('k-now').textContent = T`模型 ${name} 現在的檔案：`; $('k-go').disabled = !Object.keys(r.clips).length;
   } catch (e) { $('dlg-clips').close(); alert(e.message); }
 }
 async function keepClips() {
   const clips = clipPick($('k-list')); if (clips === null) return;
-  if (!clips) return alert('全部都勾了，沒有要拿掉的動作');
+  if (!clips) return alert(T('全部都勾了，沒有要拿掉的動作'));
   try { const r = await api('/api/import', {again: true, name: $('dlg-clips').dataset.name, clips}); $('dlg-clips').close(); showJob(r.id); } catch (e) { alert(e.message); }
 }
 function importMine() { for (const k of ['source', 'author', 'license']) $('i-' + k).disabled = $('i-mine').checked; }
 function pickImport() {
   IMP = [...$('i-files').files]; IMP_BATCH = $('i-clips').innerHTML = ''; const main = IMP.filter(f => MODEL_EXT.test(f.name));
-  $('i-picked').textContent = !IMP.length ? '還沒選' : main.length === 1 ? main[0].name + (IMP.length > 1 ? `，和另外 ${IMP.length - 1} 個檔案` : '') : main.length ? '一次只能匯入一個模型檔，請重選' : '沒有選到模型檔，請重選';
+  $('i-picked').textContent = !IMP.length ? T('還沒選') : main.length === 1 ? main[0].name + (IMP.length > 1 ? T`，和另外 ${IMP.length - 1} 個檔案` : '') : main.length ? T('一次只能匯入一個模型檔，請重選') : T('沒有選到模型檔，請重選');
   if (main.length === 1 && !$('i-name').value) $('i-name').value = main[0].name.replace(MODEL_EXT, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 40);
 }
 async function uploadImport() {
   if (IMP_BATCH) return;
   const files = IMP; let batch = '';
   for (const [n, f] of files.entries()) {
-    $('i-msg').textContent = `讀取檔案 ${n + 1}／${files.length}…`;
+    $('i-msg').textContent = T`讀取檔案 ${n + 1}／${files.length}…`;
     const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${batch}`, {method: 'POST', headers: {'X-Token': TOKEN, 'X-Project': SHOWN}, body: f}), j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
     batch = j.batch;
   }
-  if (files !== IMP) throw new Error('選的檔案換過了，請再按一次');
+  if (files !== IMP) throw new Error(T('選的檔案換過了，請再按一次'));
   IMP_BATCH = batch;
 }
 async function importModel() {
   const main = IMP.filter(f => MODEL_EXT.test(f.name)), v = k => $('i-' + k).value.trim(), mine = $('i-mine').checked;
   const auto = FOUND && FOUND.auto;
   if (!ready('import')) return;
-  if (!auto && main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
-  if (!v('name')) return alert('請填代號');
-  if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
+  if (!auto && main.length !== 1) return alert(T('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）'));
+  if (!v('name')) return alert(T('請填代號'));
+  if (!mine && !(v('source') && v('author') && v('license'))) return alert(T('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」'));
   const fewer = document.querySelector('[name=i-use]:checked').value === 'fewer' ? fewerFields('i') : {}; if (!fewer) return;
   const clips = fewer.faces && !fewer.ai ? undefined : clipPick($('i-clips')); if (clips === null) return;         // 自動減面不留動作
   const body = {...fewer, clips, ...(auto ? {found: FOUND.ref} : {file: main[0].name}), name: v('name'), title: v('title'), size: v('size'), by: $('i-by').value, place: $('i-place').checked, collision: $('i-hit').checked,
@@ -1393,7 +1402,7 @@ async function importModel() {
     const m = $('i-name').disabled && OV.models.find(x => x.name === body.name);
     let r = await api('/api/import', {...body, replace: !!m && !m.has_source});       // 從模型頁打開、還沒有檔案：不用問要不要換
     if (r.exists) {
-      if (!confirm(`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。${fewer.faces ? 'spec.json 的步驟和面數上限會照這次選的改，其他不會改' : '你填過的 spec.json 不會改'}，換了之後要重新通過檢查才能發布。`)) return;
+      if (!confirm(T`已經有模型 ${r.exists}，要把它的檔案換成這一個嗎？\n\n舊的檔案會搬到 _old 資料夾，不會刪除。${fewer.faces ? T('spec.json 的步驟和面數上限會照這次選的改，其他不會改') : T('你填過的 spec.json 不會改')}，換了之後要重新通過檢查才能發布。`)) return;
       r = await api('/api/import', {...body, replace: true});
     }
     IMP_BATCH = ''; $('dlg-imp').close(); await loadOverview(); pickModel(r.created); goTab('models'); showJob(r.id);
@@ -1416,20 +1425,20 @@ async function loadFind() {
 }
 function renderFind() {
   if (!FD) { $('fd-list').innerHTML = ''; return; }
-  const cards = FD.items.map((c, i) => `<figure>${c.preview ? `<img src="${wsUrl(FD.run + '/previews/' + c.preview)}" alt="${esc(c.name)}" onclick="zoom(this.src)">` : '<div class="muted" style="padding:50px 0;text-align:center">沒有預覽圖</div>'}
-    <figcaption><b>${esc(c.name)}</b><br><span class="tag ${c.license.startsWith('QAL') ? 'warn' : 'ok'}">${esc(c.license)}</span> <span class="tag">${FD_SITES[c.site]}</span><br>作者：${esc(c.author || '不確定')}<br>
-    ${Object.entries(c.facts).map(([k, v]) => esc(k + '：' + v)).join('，')}${c.why ? `<br>${esc(c.why)}` : ''}${c.warns.map(w => `<div class="notice">${esc(w)}</div>`).join('')}
-    <div class="row" style="margin-top:8px"><button class="b p" data-n="${i}" onclick="pickFound(+this.dataset.n)">匯入這個</button>${findLink(c.url, '看網頁')}</div>
-    ${c.auto ? '' : '<span class="muted">要自己到網頁下載</span>'}</figcaption></figure>`).join('');
-  const more = [...Object.entries(FD.failed).map(([s, why]) => `${FD_SITES[s]} 沒查成：${why}`),
-    ...Object.entries(FD.skipped).flatMap(([s, g]) => Object.entries(g).map(([why, n]) => `${FD_SITES[s]} 略過 ${n} 個：${why}`)), ...FD.notes];
-  $('fd-list').innerHTML = `<h3>「${esc(FD.text)}」找到 ${FD.items.length} 個</h3><p class="help">關鍵字：${esc(FD.queries.join('、'))}</p>` + (cards ? `<div class="shots">${cards}</div>` : '<p class="muted">沒有找到符合的，換個說法再試試。</p>') +
-    `<p class="help">這兩個網站不能用程式查，請自己看：${FD.links.map(l => `${findLink(l.url, '到 ' + l.site + ' 找')}（${esc(l.why)}）`).join('；')}。下載後按「匯入模型」。</p>` + more.map(x => `<p class="help">${esc(x)}</p>`).join('');
+  const cards = FD.items.map((c, i) => `<figure>${c.preview ? `<img src="${wsUrl(FD.run + '/previews/' + c.preview)}" alt="${esc(c.name)}" onclick="zoom(this.src)">` : `<div class="muted" style="padding:50px 0;text-align:center">${T('沒有預覽圖')}</div>`}
+    <figcaption><b>${esc(c.name)}</b><br><span class="tag ${c.license.startsWith('QAL') ? 'warn' : 'ok'}">${esc(c.license)}</span> <span class="tag">${FD_SITES[c.site]}</span>${T`<br>作者：${esc(c.author || T('不確定'))}<br>
+    ${Object.entries(c.facts).map(([k, v]) => esc(k + T('：') + v)).join(T('，'))}${c.why ? `<br>${esc(c.why)}` : ''}${c.warns.map(w => `<div class="notice">${esc(w)}</div>`).join('')}`}
+    <div class="row" style="margin-top:8px"><button class="b p" data-n="${i}" onclick="pickFound(+this.dataset.n)">${T('匯入這個')}</button>${findLink(c.url, T('看網頁'))}</div>
+    ${c.auto ? '' : `<span class="muted">${T('要自己到網頁下載')}</span>`}</figcaption></figure>`).join('');
+  const more = [...Object.entries(FD.failed).map(([s, why]) => T`${FD_SITES[s]} 沒查成：${why}`),
+    ...Object.entries(FD.skipped).flatMap(([s, g]) => Object.entries(g).map(([why, n]) => T`${FD_SITES[s]} 略過 ${n} 個：${why}`)), ...FD.notes];
+  $('fd-list').innerHTML = `<h3>${T`「${esc(FD.text)}」找到 ${FD.items.length} 個`}</h3><p class="help">${T`關鍵字：${esc(FD.queries.join(T('、')))}`}</p>` + (cards ? `<div class="shots">${cards}</div>` : `<p class="muted">${T('沒有找到符合的，換個說法再試試。')}</p>`) +
+    `<p class="help">${T`這兩個網站不能用程式查，請自己看：${FD.links.map(l => T`${findLink(l.url, T`到 ${l.site} 找`)}（${esc(l.why)}）`).join(T('；'))}。下載後按「匯入模型」。`}</p>` + more.map(x => `<p class="help">${esc(x)}</p>`).join('');
 }
 function pickFound(i) { const c = FD.items[i]; $('dlg-find').close(); openImport('', {...c, ref: `${FD.run}:${i + 1}`}); }
 async function findModel(ai) {
   const text = $('fd-text').value.trim(), faces = $('fd-faces').value ? +$('fd-faces').value : null;
-  if (!text) return alert('請寫要找什麼，例如「低面數的木桶」');
+  if (!text) return alert(T('請寫要找什麼，例如「低面數的木桶」'));
   const lock = on => { $('fd-ai').disabled = $('fd-plain').disabled = on; };
   lock(true);
   try {
@@ -1438,9 +1447,9 @@ async function findModel(ai) {
     do {
       await new Promise(r => setTimeout(r, 1000));
       j = await api('/api/job?since=0&id=' + fdJob); last = j.lines.filter(l => l.trim()).pop() || last;
-      $('fd-msg').className = 'muted'; $('fd-msg').textContent = j.running ? last || '找尋中…' : '';
+      $('fd-msg').className = 'muted'; $('fd-msg').textContent = j.running ? last || T('找尋中…') : '';
     } while (j.running);
-    if (j.rc) alert(j.lines.filter(l => l.startsWith('沒有完成')).pop() || last); else await loadFind();
+    if (j.rc) alert(j.lines.filter(l => l.startsWith(T(T('沒有完成：{e}')).split('{')[0])).pop() || last); else await loadFind();
   } catch (e) { alert(e.message); }
   finally { fdJob = ''; lock(false); $('fd-msg').textContent = ''; }
 }
@@ -1451,16 +1460,16 @@ function renderPlay() {
   const pt = OV.playtest, v = pt.now, ta = $('pt-text'), key = OV.project + '/' + (v ? v.id : '');
   $('pt-card').hidden = !v;
   if (!v) return;
-  $('pt-now').innerHTML = `<span class="tag">${v.kind === 'code' ? '方塊版' : '真模型版'}</span> ${v.played ? '<span class="tag ok">玩過了</span>' : '<span class="tag warn">還沒試玩</span>'}
-    ${v.merged ? '<span class="tag ok">已收下</span>' : ''} ${v.verdict ? esc({good: '你選了：好玩', change: '你選了：收下但要改', reject: '你選了：不要', skip: '你選了：這一版不用提醒'}[v.verdict]) : ''}
-    ${v.errors.length ? `<div class="notice bad">上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}</div>` : ''}`;
+  $('pt-now').innerHTML = `<span class="tag">${v.kind === 'code' ? T('方塊版') : T('真模型版')}</span> ${v.played ? `<span class="tag ok">${T('玩過了')}</span>` : `<span class="tag warn">${T('還沒試玩')}</span>`}
+    ${v.merged ? `<span class="tag ok">${T('已收下')}</span>` : ''} ${v.verdict ? esc({good: T('你選了：好玩'), change: T('你選了：收下但要改'), reject: T('你選了：不要'), skip: T('你選了：這一版不用提醒')}[v.verdict]) : ''}
+    ${v.errors.length ? `<div class="notice bad">${T`上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}`}</div>` : ''}`;
   if (draftFor !== key) { ta.value = pt.draft; draftFor = key; }       // 同一版就不動輸入框，免得蓋掉你正在打的字
   $('pt-reject').disabled = v.merged;
-  $('pt-change').textContent = v.verdict === 'change' ? '整理意見（用 AI）' : '收下這一版，但要改（用 AI 整理）';
+  $('pt-change').textContent = v.verdict === 'change' ? T('整理意見（用 AI）') : T('收下這一版，但要改（用 AI 整理）');
   const last = pt.feedback ? pt.feedback.last : [];
-  $('pt-last').innerHTML = last.length ? '<div class="notice"><b>你上次說的，這一版改好了嗎？</b>' + last.map(i => `<div class="row" style="margin-top:6px"><span>「${esc(i.said)}」<span class="muted">${esc(i.line)}</span></span>
-    <button class="b" onclick="this.parentNode.remove()">解決了</button><button class="b" data-said="${esc(i.said)}" onclick="stillWrong(this)">還是不對</button></div>`).join('') +
-    `<div class="row" style="margin-top:8px"><button class="b" data-id="${esc(pt.feedback.id)}" onclick="seenFeedback(this.dataset.id)">都看過了，不用再列</button></div></div>` : '';
+  $('pt-last').innerHTML = last.length ? `<div class="notice"><b>${T('你上次說的，這一版改好了嗎？')}</b>` + last.map(i => `<div class="row" style="margin-top:6px"><span>${T`「${esc(i.said)}」`}<span class="muted">${esc(i.line)}</span></span>
+    <button class="b" onclick="this.parentNode.remove()">${T('解決了')}</button><button class="b" data-said="${esc(i.said)}" onclick="stillWrong(this)">${T('還是不對')}</button></div>`).join('') +
+    `<div class="row" style="margin-top:8px"><button class="b" data-id="${esc(pt.feedback.id)}" onclick="seenFeedback(this.dataset.id)">${T('都看過了，不用再列')}</button></div></div>` : '';
 }
 // ---------- 音效 ----------
 // SND：畫面上正在編輯的清單；有沒存的修改時（SND_DIRTY）不讓總覽的定時更新蓋掉
@@ -1475,7 +1484,7 @@ function renderSounds(force) {
   if (!force && (SND_DIRTY || key === SND_KEY)) return;
   if (!SND_DIRTY) SND = o.list.map(s => ({name: s.name, kind: s.kind, when: s.when, loop: s.loop, volume_db: s.volume_db, source: {...s.source}}));
   SND_KEY = key;
-  $('snd-save').disabled = !SND_DIRTY; $('snd-msg').textContent = SND_DIRTY ? '有還沒存的修改' : '';
+  $('snd-save').disabled = !SND_DIRTY; $('snd-msg').textContent = SND_DIRTY ? T('有還沒存的修改') : '';
   const color = {released: 'ok', ready: 'warn', failed: 'bad', unchecked: 'warn', none: ''};
   const opt = (list, v) => Object.entries(list).map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
   $('snd-list').innerHTML = SND.map((s, i) => {
@@ -1483,27 +1492,27 @@ function renderSounds(force) {
     const f = (k, label, v, more = '') => `<label ${more.includes('wide') ? 'class="wide"' : ''}>${label}<input type="text" value="${esc(v ?? '')}" data-i="${i}" data-k="${k}" oninput="sndEdit(this)" ${more}></label>`;
     const need = t ? o.sources[t][1].concat(by ? ['author'] : []) : [], tries = SND_TRY[s.name];
     const show = t === 'download' ? ['title', 'author', 'url', 'license', 'downloaded_at', 'changes'] : t === 'bought' ? ['title', 'author', 'url', 'receipt', 'downloaded_at', 'changes'] : t === 'self' ? ['author'] : [];
-    return `<div class="card"><div class="card-head"><h2>${esc(s.name || '（新的音效）')}</h2>${st ? `<span class="tag ${color[st.state]}">${esc(o.states[st.state])}${st.state === 'released' ? ' v' + st.version : ''}</span>` : '<span class="tag">還沒存</span>'}
-        ${st && st.check && st.check.length != null ? `<span class="muted">${st.check.length.toFixed(2)} 秒，最大音量 ${st.check.peak_db} dB</span>` : ''}<span class="spacer"></span><button class="b d" onclick="delSound(${i})">從清單移除</button></div>
-      <div class="snd-f">${f('name', '名稱（小寫英文）', s.name, 'placeholder="例如 jump"')}${f('when', '什麼時候播', s.when, 'placeholder="例如 角色跳起來時"')}
-        <label>種類<select data-i="${i}" data-k="kind" onchange="sndEdit(this, true)">${opt({sfx: '短音效', music: '音樂'}, s.kind)}</select></label>
-        <label>音量（dB，0 是原本大小，越小越安靜）<input type="number" step="1" min="-60" max="12" value="${s.volume_db}" data-i="${i}" data-k="volume_db" oninput="sndEdit(this)"></label>
-        <label>循環播放<span><input type="checkbox" ${s.loop ? 'checked' : ''} data-i="${i}" data-k="loop" onchange="sndEdit(this)"> 播完從頭再播</span></label></div>
-      ${st ? `<div class="row">${st.file ? `<audio controls preload="none" src="${sndUrl('file/' + s.name)}&v=${st.sha}"></audio>` : '<span class="muted">還沒有音檔：用工具合成，或選一個檔案。</span>'}
-        <button class="b" onclick="this.nextElementSibling.click()">選檔案（WAV、OGG、MP3）</button><input type="file" accept=".wav,.ogg,.mp3" hidden onchange="uploadSound(${i}, this)">
-        ${s.kind === 'sfx' ? `<button class="b" onclick="trySynth(${i})">用工具合成</button>` : ''}
-        ${st.state === 'unchecked' ? `<button class="b" onclick="soundCmd('check', ${i})">檢查</button>` : ''}
-        <button class="b p" onclick="releaseSound(${i})" ${st.state === 'ready' && !st.missing.length ? '' : 'disabled'}>聽過了，發布</button></div>` : '<p class="help">先按「儲存清單」，才能放音檔。</p>'}
+    return `<div class="card"><div class="card-head"><h2>${esc(s.name || T('（新的音效）'))}</h2>${st ? `<span class="tag ${color[st.state]}">${esc(o.states[st.state])}${st.state === 'released' ? ' v' + st.version : ''}</span>` : `<span class="tag">${T('還沒存')}</span>`}
+        ${st && st.check && st.check.length != null ? `<span class="muted">${T`${st.check.length.toFixed(2)} 秒，最大音量 ${st.check.peak_db} dB`}</span>` : ''}<span class="spacer"></span><button class="b d" onclick="delSound(${i})">${T('從清單移除')}</button></div>
+      <div class="snd-f">${f('name', T('名稱（小寫英文）'), s.name, T('placeholder="例如 jump"'))}${f('when', T('什麼時候播'), s.when, T('placeholder="例如 角色跳起來時"'))}
+        <label>${T('種類')}<select data-i="${i}" data-k="kind" onchange="sndEdit(this, true)">${opt({sfx: T('短音效'), music: T('音樂')}, s.kind)}</select></label>
+        <label>${T('音量（dB，0 是原本大小，越小越安靜）')}<input type="number" step="1" min="-60" max="12" value="${s.volume_db}" data-i="${i}" data-k="volume_db" oninput="sndEdit(this)"></label>
+        <label>${T('循環播放')}<span><input type="checkbox" ${s.loop ? 'checked' : ''} data-i="${i}" data-k="loop" onchange="sndEdit(this)"> ${T('播完從頭再播')}</span></label></div>
+      ${st ? `<div class="row">${st.file ? `<audio controls preload="none" src="${sndUrl('file/' + s.name)}&v=${st.sha}"></audio>` : `<span class="muted">${T('還沒有音檔：用工具合成，或選一個檔案。')}</span>`}
+        <button class="b" onclick="this.nextElementSibling.click()">${T('選檔案（WAV、OGG、MP3）')}</button><input type="file" accept=".wav,.ogg,.mp3" hidden onchange="uploadSound(${i}, this)">
+        ${s.kind === 'sfx' ? `<button class="b" onclick="trySynth(${i})">${T('用工具合成')}</button>` : ''}
+        ${st.state === 'unchecked' ? `<button class="b" onclick="soundCmd('check', ${i})">${T('檢查')}</button>` : ''}
+        <button class="b p" onclick="releaseSound(${i})" ${st.state === 'ready' && !st.missing.length ? '' : 'disabled'}>${T('聽過了，發布')}</button></div>` : `<p class="help">${T('先按「儲存清單」，才能放音檔。')}</p>`}
       ${st && st.check && (st.check.errors || []).length ? `<div class="notice bad">${st.check.errors.map(esc).join('<br>')}</div>` : ''}
-      ${tries ? `<div class="row" style="margin-top:12px">種類 <select onchange="SND_TRY['${s.name}'] = {recipe: this.value, from: 1}; renderSounds(true)">${opt(o.recipes, tries.recipe)}</select>
-        <button class="b" onclick="SND_TRY['${s.name}'].from += 5; renderSounds(true)">再產生 5 個</button><button class="b ghost" onclick="delete SND_TRY['${s.name}']; renderSounds(true)">收起來</button></div>
-        <div class="tries">${[0, 1, 2, 3, 4].map(n => tries.from + n).map(n => `<div><b>${n}</b><audio controls preload="none" src="${sndUrl('synth/' + tries.recipe + '/' + n)}"></audio><button class="b" onclick="pickSynth(${i}, ${n})">用這個</button></div>`).join('')}</div>` : ''}
-      <div class="snd-f"><label>來源<select data-i="${i}" data-k="source.type" onchange="sndEdit(this, true)"><option value="">請選</option>${opt(Object.fromEntries(Object.entries(o.sources).filter(([k]) => k !== 'synth' || t === 'synth').map(([k, v]) => [k, v[0]])), t)}</select></label>
-        ${show.map(k => k === 'license' ? `<label>授權（必填）<select data-i="${i}" data-k="source.license" onchange="sndEdit(this, true)"><option value="">請選</option>${opt(o.licenses, src.license)}</select></label>` :
-          f('source.' + k, esc(o.fields[k]) + (need.includes(k) ? '（必填）' : ''), src[k], k === 'downloaded_at' ? 'placeholder="例如 2026-01-31"' : '')).join('')}</div>
-      ${st && st.missing.length ? `<div class="muted">發布前：${st.missing.map(esc).join('；')}</div>` : ''}
-      ${t === 'download' ? '<p class="help">授權請照下載頁寫的選。沒列出來的（不可商用的 NC、要求相同方式分享的 SA、GPL、來源不明）不收，因為之後公開或販售遊戲會有限制。</p>' : ''}</div>`;
-  }).join('') || '<div class="empty" style="margin-bottom:14px">還沒有音效。按「新增音效」開始。</div>';
+      ${tries ? `<div class="row" style="margin-top:12px">${T('種類')} <select onchange="SND_TRY['${s.name}'] = {recipe: this.value, from: 1}; renderSounds(true)">${opt(o.recipes, tries.recipe)}</select>
+        <button class="b" onclick="SND_TRY['${s.name}'].from += 5; renderSounds(true)">${T('再產生 5 個')}</button><button class="b ghost" onclick="delete SND_TRY['${s.name}']; renderSounds(true)">${T('收起來')}</button></div>
+        <div class="tries">${[0, 1, 2, 3, 4].map(n => tries.from + n).map(n => `<div><b>${n}</b><audio controls preload="none" src="${sndUrl('synth/' + tries.recipe + '/' + n)}"></audio><button class="b" onclick="pickSynth(${i}, ${n})">${T('用這個')}</button></div>`).join('')}</div>` : ''}
+      <div class="snd-f"><label>${T('來源')}<select data-i="${i}" data-k="source.type" onchange="sndEdit(this, true)"><option value="">${T('請選')}</option>${opt(Object.fromEntries(Object.entries(o.sources).filter(([k]) => k !== 'synth' || t === 'synth').map(([k, v]) => [k, v[0]])), t)}</select></label>
+        ${show.map(k => k === 'license' ? `<label>${T('授權（必填）')}<select data-i="${i}" data-k="source.license" onchange="sndEdit(this, true)"><option value="">${T('請選')}</option>${opt(o.licenses, src.license)}</select></label>` :
+          f('source.' + k, esc(o.fields[k]) + (need.includes(k) ? T('（必填）') : ''), src[k], k === 'downloaded_at' ? T('placeholder="例如 2026-01-31"') : '')).join('')}</div>
+      ${st && st.missing.length ? `<div class="muted">${T`發布前：${st.missing.map(esc).join(T('；'))}`}</div>` : ''}
+      ${t === 'download' ? `<p class="help">${T('授權請照下載頁寫的選。沒列出來的（不可商用的 NC、要求相同方式分享的 SA、GPL、來源不明）不收，因為之後公開或販售遊戲會有限制。')}</p>` : ''}</div>`;
+  }).join('') || `<div class="empty" style="margin-bottom:14px">${T('還沒有音效。按「新增音效」開始。')}</div>`;
 }
 function sndEdit(el, redraw) {
   const s = SND[el.dataset.i], k = el.dataset.k, v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
@@ -1511,30 +1520,30 @@ function sndEdit(el, redraw) {
   else if (k.startsWith('source.')) s.source[k.slice(7)] = v;
   else s[k] = v;
   if (k === 'kind') s.loop = v === 'music';                       // 音樂通常要循環，短音效通常不用；還是可以自己改
-  SND_DIRTY = true; $('snd-save').disabled = false; $('snd-msg').textContent = '有還沒存的修改';
+  SND_DIRTY = true; $('snd-save').disabled = false; $('snd-msg').textContent = T('有還沒存的修改');
   if (redraw) renderSounds(true);
 }
 function addSound() { SND.push({name: '', kind: 'sfx', when: '', loop: false, volume_db: 0, source: {}}); SND_DIRTY = true; renderSounds(true); }
-function delSound(i) { if (!confirm(`從清單移除「${SND[i].name}」？\n\n音檔不會刪除。程式如果還在播它，下次檢查會沒過。`)) return; SND.splice(i, 1); SND_DIRTY = true; renderSounds(true); }
+function delSound(i) { if (!confirm(T`從清單移除「${SND[i].name}」？\n\n音檔不會刪除。程式如果還在播它，下次檢查會沒過。`)) return; SND.splice(i, 1); SND_DIRTY = true; renderSounds(true); }
 async function saveSounds() {
-  if (!await okToWrite('存檔', '存的清單')) return false;
+  if (!await okToWrite(T('存檔'), T('存的清單'))) return false;
   try { await api('/api/sounds/save', {sounds: SND}); } catch (e) { alert(e.message); return false; }
   SND_DIRTY = false; await loadOverview(); return true;
 }
-async function soundReady() { return !SND_DIRTY || (confirm('清單有還沒存的修改，要先存檔嗎？') && await saveSounds()); }      // 指令讀的是存好的清單
+async function soundReady() { return !SND_DIRTY || (confirm(T('清單有還沒存的修改，要先存檔嗎？')) && await saveSounds()); }      // 指令讀的是存好的清單
 async function soundCmd(action, i, more = {}) {
   const name = SND[i].name;
   if (!await soundReady()) return;
-  $('snd-msg').textContent = action === 'release' ? '發布中…' : '檢查中…';
+  $('snd-msg').textContent = action === 'release' ? T('發布中…') : T('檢查中…');
   try { const r = await api('/api/cmd', {cmd: 'sound', action, name, ...more}); if (r.rc > 1) alert((r.output || '').trim()); } catch (e) { alert(e.message); }
   $('snd-msg').textContent = ''; await loadOverview(); renderSounds(true);
 }
 async function setupSounds() {
-  if (!confirm('加入音效功能？\n\n會改你的遊戲資料夾（多一個 commit），之後要重新通過一次「② 程式」。')) return;
+  if (!confirm(T('加入音效功能？\n\n會改你的遊戲資料夾（多一個 commit），之後要重新通過一次「② 程式」。'))) return;
   try { const r = await api('/api/cmd', {cmd: 'sound', action: 'setup'}); alert((r.output || '').trim()); } catch (e) { alert(e.message); }
   loadOverview();
 }
-const replaceOk = i => { const st = OV.sounds.list.find(x => x.name === SND[i].name); return !st || !st.file || confirm('要換掉現在的音檔嗎？\n\n舊的會搬到專案的 sounds/_old/，不會刪除。已經發布的版本要重新發布才會換。'); };
+const replaceOk = i => { const st = OV.sounds.list.find(x => x.name === SND[i].name); return !st || !st.file || confirm(T('要換掉現在的音檔嗎？\n\n舊的會搬到專案的 sounds/_old/，不會刪除。已經發布的版本要重新發布才會換。')); };
 async function uploadSound(i, input) {
   const file = input.files[0], name = SND[i].name; input.value = '';
   if (!file || !replaceOk(i) || !await soundReady()) return;
@@ -1544,7 +1553,7 @@ async function uploadSound(i, input) {
 }
 function trySynth(i) { const n = SND[i].name, r = Object.keys(OV.sounds.recipes); SND_TRY[n] = {recipe: r.includes(n) ? n : r[0], from: 1}; renderSounds(true); }
 async function pickSynth(i, seed) { const n = SND[i].name; if (!replaceOk(i)) return; const recipe = SND_TRY[n].recipe; delete SND_TRY[n]; await soundCmd('synth', i, {recipe, seed}); }
-async function releaseSound(i) { if (confirm(`發布「${SND[i].name}」？\n\n遊戲之後會用這個聲音。請確定你聽過了。`)) await soundCmd('release', i); }
+async function releaseSound(i) { if (confirm(T`發布「${SND[i].name}」？\n\n遊戲之後會用這個聲音。請確定你聽過了。`)) await soundCmd('release', i); }
 
 // ---------- 確認試玩意見 ----------
 let FB_KEY = '';                                       // 畫面上是哪一份草稿：同一份就不重畫，免得蓋掉你改到一半的數字和勾選
@@ -1558,49 +1567,49 @@ function renderFeedback() {
   $('fb-items').innerHTML = fb.items.map((i, n) => {
     const bad = i.try && ['broken', 'unstable'].includes(i.try.state), ask = i.type === 'question';
     const line = esc(i.text).replace(/\{(\w+)\}/g, (m, k) => { const p = (i.params || []).find(p => p.name === k); return p ? `<input type="number" step="any" data-n="${n + 1}" data-p="${esc(k)}" data-was="${p.value}" value="${p.value}" oninput="numbersChanged()">` : m; });
-    return `<div class="fb"><input type="checkbox" data-pick="${n + 1}" ${bad || ask ? 'disabled' : ''} ${i.type !== 'question' && !bad && (!i.try || i.try.state === 'fails') ? 'checked' : ''} aria-label="採用">
-      <div class="muted">你說：「${esc(i.said)}」 <span class="tag">${esc(i.kind)}</span></div><div>${line}</div>
-      ${i.replaces ? `<div class="notice">會取代原本的條件：${i.type === 'scenario' ? '' : esc(i.replaces)}${i.old_code ? `<pre>${esc(i.old_code)}</pre>` : ''}</div>` : ''}
-      ${i.try ? `<div><span class="tag ${i.try.state === 'fails' ? 'ok' : bad ? 'bad' : 'warn'}">${esc(i.try_text)}</span> ${i.try.measured.length ? '量到：' + i.try.measured.map(esc).join('；') : ''}${bad ? `<div class="muted">${i.try.errors.map(esc).join('<br>')}</div>` : ''}</div>` : ''}
-      ${i.try && i.try.state === 'passes' ? '<div class="muted">改一下數字再試跑；要當成以後的防護也可以直接勾選。</div>' : ''}
-      ${ask ? `<div class="row"><button class="b" data-said="${esc(i.said)}" data-q="${esc(i.text)}" onclick="answerFeedback(this)">回答</button></div>` : ''}
-      ${i.shot ? `<div class="muted">會多拍一張截圖：${esc(i.shot.describe)}</div>` : ''}
-      ${i.final ? `<details><summary class="muted">看程式碼</summary><pre>${esc(i.final)}</pre></details>` : ''}</div>`;
+    return `<div class="fb"><input type="checkbox" data-pick="${n + 1}" ${bad || ask ? 'disabled' : ''} ${i.type !== 'question' && !bad && (!i.try || i.try.state === 'fails') ? 'checked' : ''} aria-label="${T('採用')}">
+      <div class="muted">${T`你說：「${esc(i.said)}」`} <span class="tag">${esc(i.kind)}</span></div><div>${line}</div>
+      ${i.replaces ? `<div class="notice">${T`會取代原本的條件：${i.type === 'scenario' ? '' : esc(i.replaces)}${i.old_code ? `<pre>${esc(i.old_code)}</pre>` : ''}`}</div>` : ''}
+      ${i.try ? `<div><span class="tag ${i.try.state === 'fails' ? 'ok' : bad ? 'bad' : 'warn'}">${esc(i.try_text)}</span> ${i.try.measured.length ? T('量到：') + i.try.measured.map(esc).join(T('；')) : ''}${bad ? `<div class="muted">${i.try.errors.map(esc).join('<br>')}</div>` : ''}</div>` : ''}
+      ${i.try && i.try.state === 'passes' ? `<div class="muted">${T('改一下數字再試跑；要當成以後的防護也可以直接勾選。')}</div>` : ''}
+      ${ask ? `<div class="row"><button class="b" data-said="${esc(i.said)}" data-q="${esc(i.text)}" onclick="answerFeedback(this)">${T('回答')}</button></div>` : ''}
+      ${i.shot ? `<div class="muted">${T`會多拍一張截圖：${esc(i.shot.describe)}`}</div>` : ''}
+      ${i.final ? `<details><summary class="muted">${T('看程式碼')}</summary><pre>${esc(i.final)}</pre></details>` : ''}</div>`;
   }).join('');
   numbersChanged();
 }
 const fbNumbers = () => [...document.querySelectorAll('#fb-items [data-p]')].filter(x => x.value !== x.dataset.was).map(x => `${x.dataset.n}.${x.dataset.p}=${x.value}`).join(',');
 function numbersChanged() { const c = !!fbNumbers(); $('fb-try').hidden = !c; $('fb-apply').disabled = c; }
 async function askFeedback() {
-  if (!$('pt-text').value.trim()) return alert('先在「試玩」寫下你的意見');
-  if (!confirm('要呼叫 Claude 整理你的意見嗎？通常 1 次，最多 4 次，會花用量。\n\n整理完會先試跑，再讓你逐條確認。')) return;
+  if (!$('pt-text').value.trim()) return alert(T('先在「試玩」寫下你的意見'));
+  if (!confirm(T('要呼叫 Claude 整理你的意見嗎？通常 1 次，最多 4 次，會花用量。\n\n整理完會先試跑，再讓你逐條確認。'))) return;
   try { await saveDraft(); } catch (e) { return alert(e.message); }
   await cmd({cmd: 'feedback'}); loadOverview();
 }
 async function tryFeedback() { await cmd({cmd: 'feedback', action: 'try', id: OV.playtest.feedback.id, numbers: fbNumbers()}); }
 async function applyFeedback() {
   const pick = [...document.querySelectorAll('#fb-items [data-pick]:checked')].map(x => x.dataset.pick);
-  if (!pick.length) return alert('先勾選要採用的條件');
-  if (!confirm(`把勾選的 ${pick.length} 條寫進驗收標準？\n\n之後每一次檢查都會照它們判斷。`)) return;
+  if (!pick.length) return alert(T('先勾選要採用的條件'));
+  if (!confirm(T`把勾選的 ${pick.length} 條寫進驗收標準？\n\n之後每一次檢查都會照它們判斷。`)) return;
   try { const r = await api('/api/cmd', {cmd: 'feedback', action: 'apply', id: OV.playtest.feedback.id, pick: pick.join(',')}); alert((r.output || '').trim()); if (r.rc === 0) draftFor = null; }
   catch (e) { alert(e.message); }
   refreshAll();
 }
 function addToDraft(text) { const ta = $('pt-text'); ta.value = (ta.value.trim() ? ta.value.trimEnd() + '\n' : '') + text; draftChanged(); ta.focus(); }
-function stillWrong(btn) { addToDraft(`上次說過「${btn.dataset.said}」，還是不對：`); btn.parentNode.remove(); }
-function answerFeedback(btn) { addToDraft(`「${btn.dataset.said}」我的意思是（你問：${btn.dataset.q}）：`); }
+function stillWrong(btn) { addToDraft(T`上次說過「${btn.dataset.said}」，還是不對：`); btn.parentNode.remove(); }
+function answerFeedback(btn) { addToDraft(T`「${btn.dataset.said}」我的意思是（你問：${btn.dataset.q}）：`); }
 async function seenFeedback(id) { try { await api('/api/feedback/seen', {id}); } catch (e) { alert(e.message); } loadOverview(); }
-function draftChanged() { clearTimeout(draftTimer); $('pt-saved').textContent = ''; draftTimer = setTimeout(() => saveDraft().catch(e => { $('pt-saved').textContent = '沒有存到：' + e.message; }), 800); }
+function draftChanged() { clearTimeout(draftTimer); $('pt-saved').textContent = ''; draftTimer = setTimeout(() => saveDraft().catch(e => { $('pt-saved').textContent = T('沒有存到：') + e.message; }), 800); }
 async function saveDraft() {
   clearTimeout(draftTimer);
-  await api('/api/playtest/draft', {text: $('pt-text').value}); $('pt-saved').textContent = '草稿已存';
+  await api('/api/playtest/draft', {text: $('pt-text').value}); $('pt-saved').textContent = T('草稿已存');
 }
 async function verdict(v, raw) {
   if (v === 'change' && !raw && OV.playtest.now.verdict === 'change') return askFeedback();      // 已經收下了，只差整理
   const id = OV.playtest.now.id, text = $('pt-text').value.trim();
-  if (v === 'change' && !text) return alert('先寫下哪裡要改');
-  const ask = {good: '收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。', change: '收下這一版，' + (raw ? '並把你的話原樣交給下一次「寫程式」？' : '再呼叫 Claude 把意見整理成驗收條件？\n\n通常呼叫 1 次，最多 4 次，會花用量。整理完會先試跑，再讓你逐條確認。') + '\n\n會以這一版為底繼續改，不會從頭來過。',
-    reject: '不要這一版？\n\n你的遊戲維持原樣，下一次「寫程式」會重做。'}[v];
+  if (v === 'change' && !text) return alert(T('先寫下哪裡要改'));
+  const ask = {good: T('收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。'), change: T('收下這一版，') + (raw ? T('並把你的話原樣交給下一次「寫程式」？') : T('再呼叫 Claude 把意見整理成驗收條件？\n\n通常呼叫 1 次，最多 4 次，會花用量。整理完會先試跑，再讓你逐條確認。')) + T('\n\n會以這一版為底繼續改，不會從頭來過。'),
+    reject: T('不要這一版？\n\n你的遊戲維持原樣，下一次「寫程式」會重做。')}[v];
   if (ask && !confirm(ask)) return;
   try {
     if (v !== 'skip') await saveDraft();
@@ -1610,20 +1619,20 @@ async function verdict(v, raw) {
   } catch (e) { alert(e.message); }
   loadOverview();
 }
-const playHint = k => OV && OV.playtest && OV.playtest[k] ? `提醒：${OV.playtest[k]}。\n按「確定」照樣開始。\n\n` : '';
+const playHint = k => OV && OV.playtest && OV.playtest[k] ? T`提醒：${OV.playtest[k]}。\n按「確定」照樣開始。\n\n` : '';
 
 // ---------- 程式與組合 ----------
 async function runGame(kind) {
   const p = kind === 'code' ? 'g' : 'r', dry = $(p + '-dry').checked;
-  const what = kind === 'code' ? '每一輪約呼叫 3 次（開發者、兩位審查者）' : '第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次';
-  if (!dry && !confirm(`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
+  const what = kind === 'code' ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : T('第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次');
+  if (!dry && !confirm(T`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
   await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry});
 }
 async function buildGameEditor() {
   let shots = null; try { shots = (await api('/api/config')).shots_spec; } catch (e) {}
-  const files = [{label: 'prompt.md 設計文件', path: 'prompt.md'}, {label: 'TASK.md 本輪任務', path: 'TASK.md'},
-    {label: 'human-feedback.md 你的意見', path: 'human-feedback.md'}, {label: 'visual-checklist.md 驗收清單', path: 'checks/visual-checklist.md'}];
-  if (shots) files.push({label: 'shots.json 截圖清單', path: shots});
+  const files = [{label: T('prompt.md 設計文件'), path: 'prompt.md'}, {label: T('TASK.md 本輪任務'), path: 'TASK.md'},
+    {label: T('human-feedback.md 你的意見'), path: 'human-feedback.md'}, {label: T('visual-checklist.md 驗收清單'), path: 'checks/visual-checklist.md'}];
+  if (shots) files.push({label: T('shots.json 截圖清單'), path: shots});
   files.forEach(f => f.onSave = loadOverview);
   $('g-editor').setAttribute('data-ed', ''); editor($('g-editor'), files);
 }
@@ -1638,17 +1647,17 @@ async function okToWrite(verb, what) {
   let job = null; try { job = await api('/api/job?since=999999999'); } catch (e) {}
   const busy = job && job.jobs.find(j => j.running && !j.view);                 // view：試玩的遊戲視窗，不會還原你存的檔案
   if (!busy || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原；工作正在用的規格和清單，伺服器會擋下並說明
-  const see = busy.outside ? '這個工作不是從這個介面開始的，看開始它的地方：最後一段' : '下方輸出最後一段';
-  return confirm(`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n${see}已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
+  const see = busy.outside ? T('這個工作不是從這個介面開始的，看開始它的地方：最後一段') : T('下方輸出最後一段');
+  return confirm(T`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n${see}已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
 // 按下去之前先看需要的軟體在不在、專案要不要先決定換版本。回傳 false 就不要開始
 const NEEDS = {model: ['Blender', 'Godot'], lab: ['Blender', 'Godot'], person: ['Blender'], import: ['Blender'], code: ['Godot', 'Git'], run: ['Godot', 'Git'], gates: ['Godot', 'Git'], play: ['Godot'], export: ['Godot'], feedback: ['Godot', 'Git']};
-const WHAT = {model: '做模型', lab: '看模型', person: '產生人物', import: '匯入模型', code: '寫遊戲', run: '組合遊戲', gates: '檢查遊戲', play: '試玩', export: '匯出遊戲', feedback: '整理意見', find: '請 AI 找模型'};
+const WHAT = {model: T('做模型'), lab: T('看模型'), person: T('產生人物'), import: T('匯入模型'), code: T('寫遊戲'), run: T('組合遊戲'), gates: T('檢查遊戲'), play: T('試玩'), export: T('匯出遊戲'), feedback: T('整理意見'), find: T('請 AI 找模型')};
 function ready(what, ai) {
   const need = [...(NEEDS[what] || []), ...(ai ? ['Claude Code'] : [])], miss = need.filter(n => OV && OV.env && OV.env[n]);
   if (miss.length) {
-    $('q-title').textContent = '這個需要 ' + miss.join('、');
-    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes(' 不能用：')) ? '現在的不能用' : '現在找不到'}。${miss.includes('Claude Code') ? '要的是在終端機（打指令的視窗）用的那個，只裝 Claude 桌面 app 不行。要請你自己安裝，裝好後會自己找到。' : ''}${miss.some(n => n !== 'Claude Code') ? esc(miss.filter(n => n !== 'Claude Code').join('、')) + ' 到「軟體」可以補裝。' : ''}`;
+    $('q-title').textContent = T`這個需要 ${miss.join(T('、'))}`;
+    $('q-text').innerHTML = T`${esc(WHAT[what] || T('這件事'))}要用到 ${esc(miss.join(T('、')))}，${miss.some(n => OV.env_old.includes(n)) ? T('現在的不能用') : T('現在找不到')}。${miss.includes('Claude Code') ? T('要的是在終端機（打指令的視窗）用的那個，只裝 Claude 桌面 app 不行。要請你自己安裝，裝好後會自己找到。') : ''}${miss.some(n => n !== 'Claude Code') ? esc(miss.filter(n => n !== 'Claude Code').join(T('、'))) + T(' 到「軟體」可以補裝。') : ''}`;
     const only = miss.length === 1 && miss[0] === 'Claude Code';         // 只缺它的話，「軟體」那一頁也沒有別的可以做，直接給說明
     $('q-site').hidden = !miss.includes('Claude Code'); $('q-link').href = OV.site; $('q-site').classList.toggle('p', only); $('q-soft').hidden = only;
     $('dlg-need').showModal(); return false;
@@ -1673,12 +1682,12 @@ async function stopJob() {
   let j; try { j = await api('/api/job?since=999999999&id=' + CUR_JOB); } catch (e) { return alert(e.message); }
   if (!j.running) return pollJob();
   const own = j.own_copy, others = j.jobs.filter(x => x.running && x.id !== j.id).length;
-  if (!confirm(`確定停止這個工作？\n${j.cmd}\n\n這一輪做到一半的結果會留在紀錄裡。` + (others ? `其他 ${others} 個工作會繼續。` : '') +
-    (own ? '' : '\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。') + '\n如果停的是排隊：剩下的模型不會再開始。')) return;
+  if (!confirm(T`確定停止這個工作？\n${j.cmd}\n\n這一輪做到一半的結果會留在紀錄裡。` + (others ? T`其他 ${others} 個工作會繼續。` : '') +
+    (own ? '' : T('\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。')) + T('\n如果停的是排隊：剩下的模型不會再開始。'))) return;
   await api('/api/job/stop', {id: j.id}); pollJob();
 }
 let polling = false, STEP = '[]';
-function ranFor(t) { const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000)); return m < 1 ? '剛開始' : '已經跑了 ' + (m < 60 ? '' : Math.floor(m / 60) + ' 小時 ') + (m % 60 || m < 60 ? m % 60 + ' 分鐘' : ''); }
+function ranFor(t) { const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000)); return m < 1 ? T('剛開始') : T('已經跑了 ') + (m < 60 ? '' : T`${Math.floor(m / 60)} 小時 `) + (m % 60 || m < 60 ? T`${m % 60} 分鐘` : ''); }
 async function pollJob() {
   if (polling) return;                      // 上一次還沒回來就不重複問，免得同一段輸出印兩次
   polling = true;
@@ -1692,17 +1701,17 @@ async function pollJob() {
       else if (j.lines.length) { const pre = $('c-log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
         pre.textContent += j.lines.join('\n') + '\n'; jobSeen = j.total; if (atEnd) pre.scrollTop = pre.scrollHeight; }
       const more = j.jobs.filter(x => x.running).length, now = j.running ? j : j.jobs.find(x => x.running && !x.view) || j;      // 正在看的已經結束、別的還在跑：這一列先說在跑的
-      $('c-state').innerHTML = (now.running ? `<span class="warn">執行中：${esc(now.cmd)}</span>${now.outside ? '・' + (now.progress ? esc(now.progress) + '・' : '') + '從別處開始的' : ''}（${esc(now.started.slice(5, 16).replace('T', ' '))} 開始，${ranFor(now.started)}）` :
-        (j.cmd ? `上一個工作：${esc(j.cmd)}，${j.rc === 0 ? '<span class="ok">結束</span>' : '<span class="bad">結束（回傳碼 ' + j.rc + '）</span>'}` : '沒有工作在跑')) + (more > 1 ? `・共 ${more} 個在跑` : '');
+      $('c-state').innerHTML = (now.running ? `<span class="warn">${T`執行中：${esc(now.cmd)}`}</span>${T`${now.outside ? '・' + (now.progress ? esc(now.progress) + '・' : '') + T('從別處開始的') : ''}（${esc(now.started.slice(5, 16).replace('T', ' '))} 開始，${ranFor(now.started)}）`}` :
+        (j.cmd ? T`上一個工作：${esc(j.cmd)}，${j.rc === 0 ? `<span class="ok">${T('結束')}</span>` : `<span class="bad">${T('結束（回傳碼')} ` + j.rc + `${T('）')}</span>`}` : T('沒有工作在跑'))) + (more > 1 ? T`・共 ${more} 個在跑` : '');
       $('c-stop').style.display = j.running && !j.outside ? '' : 'none';          // 別處開的工作，介面停不了它
       $('c-jobs').classList.toggle('many', j.jobs.length > 1);
-      $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.cmd.replace(/（專案 .*）$/, ''))}</button>`).join('');
+      $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.label)}</button>`).join('');
       $('console').classList.toggle('running', more > 0);           // 執行中時輸出面板的指示燈會閃
       const step = JSON.stringify(j.step);                          // 有工作開始、結束、換下一輪才重讀總覽，不用一直讀
       if (more < jobRunning || step !== STEP) { STEP = step; loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
       jobRunning = more;
     }
-  } catch (e) { $('c-state').textContent = '連不到介面伺服器（是不是關掉了？）'; }
+  } catch (e) { $('c-state').textContent = T('連不到介面伺服器（是不是關掉了？）'); }
   polling = false;
   if (HEAD_LATE && $('m-head') && !typingIn($('m-head'))) renderModelHead();
 }
@@ -1711,10 +1720,10 @@ setInterval(pollJob, 1500);
 // ---------- 執行紀錄 ----------
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩', feedback: '整理意見', find: '找模型'};
+  const kind = {model: T('模型'), queue: T('模型排隊'), code: T('寫程式'), run: T('組合'), gates: T('只跑關卡'), export: T('匯出'), playtest: T('試玩'), feedback: T('整理意見'), find: T('找模型')};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
-    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state === 'running' ? r.live ? '進行中' : r.live === false ? '做到一半中斷了' : 'running' : r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
-    : '<p class="muted">還沒有任何紀錄。</p>';
+    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state === 'running' ? r.live ? T('進行中') : r.live === false ? T('做到一半中斷了') : 'running' : r.state || '')}${r.dry_run ? T('・乾跑') : ''}${r.rounds ? '・' + T`${r.rounds} 輪` : ''}${r.cost ? T('・約 $') + r.cost.toFixed(2) : ''}</span></button>`).join('')
+    : `<p class="muted">${T('還沒有任何紀錄。')}</p>`;
 }
 async function openRun(id) {
   CUR_RUN = id; goTab('runs');
@@ -1723,22 +1732,22 @@ async function openRun(id) {
   let h = `<h2>${esc(id)}</h2>`;
   if (f.includes('REPORT.md')) h += `<div class="card md">${md(await (await fetch(wsUrl(base + 'REPORT.md'))).text())}</div>`;
   const msgs = f.filter(x => x.startsWith('messages/'));
-  if (msgs.length) h += `<div class="card"><h2>每一輪的訊息</h2><div class="tabs">${msgs.map(m => `<button class="b" data-rel="${esc(base + m)}" onclick="showMsg(this,this.dataset.rel)">${esc(m.replace('messages/', ''))}</button>`).join('')}</div><div id="r-msg" class="md"></div></div>`;
+  if (msgs.length) h += `<div class="card"><h2>${T('每一輪的訊息')}</h2><div class="tabs">${msgs.map(m => `<button class="b" data-rel="${esc(base + m)}" onclick="showMsg(this,this.dataset.rel)">${esc(m.replace('messages/', ''))}</button>`).join('')}</div><div id="r-msg" class="md"></div></div>`;
   const dirs = [...new Set(f.filter(x => x.endsWith('.png')).map(x => x.slice(0, x.lastIndexOf('/'))))];
   for (const d of dirs.reverse()) {
     let desc = {};
     if (f.includes(d + '/gate-result.json')) { try { const g = await (await fetch(wsUrl(base + d + '/gate-result.json'))).json();
       (g.shots || []).forEach(s => desc[s.file] = s.describe);
-      if ((g.errors || []).length) h += `<div class="notice bad">${esc(d)} 關卡錯誤：<br>${g.errors.map(esc).join('<br>')}</div>`;
-      if ((g.violations || []).length) h += `<div class="notice bad">${esc(d)} 違規（建模腳本用了不准用的功能）：<br>${g.violations.map(esc).join('<br>')}</div>`;
-      if ((g.failed_checks || []).length) h += `<div class="notice bad">${esc(d)} 沒過的檢查：<br>${g.failed_checks.map(esc).join('<br>')}</div>`;
+      if ((g.errors || []).length) h += `<div class="notice bad">${T`${esc(d)} 檢查出的錯誤：<br>${g.errors.map(esc).join('<br>')}`}</div>`;
+      if ((g.violations || []).length) h += `<div class="notice bad">${T`${esc(d)} 違規（建模腳本用了不准用的功能）：<br>${g.violations.map(esc).join('<br>')}`}</div>`;
+      if ((g.failed_checks || []).length) h += `<div class="notice bad">${T`${esc(d)} 沒過的檢查：<br>${g.failed_checks.map(esc).join('<br>')}`}</div>`;
     } catch (e) {} }
-    h += `<div class="card"><h2>截圖：${esc(d)}</h2><div class="shots">` + f.filter(x => x.startsWith(d + '/') && x.endsWith('.png')).map(x => {
+    h += `<div class="card"><h2>${T`截圖：${esc(d)}`}</h2><div class="shots">` + f.filter(x => x.startsWith(d + '/') && x.endsWith('.png')).map(x => {
       const n = x.split('/').pop();
       return `<figure><img src="${wsUrl(base + x)}" alt="${esc(n)}" onclick="zoom(this.src)"><figcaption><b>${esc(n)}</b><br><span class="muted">${esc(desc[n] || '')}</span></figcaption></figure>`;
     }).join('') + '</div></div>';
   }
-  if (h === `<h2>${esc(id)}</h2>`) h += '<p class="muted">這筆紀錄沒有報告或截圖（可能中途被停止）。</p>';
+  if (h === `<h2>${esc(id)}</h2>`) h += `<p class="muted">${T('這筆紀錄沒有報告或截圖（可能中途被停止）。')}</p>`;
   $('r-detail').innerHTML = h;
   loadRuns();
 }
@@ -1750,34 +1759,34 @@ function zoom(src) { $('zoom-img').src = src; $('zoom').showModal(); }
 
 // ---------- 設定 ----------
 // 每個欄位：[設定路徑, 標籤, 型別, 說明]；型別 text / num / bool / model / list
-const SLOTS = [['model_dev', '模型開發者'], ['model_visual', '模型視覺審查者'], ['model_code', '模型程式審查者'],
-  ['game_dev', '遊戲開發者'], ['game_visual', '遊戲視覺審查者'], ['game_code', '遊戲程式審查者'], ['feedback', '試玩意見整理者'], ['find', '找模型的助手']];
+const SLOTS = [['model_dev', T('模型開發者')], ['model_visual', T('模型視覺審查者')], ['model_code', T('模型程式審查者')],
+  ['game_dev', T('遊戲開發者')], ['game_visual', T('遊戲視覺審查者')], ['game_code', T('遊戲程式審查者')], ['feedback', T('試玩意見整理者')], ['find', T('找模型的助手')]];
 const FIELDS = [
-  ['#', 'AI 模型（留空＝沿用上一層：角色 → 全部 → Claude Code 預設）'],
-  ['model', '全部角色（預設）', 'model', '角色沒有單獨設定時用這個'],
+  ['#', T('AI 模型（留空＝沿用上一層：角色 → 全部 → Claude Code 預設）')],
+  ['model', T('全部角色（預設）'), 'model', T('角色沒有單獨設定時用這個')],
   ...SLOTS.map(([k, l]) => ['models.' + k, l, 'model']),
-  ['max_budget_usd_per_call', '單次呼叫花費上限（美元）', 'num', '留空＝不限制'],
-  ['#', '工具位置（留空＝用環境變數 GODOT、BLENDER）'],
-  ['godot_bin', 'Godot 執行檔', 'text', '完整路徑，檔名帶 _console 的那一個'], ['blender_bin', 'Blender 執行檔', 'text', '完整路徑，blender.exe'],
-  ['#', '輪數與停止條件'],
-  ['model_max_rounds', '模型最多幾輪', 'num'], ['max_rounds', '遊戲最多幾輪', 'num'],
-  ['stall_rounds', '連續幾輪回饋相同就判定卡住', 'num'], ['agent_timeout_sec', '每次 AI 呼叫的逾時（秒）', 'num'], ['gate_timeout_sec', '每次遊戲檢查的逾時（秒）', 'num'],
-  ['#', '同時跑多個工作'],
-  ['max_parallel_jobs', '同時最多跑幾個工作', 'num', '1＝一次一個。大於 1 時，不同的模型和遊戲可以同時做，每個工作改自己的副本；AI 額度會用得更快'],
-  ['max_parallel_gates', '其中最多幾個同時用 Godot／Blender', 'num', '電腦跑得動再調大'],
-  ['#', '審查者'],
-  ['model_reviewers.visual', '模型：視覺審查', 'bool'], ['model_reviewers.code', '模型：程式審查', 'bool'],
-  ['reviewers.visual', '遊戲：視覺審查', 'bool'], ['reviewers.code', '遊戲：程式審查', 'bool'],
-  ['#', '遊戲專案'],
-  ['project_dir', '遊戲資料夾', 'text', '相對於專案資料夾（projects/<專案名>/）的路徑，例如 game'],
-  ['shots_spec', '截圖清單', 'text', '相對於專案資料夾的路徑，例如 game/shots.json'],
-  ['uses_models', '遊戲用到的模型', 'uses', '勾選的模型要有填好的接合規格才能寫程式，都發布了才能組合'],
-  ['extra_checks', '自訂檢查指令', 'list', '一行一個指令，在遊戲資料夾執行，回傳 0 才算通過'],
-  ['#', '通知與提醒'],
-  ['playtest_reminder', '提醒我先試玩', 'bool', '方塊版通過後還沒玩過，做模型前提醒一聲；只提醒，不會擋下'],
-  ['notify_windows', '做完或卡住時跳 Windows 通知', 'bool', '模型、寫程式、組合、排隊做完時通知一次；乾跑不通知'],
-  ['#', '截圖'],
-  ['viewport', '遊戲截圖尺寸', 'text', '例如 1280x720'], ['model_viewport', '模型截圖尺寸', 'text'],
+  ['max_budget_usd_per_call', T('單次呼叫花費上限（美元）'), 'num', T('留空＝不限制')],
+  ['#', T('工具位置（留空＝用環境變數 GODOT、BLENDER）')],
+  ['godot_bin', T('Godot 執行檔'), 'text', T('完整路徑，檔名帶 _console 的那一個')], ['blender_bin', T('Blender 執行檔'), 'text', T('完整路徑，blender.exe')],
+  ['#', T('輪數與停止條件')],
+  ['model_max_rounds', T('模型最多幾輪'), 'num'], ['max_rounds', T('遊戲最多幾輪'), 'num'],
+  ['stall_rounds', T('連續幾輪回饋相同就判定卡住'), 'num'], ['agent_timeout_sec', T('每次 AI 呼叫的逾時（秒）'), 'num'], ['gate_timeout_sec', T('每次遊戲檢查的逾時（秒）'), 'num'],
+  ['#', T('同時跑多個工作')],
+  ['max_parallel_jobs', T('同時最多跑幾個工作'), 'num', T('1＝一次一個。大於 1 時，不同的模型和遊戲可以同時做，每個工作改自己的副本；AI 額度會用得更快')],
+  ['max_parallel_gates', T('其中最多幾個同時用 Godot／Blender'), 'num', T('電腦跑得動再調大')],
+  ['#', T('審查者')],
+  ['model_reviewers.visual', T('模型：視覺審查'), 'bool'], ['model_reviewers.code', T('模型：程式審查'), 'bool'],
+  ['reviewers.visual', T('遊戲：視覺審查'), 'bool'], ['reviewers.code', T('遊戲：程式審查'), 'bool'],
+  ['#', T('遊戲專案')],
+  ['project_dir', T('遊戲資料夾'), 'text', T('相對於專案資料夾（projects/<專案名>/）的路徑，例如 game')],
+  ['shots_spec', T('截圖清單'), 'text', T('相對於專案資料夾的路徑，例如 game/shots.json')],
+  ['uses_models', T('遊戲用到的模型'), 'uses', T('勾選的模型要有填好的接合規格才能寫程式，都發布了才能組合')],
+  ['extra_checks', T('自訂檢查指令'), 'list', T('一行一個指令，在遊戲資料夾執行，回傳 0 才算通過')],
+  ['#', T('通知與提醒')],
+  ['playtest_reminder', T('提醒我先試玩'), 'bool', T('方塊版通過後還沒玩過，做模型前提醒一聲；只提醒，不會擋下')],
+  ['notify_windows', T('做完或卡住時跳 Windows 通知'), 'bool', T('模型、寫程式、組合、排隊做完時通知一次；乾跑不通知')],
+  ['#', T('截圖')],
+  ['viewport', T('遊戲截圖尺寸'), 'text', T('例如 1280x720')], ['model_viewport', T('模型截圖尺寸'), 'text'],
 ];
 let CFG = null;
 const getp = (o, p) => p.split('.').reduce((a, k) => a == null ? undefined : a[k], o);
@@ -1790,9 +1799,9 @@ async function loadSettings() {
     if (p === '#') { h += `<div class="h">${esc(label)}</div>`; return; }
     const v = getp(CFG, p), id = 'f' + i;
     h += `<label for="${id}">${esc(label)}</label>`;
-    if (type === 'bool') h += `<label><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> 開啟</label>`;
+    if (type === 'bool') h += `<label><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> ${T('開啟')}</label>`;
     else if (type === 'num') h += `<input type="number" step="any" id="${id}" value="${v ?? ''}" style="width:140px">`;
-    else if (type === 'model') h += `<input type="text" id="${id}" list="dl-models" value="${esc(v ?? '')}" placeholder="沿用上一層" style="width:260px">`;
+    else if (type === 'model') h += `<input type="text" id="${id}" list="dl-models" value="${esc(v ?? '')}" placeholder="${T('沿用上一層')}" style="width:260px">`;
     else if (type === 'list') h += `<textarea id="${id}" rows="3" style="width:100%">${esc((v || []).join('\n'))}</textarea>`;
     else if (type === 'uses') h += `<div id="${id}">${OV.models.map(m => `<label style="margin-right:12px"><input type="checkbox" value="${esc(m.name)}" ${(v || []).includes(m.name) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')}</div>`;
     else h += `<input type="text" id="${id}" value="${esc(v ?? '')}" style="width:100%">`;
@@ -1808,39 +1817,39 @@ async function saveSettings() {
     const el = $('f' + i);
     let v;
     if (type === 'bool') v = el.checked;
-    else if (type === 'num') { if (el.value === '') v = null; else { v = Number(el.value); if (!isFinite(v)) return flash($('s-msg'), label + ' 不是數字', 'bad'); } }
+    else if (type === 'num') { if (el.value === '') v = null; else { v = Number(el.value); if (!isFinite(v)) return flash($('s-msg'), label + T(' 不是數字'), 'bad'); } }
     else if (type === 'model') v = el.value.trim() || null;
     else if (type === 'list') v = el.value.split('\n').map(s => s.trim()).filter(Boolean);
     else if (type === 'uses') v = [...el.querySelectorAll('input:checked')].map(x => x.value);
     else v = el.value.trim();
-    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec', 'gate_timeout_sec', 'max_parallel_jobs', 'max_parallel_gates'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + ' 至少要 1', 'bad');
+    if (['model_max_rounds', 'max_rounds', 'stall_rounds', 'agent_timeout_sec', 'gate_timeout_sec', 'max_parallel_jobs', 'max_parallel_gates'].includes(p) && (v === null || v < 1)) return flash($('s-msg'), label + T(' 至少要 1'), 'bad');
     const same = (a, b) => JSON.stringify(a === '' ? null : a) === JSON.stringify(b === '' || b === undefined ? null : b);   // 空字串和沒填當成一樣
     if (!same(v, getp(CFG, p))) changes[p] = v;
     setp(c, p, v);
   }
-  if (!Object.keys(changes).length) return flash($('s-msg'), '沒有改動，不用儲存');
-  if (!await okToWrite('儲存設定', '儲存的設定')) return;
-  try { await api('/api/config', {changes}); CFG = c; flash($('s-msg'), '已儲存'); loadOverview(); buildGameEditor(); }
+  if (!Object.keys(changes).length) return flash($('s-msg'), T('沒有改動，不用儲存'));
+  if (!await okToWrite(T('儲存設定'), T('儲存的設定'))) return;
+  try { await api('/api/config', {changes}); CFG = c; flash($('s-msg'), T('已儲存')); loadOverview(); buildGameEditor(); }
   catch (e) { flash($('s-msg'), e.message, 'bad'); }
 }
 
 // ---------- 進階 ----------
 async function buildAdvanced() {
   const l = await api('/api/lists');
-  const files = [...l.agents.map(n => ({label: 'agents/' + n + (l.agents_local.includes(n) ? '（已被客製版取代）' : '（唯讀）'), path: 'agents/' + n})),
-    ...l.agents_local.map(n => ({label: 'agents.local/' + n + '（你的客製版）', path: 'agents.local/' + n})),
+  const files = [...l.agents.map(n => ({label: 'agents/' + n + (l.agents_local.includes(n) ? T('（已被客製版取代）') : T('（唯讀）')), path: 'agents/' + n})),
+    ...l.agents_local.map(n => ({label: 'agents.local/' + n + T('（你的客製版）'), path: 'agents.local/' + n})),
     ...l.checks.filter(n => n !== 'visual-checklist.md').map(n => ({label: 'checks/' + n, path: 'checks/' + n})),
-    {label: 'flow.config.json（原始檔）', path: 'flow.config.json'}];
+    {label: T('flow.config.json（原始檔）'), path: 'flow.config.json'}];
   $('a-editor').setAttribute('data-ed', ''); editor($('a-editor'), files);
 }
 
 async function refreshAll() {
   const ed = $('m-editor');
-  if (ed && ed._dirty && ed._dirty() && !confirm('模型的檔案還沒存，重新整理會丟掉修改，確定？')) return;
+  if (ed && ed._dirty && ed._dirty() && !confirm(T('模型的檔案還沒存，重新整理會丟掉修改，確定？'))) return;
   await loadOverview(); if (CUR_MODEL) pickModel(CUR_MODEL); pollJob();
 }
 // ---------- 配色（深色／淺色）----------
-function themeLabel() { $('theme-btn').textContent = document.documentElement.dataset.theme === 'light' ? '☾ 深色' : '☀ 淺色'; }
+function themeLabel() { $('theme-btn').textContent = document.documentElement.dataset.theme === 'light' ? T('☾ 深色') : T('☀ 淺色'); }
 function toggleTheme() {
   const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
   document.documentElement.dataset.theme = t;
@@ -1851,16 +1860,22 @@ function toggleTheme() {
 themeLabel();
 
 // ---------- 啟動動畫的開關 ----------
-function saveIntro(on) { try { localStorage.setItem('gdf-intro', on ? 'on' : 'off'); } catch (e) { alert('這個瀏覽器不能記住設定（可能是無痕模式）'); } }
+$('lang').innerHTML = Object.entries(LANG.all).map(([c, n]) => `<option value="${esc(c)}" ${c === LANG.code ? 'selected' : ''}>${esc(n)}</option>`).join('');
+async function setLanguage(code) {             // 換語言要重新整理：畫面上的字是打開時就換好的
+  $('lang').value = LANG.code;
+  if (unsaved()) return alert(T('有還沒存的修改，請先存檔。'));
+  try { await api('/api/language', {code}); location.reload(); } catch (e) { alert(e.message); }
+}
+function saveIntro(on) { try { localStorage.setItem('gdf-intro', on ? 'on' : 'off'); } catch (e) { alert(T('這個瀏覽器不能記住設定（可能是無痕模式）')); } }
 if (window.WIN_OPEN) document.querySelector(`#win-open input[value="${WIN_OPEN}"]`).checked = true;      // 打開時的視窗大小：頁面還沒準備好就先通知過的話，在這裡補上
 try { $('intro-on').checked = localStorage.getItem('gdf-intro') !== 'off'; } catch (e) { $('intro-on').checked = true; }
 
 // ---------- 用到的軟體 ----------
-const HOWS = {own: '你原本就有的', full: '完整安裝', portable: '免安裝版'};
+const HOWS = {own: T('你原本就有的'), full: T('完整安裝'), portable: T('免安裝版')};
 let SOFT = null, WAYS = null, wayOf = '', wayPick = null, softTimer = 0, softNote = '';      // WAYS：每個軟體可以怎麼選；wayOf：展開的是哪一個；wayPick：選了哪一種
 async function openSoft() {
   wayOf = ''; softNote = '';
-  if (!$('dlg-soft').open) { $('s-body').innerHTML = '<p class="muted">正在看你的電腦…</p>'; $('s-foot').innerHTML = ''; $('dlg-soft').showModal(); }
+  if (!$('dlg-soft').open) { $('s-body').innerHTML = `<p class="muted">${T('正在看你的電腦…')}</p>`; $('s-foot').innerHTML = ''; $('dlg-soft').showModal(); }
   await loadSoft();
 }
 async function loadSoft() {
@@ -1872,54 +1887,54 @@ async function loadSoft() {
 const softName = x => esc(x.name + (x.need && x.id !== 'git' ? ' ' + x.need : ''));
 const softOk = x => x.state === 'ok';
 // 缺的合起來算，只說一次（見 update.able）
-const ableText = a => a && a.no ? `現在不能：${esc(a.no)}<br>現在可以：${esc(a.yes)}` : '';
+const ableText = a => a && a.no ? `${T`現在不能：${esc(a.no)}<br>現在可以：${esc(a.yes)}`}` : '';
 function renderSoft() {
   const bad = SOFT.soft.filter(x => !softOk(x)), miss = bad.filter(x => !x.site), job = SOFT.job, mine = job.what === 'soft', open = SOFT.soft.find(x => x.id === wayOf);
   let h = '';
-  if (job.running) h += `<div class="notice"><b>正在處理</b>，做完之前先不要關掉 iciici Forge。<pre style="max-height:20vh;overflow:auto">${esc(job.log.slice(-8).join('\n'))}</pre></div>`;
-  else if (mine && job.error) h += `<div class="notice bad" style="white-space:pre-wrap"><b class="t">這次沒有完成</b>${esc(job.error)}\n原本的沒有動。</div>`;
+  if (job.running) h += `<div class="notice">${T('<b>正在處理</b>，做完之前先不要關掉 iciici Forge。')}<pre style="max-height:20vh;overflow:auto">${esc(job.log.slice(-8).join('\n'))}</pre></div>`;
+  else if (mine && job.error) h += `<div class="notice bad" style="white-space:pre-wrap">${T`<b class="t">這次沒有完成</b>${esc(job.error)}\n原本的沒有動。`}</div>`;
   else if (softNote) h += `<div class="notice">${esc(softNote)}</div>`;
-  if (!job.running) h += bad.length ? `<div class="notice bad"><b class="t">${bad.map(x => (x.state === 'old' ? '' : '找不到 ') + esc(x.name) + (x.state === 'old' ? ' 不能用' : '')).join('、')}</b>${ableText(SOFT.able)}</div>` :
-    `<div class="good"><b>✓ 都正常，不用做任何事</b>${open ? `下面是你按了 ${esc(open.name)} 的「變更…」才展開的，不想換就按「取消」。` : '看完按「關閉」就好。只有缺軟體、想換位置，或想清出硬碟空間時，才用得到這一頁。'}</div>`;
+  if (!job.running) h += bad.length ? `<div class="notice bad"><b class="t">${bad.map(x => (x.state === 'old' ? '' : T('找不到 ')) + esc(x.name) + (x.state === 'old' ? T(' 不能用') : '')).join(T('、'))}</b>${ableText(SOFT.able)}</div>` :
+    `<div class="good">${T`<b>✓ 都正常，不用做任何事</b>${open ? T`下面是你按了 ${esc(open.name)} 的「變更…」才展開的，不想換就按「取消」。` : T('看完按「關閉」就好。只有缺軟體、想換位置，或想清出硬碟空間時，才用得到這一頁。')}`}</div>`;
   let first = true;
   for (const x of SOFT.soft) {
     const ok = softOk(x), on = x.id === wayOf;
-    const text = ok ? `<span class="ok">✓ 正常</span><div class="help">${x.site ? '' : HOWS[x.how] + '，'}版本 ${esc(x.version || '不明')}${x.site ? '' : `，在 ${esc(x.place)}`}</div>` :
-      x.state === 'old' ? `<span class="bad">✕ 不能用</span><div class="help">${esc(x.why)}<br>在 ${esc(x.place)}</div>` :
-      x.state === 'lost' ? `<span class="bad">✕ 找不到</span><div class="help">原本在 ${esc(x.place)}<br>可能是被移除，或搬到別的位置了</div>` :
-      `<span class="bad">✕ 還沒有</span><div class="help">${x.skip && !x.site ? '你之前選了先不裝' : '這台電腦沒有找到'}</div>`;
-    const btn = ok || on || job.running ? '' : x.site ? `<div class="help">${x.note ? esc(x.note) + '。<br>' : ''}裝好後這裡會自己找到。${findLink(x.site, '看官方的安裝說明')}</div>` : `<div class="row"><button class="b ${first ? 'p' : ''}" onclick="openWays('${x.id}')">${x.state === 'lost' ? '重新安裝…' : '安裝…'}</button><button class="b" onclick="pickSoft('${x.id}')">其實我有，只是沒找到…</button></div>`;
+    const text = ok ? `<span class="ok">${T('✓ 正常')}</span><div class="help">${T`${x.site ? '' : HOWS[x.how] + T('，')}版本 ${esc(x.version || T('不明'))}${x.site ? '' : T`，在 ${esc(x.place)}`}`}</div>` :
+      x.state === 'old' ? `<span class="bad">${T('✕ 不能用')}</span><div class="help">${T`${esc(x.why)}<br>在 ${esc(x.place)}`}</div>` :
+      x.state === 'lost' ? `<span class="bad">${T('✕ 找不到')}</span><div class="help">${T`原本在 ${esc(x.place)}<br>可能是被移除，或搬到別的位置了`}</div>` :
+      `<span class="bad">${T('✕ 還沒有')}</span><div class="help">${x.skip && !x.site ? T('你之前選了先不裝') : T('這台電腦沒有找到')}</div>`;
+    const btn = ok || on || job.running ? '' : x.site ? `<div class="help">${T`${x.note ? esc(x.note) + `${T('。<br>')}` : ''}裝好後這裡會自己找到。${findLink(x.site, T('看官方的安裝說明'))}`}</div>` : `<div class="row"><button class="b ${first ? 'p' : ''}" onclick="openWays('${x.id}')">${x.state === 'lost' ? T('重新安裝…') : T('安裝…')}</button><button class="b" onclick="pickSoft('${x.id}')">${T('其實我有，只是沒找到…')}</button></div>`;
     if (!ok && !x.site) first = false;
-    h += `<div class="soft ${wayOf && !on ? 'dim' : ''}"><div><b>${softName(x)}</b><div class="help">${esc(x.what)}</div></div><div>${text}${btn}</div><div>${job.running ? '' : on ? '<button class="link" onclick="closeWays()">收起來</button>' : ok && !x.site ? `<button class="link" onclick="openWays('${x.id}')">變更…</button>` : ''}</div></div>`;
+    h += `<div class="soft ${wayOf && !on ? 'dim' : ''}"><div><b>${softName(x)}</b><div class="help">${esc(x.what)}</div></div><div>${text}${btn}</div><div>${job.running ? '' : on ? `<button class="link" onclick="closeWays()">${T('收起來')}</button>` : ok && !x.site ? `<button class="link" onclick="openWays('${x.id}')">${T('變更…')}</button>` : ''}</div></div>`;
     if (on) h += ways(x);
   }
-  if (SOFT.old.length && !wayOf) h += `<h3 style="border-top:1px solid var(--line);padding-top:16px">更新後留下來的舊版</h3><p class="help">更新時換了新版的軟體，舊的會先留著，這樣更新後不滿意還能馬上換回去。<br>不清也沒關係，只是多佔一點空間。</p>
-    <table><tr><th>舊版</th><th>佔用</th><th>清掉的話</th><th></th></tr>${SOFT.old.map((x, i) => `<tr><td>${esc(x.title)}<div class="help" style="margin:0">${x.id === 'python' || x.id === 'gut' ? 'iciici Forge 自己用的' : '免安裝版'}</div></td><td>${x.mb} MB</td><td>${esc(x.note)}</td><td>${x.busy.length || job.running ? '' : `<button class="b" onclick="cleanSoft(${i})">清掉</button>`}</td></tr>`).join('')}</table>`;
+  if (SOFT.old.length && !wayOf) h += `<h3 style="border-top:1px solid var(--line);padding-top:16px">${T('更新後留下來的舊版')}</h3><p class="help">${T('更新時換了新版的軟體，舊的會先留著，這樣更新後不滿意還能馬上換回去。<br>不清也沒關係，只是多佔一點空間。')}</p>
+    <table><tr><th>${T('舊版')}</th><th>${T('佔用')}</th><th>${T('清掉的話')}</th><th></th></tr>${SOFT.old.map((x, i) => `<tr><td>${esc(x.title)}<div class="help" style="margin:0">${x.id === 'python' || x.id === 'gut' ? T('iciici Forge 自己用的') : T('免安裝版')}</div></td><td>${x.mb} MB</td><td>${esc(x.note)}</td><td>${x.busy.length || job.running ? '' : `<button class="b" onclick="cleanSoft(${i})">${T('清掉')}</button>`}</td></tr>`).join('')}</table>`;
   $('s-body').innerHTML = h;
-  $('s-foot').innerHTML = open ? `<span>不管選哪一個，你的遊戲和模型都不會動</span><button class="b" onclick="closeWays()">取消</button><button class="b p" id="s-go" ${wayPick === null ? 'disabled' : ''} onclick="setSoft()">${softOk(open) ? '確定要換' : '確定'}</button>` :
-    `<span>${miss.length ? `按「${miss[0].state === 'lost' ? '重新安裝' : '安裝'}」會先讓你選裝法，確認後才下載` : SOFT.old.length ? '這裡只列 iciici Forge 自己下載的舊版，你自己裝的不會被清掉' : ''}</span><button class="b ${bad.length ? '' : 'p'}" onclick="$('dlg-soft').close()">${job.running ? '關閉（會繼續做）' : bad.length ? '先不處理' : '關閉'}</button>`;
+  $('s-foot').innerHTML = open ? `<span>${T('不管選哪一個，你的遊戲和模型都不會動')}</span><button class="b" onclick="closeWays()">${T('取消')}</button><button class="b p" id="s-go" ${wayPick === null ? 'disabled' : ''} onclick="setSoft()">${softOk(open) ? T('確定要換') : T('確定')}</button>` :
+    `<span>${miss.length ? T`按「${miss[0].state === 'lost' ? T('重新安裝') : T('安裝')}」會先讓你選裝法，確認後才下載` : SOFT.old.length ? T('這裡只列 iciici Forge 自己下載的舊版，你自己裝的不會被清掉') : ''}</span><button class="b ${bad.length ? '' : 'p'}" onclick="$('dlg-soft').close()">${job.running ? T('關閉（會繼續做）') : bad.length ? T('先不處理') : T('關閉')}</button>`;
 }
 // 每一種選法：什麼時候會想選、選了會怎樣
 function wayList(x) {
   const o = WAYS && WAYS.find(w => w.id === x.id), ok = softOk(x), n = x.name;
   if (!o) return null;
   const same = p => p && p.toLowerCase() === String(x.path).toLowerCase(), out = [];
-  if (ok) out.push([null, `維持現在這樣（${HOWS[x.how]}）`, '沒有特別的需要', '什麼都不會改']);
+  if (ok) out.push([null, T`維持現在這樣（${HOWS[x.how]}）`, T('沒有特別的需要'), T('什麼都不會改')]);
   for (const w of o.options) {
     const mine = w.how === 'own' && SOFT.old.some(d => w.path.toLowerCase().startsWith(d.name.toLowerCase() + '\\'));      // 之前下載、還沒清掉的免安裝版
-    if (mine && !same(w.path)) out.push([{...w, how: 'portable'}, `換回之前下載的免安裝版（不用下載）`, `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響`, `用還留著的那一份。你原本的 ${n} 還在，不會幫你移除`]);
-    if (w.how === 'own' && !mine && !same(w.path)) out.push([w, `改用電腦上的這一個（不用下載）`, `想用你自己裝的 ${n}`, `${w.help.replace('不用下載。在 ', '改用 ')}`]);
-    if (w.how === 'portable' && !(ok && x.how === 'portable') && !out.some(([o]) => o && o.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，你不用按任何東西']);
-    if (w.how === 'full' && !(ok && x.how === 'full')) out.push([w, `${ok ? '換成' : ''}完整安裝（下載約 ${w.mb} MB）`, `你自己平常也想打開 ${n} 來用`, w.help]);
-    if (w.how === 'pick') out.push([w, `${ok ? '改用電腦上另一個 ' + n : '其實我有 ' + n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}${ok ? '' : '，只是沒找到'}（不用下載）`, `你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
+    if (mine && !same(w.path)) out.push([{...w, how: 'portable'}, T`換回之前下載的免安裝版（不用下載）`, T`想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響`, T`用還留著的那一份。你原本的 ${n} 還在，不會幫你移除`]);
+    if (w.how === 'own' && !mine && !same(w.path)) out.push([w, T`改用電腦上的這一個（不用下載）`, T`想用你自己裝的 ${n}`, `${T('改用 ') + w.path}`]);
+    if (w.how === 'portable' && !(ok && x.how === 'portable') && !out.some(([o]) => o && o.how === 'portable')) out.push([w, T`${ok ? T('換成') : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? T`想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : T('只要 iciici Forge 能用就好'), ok ? T`多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : T('解壓縮到一個資料夾，不裝進 Windows，你不用按任何東西')]);
+    if (w.how === 'full' && !(ok && x.how === 'full')) out.push([w, T`${ok ? T('換成') : ''}完整安裝（下載約 ${w.mb} MB）`, T`你自己平常也想打開 ${n} 來用`, w.help]);
+    if (w.how === 'pick') out.push([w, T`${ok ? T('改用電腦上另一個 ') + n : T('其實我有 ') + n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}${ok ? '' : T('，只是沒找到')}（不用下載）`, T`你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
   }
   return out;
 }
 function ways(x) {
   const list = wayList(x);
-  if (!list) return '<div class="ways"><p class="muted">正在找電腦上有哪些可以用…</p></div>';
-  return `<div class="ways">${softOk(x) ? `<p>${esc(x.name)} 現在很正常，不換也可以。</p>` : ''}${list.map(([w, t, when, then], i) =>
-    `<label><input type="radio" name="way" ${(w === null ? wayPick === null : wayPick === i) ? 'checked' : ''} onchange="wayPick = ${w === null ? 'null' : i}; $('s-go').disabled = wayPick === null"><span>${esc(t)}<small><i>什麼時候會想選：</i>${esc(when)}</small><small><i>選了會怎樣：</i>${esc(then)}</small></span></label>`).join('')}</div>`;
+  if (!list) return `<div class="ways"><p class="muted">${T('正在找電腦上有哪些可以用…')}</p></div>`;
+  return `<div class="ways">${softOk(x) ? `<p>${T`${esc(x.name)} 現在很正常，不換也可以。`}</p>` : ''}${list.map(([w, t, when, then], i) =>
+    `<label><input type="radio" name="way" ${(w === null ? wayPick === null : wayPick === i) ? 'checked' : ''} onchange="wayPick = ${w === null ? 'null' : i}; $('s-go').disabled = wayPick === null"><span>${esc(t)}<small>${T`<i>什麼時候會想選：</i>${esc(when)}`}</small><small>${T`<i>選了會怎樣：</i>${esc(then)}`}</small></span></label>`).join('')}</div>`;
 }
 async function openWays(id) {
   wayOf = id; wayPick = null; softNote = ''; renderSoft();
@@ -1930,7 +1945,7 @@ function closeWays() { wayOf = ''; wayPick = null; renderSoft(); }
 async function pickSoft(id, next) {                  // 開 Windows 的選檔視窗；選到能用的才回傳
   let r; try { r = await api('/api/software', {do: 'pick', id, next: !!next}); } catch (e) { alert(e.message); return null; }
   if (!r.path) return null;
-  if (!r.ok) { alert(`這個不能用：${r.why}\n\n${r.path}`); return null; }
+  if (!r.ok) { alert(T`這個不能用：${r.why}\n\n${r.path}`); return null; }
   if (next) return r.path;
   await applySoft({id, how: 'own', path: r.path});
 }
@@ -1945,13 +1960,13 @@ async function applySoft(c) {
   closeWays();
   while (SOFT.job.running) { await new Promise(r => setTimeout(r, 700)); await loadSoft(); }
   const now = SOFT.soft.find(s => s.id === c.id);
-  softNote = SOFT.job.error ? '' : was.how === 'portable' && softOk(was) && now.how !== 'portable' ? `${now.name} 換好了。原本的免安裝版還留著，不要的話可以在下面「舊版」清掉。` : `${now.name} 弄好了。`;
+  softNote = SOFT.job.error ? '' : was.how === 'portable' && softOk(was) && now.how !== 'portable' ? T`${now.name} 換好了。原本的免安裝版還留著，不要的話可以在下面「舊版」清掉。` : T`${now.name} 弄好了。`;
   await loadSoft(); loadOverview();
 }
 async function cleanSoft(i) {
   const x = SOFT.old[i];
-  if (!confirm(`清掉 ${x.title}？\n\n會空出約 ${x.mb} MB。${x.note}。`)) return;
-  try { SOFT = await api('/api/software', {do: 'clean', name: x.name}); softNote = `清掉 ${x.title} 了，空出約 ${x.mb} MB。`; } catch (e) { return alert(e.message); }
+  if (!confirm(T`清掉 ${x.title}？\n\n會空出約 ${x.mb} MB。${x.note}。`)) return;
+  try { SOFT = await api('/api/software', {do: 'clean', name: x.name}); softNote = T`清掉 ${x.title} 了，空出約 ${x.mb} MB。`; } catch (e) { return alert(e.message); }
   renderSoft();
 }
 
@@ -1962,24 +1977,24 @@ function askEngine() {                               // 啟動動畫還在播、
 }
 function openEngine() {
   const e = OV.engine, ask = e.lines;
-  $('e-title').textContent = ask.length ? `「${OV.project}」要不要換成新版？` : '專案的備份';
-  $('e-body').innerHTML = (ask.length ? `<p>iciici Forge 更新了，用到的東西也換了版本。這個專案是用舊的做的：</p><ul>${ask.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-    <div class="ways"><label style="display:block;cursor:default"><b>備份並換</b><small>先把整個專案存成一個備份檔，再換成新版，換完自動檢查一次遊戲。不滿意可以回到備份。用新版打開之後，不一定能再用舊版打開，所以才要先備份。</small></label>
-    <label style="display:block;cursor:default"><b>先繼續用舊的</b><small>什麼都不改，用舊版照常做。之後想換，在總覽的「下一步」按「換成新版」。</small></label></div>` : '') +
-    (e.backups.length ? `<h3>現有的備份</h3><table><tr><th>時間</th><th>大小</th><th>什麼時候備份的</th><th></th></tr>${e.backups.map((b, i) => `<tr><td>${esc(b.at.replace('T', ' ').slice(0, 16))}</td><td>${b.mb} MB</td><td>${esc(b.why)}</td><td><button class="b" onclick="restoreEngine(${i})">回到這個備份</button></td></tr>`).join('')}</table><p class="help">備份放在工具資料夾的 projects/_備份/。不要的可以自己刪。</p>` : '');
-  $('e-foot').innerHTML = `<button class="b" onclick="this.closest('dialog').close()">${e.pending.length ? '等一下再決定' : '關閉'}</button>` +
-    (e.pending.length ? '<button class="b" onclick="engine(\'keep\')">先繼續用舊的</button>' : '') + (ask.length ? '<button class="b p" onclick="engine(\'upgrade\')">備份並換</button>' : '');
+  $('e-title').textContent = ask.length ? T`「${OV.project}」要不要換成新版？` : T('專案的備份');
+  $('e-body').innerHTML = (ask.length ? `<p>${T('iciici Forge 更新了，用到的東西也換了版本。這個專案是用舊的做的：')}</p><ul>${ask.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="ways"><label style="display:block;cursor:default"><b>${T('備份並換')}</b><small>${T('先把整個專案存成一個備份檔，再換成新版，換完自動檢查一次遊戲。不滿意可以回到備份。用新版打開之後，不一定能再用舊版打開，所以才要先備份。')}</small></label>
+    <label style="display:block;cursor:default"><b>${T('先繼續用舊的')}</b><small>${T('什麼都不改，用舊版照常做。之後想換，在總覽的「下一步」按「換成新版」。')}</small></label></div>` : '') +
+    (e.backups.length ? `<h3>${T('現有的備份')}</h3><table><tr><th>${T('時間')}</th><th>${T('大小')}</th><th>${T('什麼時候備份的')}</th><th></th></tr>${e.backups.map((b, i) => `<tr><td>${esc(b.at.replace('T', ' ').slice(0, 16))}</td><td>${b.mb} MB</td><td>${esc(b.why)}</td><td><button class="b" onclick="restoreEngine(${i})">${T('回到這個備份')}</button></td></tr>`).join('')}</table><p class="help">${T('備份放在工具資料夾的 projects/_備份/。不要的可以自己刪。')}</p>` : '');
+  $('e-foot').innerHTML = `<button class="b" onclick="this.closest('dialog').close()">${e.pending.length ? T('等一下再決定') : T('關閉')}</button>` +
+    (e.pending.length ? `<button class="b" onclick="engine('keep')">${T('先繼續用舊的')}</button>` : '') + (ask.length ? `<button class="b p" onclick="engine('upgrade')">${T('備份並換')}</button>` : '');
   if (!$('dlg-engine').open) $('dlg-engine').showModal();
 }
 async function engine(action, file) {
-  if (action !== 'keep' && unsaved()) return alert('有還沒存的修改，請先存檔。');
+  if (action !== 'keep' && unsaved()) return alert(T('有還沒存的修改，請先存檔。'));
   let r; try { r = await api('/api/cmd', {cmd: 'engine', action, file}); } catch (e) { return alert(e.message); }
   $('dlg-engine').close();
-  if (r.id) showJob(r.id); else { if (r.rc || /找不到/.test(r.output)) alert(r.output); loadOverview(); }
+  if (r.id) showJob(r.id); else { if (r.tell) alert(r.output); loadOverview(); }
 }
 function restoreEngine(i) {
   const b = OV.engine.backups[i];
-  if (confirm(`回到 ${b.at.replace('T', ' ').slice(0, 16)} 的備份？\n\n整個專案（遊戲、模型、設定、紀錄）都會變回那時候的樣子。現在的樣子會先另外備份，所以還可以再換回來。\n請先關掉打開中的 Godot 和 Blender。`)) engine('restore', b.file);
+  if (confirm(T`回到 ${b.at.replace('T', ' ').slice(0, 16)} 的備份？\n\n整個專案（遊戲、模型、設定、紀錄）都會變回那時候的樣子。現在的樣子會先另外備份，所以還可以再換回來。\n請先關掉打開中的 Godot 和 Blender。`)) engine('restore', b.file);
 }
 
 // ---------- 更新工具 ----------
@@ -1987,7 +2002,7 @@ let UPD = null, PRE = null, updPick = {}, updGo = false, updTimer = 0;      // P
 async function loadUpdate(body) {
   clearTimeout(updTimer);
   try { UPD = await api('/api/update', body); } catch (e) { if (body) alert(e.message); return; }
-  $('upd-btn').innerHTML = `v${esc(UPD.version)}` + (UPD.newer ? ` <span class="tag warn">有新版 ${esc(UPD.newer.version)}</span>` : '');
+  $('upd-btn').innerHTML = `v${esc(UPD.version)}` + (UPD.newer ? ` <span class="tag warn">${T`有新版 ${esc(UPD.newer.version)}`}</span>` : '');
   renderUpdate();
   if (UPD.job.running) updTimer = setTimeout(loadUpdate, 1000);
   else if (updGo) { updGo = false; if (!UPD.job.error && UPD.newer && UPD.ready === UPD.newer.version) applyUpdate('apply', true); }
@@ -1997,14 +2012,14 @@ async function loadPreview() {
   try { PRE = await api('/api/update', {do: 'preview'}); PRE.change.forEach(x => { if (x.default >= 0) updPick[x.id] = {...x.options[x.default]}; }); } catch (e) { PRE = {error: e.message}; }
   renderUpdate();
 }
-const NUMS = ['', '一', '兩', '三', '四'];
+const NUMS = ['', T('一'), T('兩'), T('三'), T('四')];
 function updMissing() { return PRE && PRE.change ? PRE.change.filter(x => !updPick[x.id]).map(x => x.name) : []; }
 function updRow(x) {
-  const p = updPick[x.id], i = p ? x.options.findIndex(o => o.how === p.how && (p.how !== 'own' || o.path === p.path)) : -1, last = HOWS[x.last] ? `你上次選${x.last === 'own' ? '用原本的' : HOWS[x.last]}。` : '';
+  const p = updPick[x.id], i = p ? x.options.findIndex(o => o.how === p.how && (p.how !== 'own' || o.path === p.path)) : -1, last = HOWS[x.last] ? T`你上次選${x.last === 'own' ? T('用原本的') : HOWS[x.last]}。` : '';
   return `<div class="soft upd"><div><b>${esc(x.name)}</b><div class="help">${esc(x.what)}</div></div>
-    <div>${x.was && x.was !== x.need ? `${esc(x.was)} → ${esc(x.need)}` : esc(x.title)}<div class="help">${last}${x.was && x.was !== x.need ? `舊的 ${esc(x.was)} 會留著，兩個版本可以一起放` : esc(x.lines.join('　'))}</div></div>
-    <div><select onchange="pickUpd('${x.id}', this)"><option value="" ${i < 0 && !p ? 'selected' : ''} disabled>請選一種</option>${x.options.map((o, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}${p && i < 0 ? `<option selected>${esc(p.path)}</option>` : ''}</select>
-      <div class="help">${p ? p.how === 'full' ? `會打開 ${esc(x.name)} 的安裝程式，由你自己按` : p.how === 'skip' ? esc(x.less) : '' : ''}</div></div></div>`;
+    <div>${x.was && x.was !== x.need ? `${esc(x.was)} → ${esc(x.need)}` : esc(x.title)}<div class="help">${last}${x.was && x.was !== x.need ? T`舊的 ${esc(x.was)} 會留著，兩個版本可以一起放` : esc(x.lines.join('　'))}</div></div>
+    <div><select onchange="pickUpd('${x.id}', this)"><option value="" ${i < 0 && !p ? 'selected' : ''} disabled>${T('請選一種')}</option>${x.options.map((o, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}${p && i < 0 ? `<option selected>${esc(p.path)}</option>` : ''}</select>
+      <div class="help">${p ? p.how === 'full' ? T`會打開 ${esc(x.name)} 的安裝程式，由你自己按` : p.how === 'skip' ? esc(x.less) : '' : ''}</div></div></div>`;
 }
 async function pickUpd(id, box) {
   const x = PRE.change.find(c => c.id === id), o = x.options[+box.value];
@@ -2015,39 +2030,39 @@ async function pickUpd(id, box) {
 function renderUpdate() {
   const u = UPD, n = u.newer, busy = u.job.running && u.job.what === 'update', isReady = n && u.ready === n.version && !u.job.running, res = u.result, fail = u.job.what === 'update' && u.job.error;
   let h = '', foot = '';
-  if (res) h += `<div class="notice ${res.ok ? '' : 'bad'}" style="white-space:pre-wrap">${esc((res.ok ? '' : '更新沒有成功，工具還是原本的版本。\n') + res.text)}${res.kept ? '\n' + esc('你改過的工具檔案另存在 ' + res.kept) : ''}</div>`;
-  $('u-title').textContent = n && !u.git ? '有新版：' + n.version : '工具版本';
-  if (u.git || !n) h += `<dl class="kv"><dt>現在</dt><dd>${esc(u.version)}</dd><dt>最新</dt><dd>${u.git ? '這一份是用 git 下載的，請用 <code>git pull</code> 更新' : u.error ? `<span class="bad">${esc(u.error)}</span>` : u.checked ? '已經是最新版' : '還沒檢查過'}
-    ${u.checked && !u.git ? `<span class="muted">（${new Date(u.checked * 1000).toLocaleString()} 檢查）</span>` : ''}</dd></dl>`;
+  if (res) h += `<div class="notice ${res.ok ? '' : 'bad'}" style="white-space:pre-wrap">${esc((res.ok ? '' : T('更新沒有成功，工具還是原本的版本。\n')) + res.text)}${res.kept ? '\n' + esc(T('你改過的工具檔案另存在 ') + res.kept) : ''}</div>`;
+  $('u-title').textContent = n && !u.git ? T('有新版：') + n.version : T('工具版本');
+  if (u.git || !n) h += `<dl class="kv"><dt>${T('現在')}</dt><dd>${esc(u.version)}</dd><dt>${T('最新')}</dt><dd>${u.git ? `${T('這一份是用 git 下載的，請用 <code>git pull</code> 更新')}` : u.error ? `<span class="bad">${esc(u.error)}</span>` : u.checked ? T('已經是最新版') : T('還沒檢查過')}
+    ${u.checked && !u.git ? `<span class="muted">${T`（${new Date(u.checked * 1000).toLocaleString(LANG.code === 'zh-Hant' ? undefined : LANG.code)} 檢查）`}</span>` : ''}</dd></dl>`;
   else {
-    h += `<p class="help">你現在是 ${esc(u.version)}。${busy ? '正在下載和準備，還沒有換。' : isReady ? '新版已經下載好，還沒有換上去。' : '還沒有開始下載。'}不更新也能照常使用，之後想更新，再按左下角的版本號碼就好。</p>
-      <div class="notice" style="background:var(--panel-2);border-color:var(--line)"><b>這版改了什麼</b><div class="md" style="max-height:26vh;overflow:auto">${md(n.notes || '（沒有寫）')}</div></div>`;
-    if (busy || fail) h += `<pre style="max-height:20vh;overflow:auto">${esc(u.job.log.join('\n'))}</pre>` + (fail ? `<div class="notice bad" style="white-space:pre-wrap">${esc(u.job.error)}\n工具還是原本的版本。</div>` : '');
+    h += `<p class="help">${T`你現在是 ${esc(u.version)}。${busy ? T('正在下載和準備，還沒有換。') : isReady ? T('新版已經下載好，還沒有換上去。') : T('還沒有開始下載。')}不更新也能照常使用，之後想更新，再按左下角的版本號碼就好。`}</p>
+      <div class="notice" style="background:var(--panel-2);border-color:var(--line)"><b>${T('這版改了什麼')}</b><div class="md" style="max-height:26vh;overflow:auto">${md(n.notes || T('（沒有寫）'))}</div></div>`;
+    if (busy || fail) h += `<pre style="max-height:20vh;overflow:auto">${esc(u.job.log.join('\n'))}</pre>` + (fail ? `<div class="notice bad" style="white-space:pre-wrap">${T`${esc(u.job.error)}\n工具還是原本的版本。`}</div>` : '');
     if (!busy && !isReady) {
-      if (!PRE) h += '<p class="muted">正在看你的電腦有哪些軟體要跟著換…</p>';
+      if (!PRE) h += `<p class="muted">${T('正在看你的電腦有哪些軟體要跟著換…')}</p>`;
       else if (PRE.error) h += `<div class="notice bad">${esc(PRE.error)}</div>`;
       else {
         const c = PRE.change;
-        h += `<h3>${c.length ? `有${NUMS[c.length]}個軟體要跟著換版本` : '軟體都不用換'}</h3>` + c.map(updRow).join('') +
-          (PRE.fixed.length ? `<div class="soft upd"><div><b>${PRE.fixed.map(f => esc(f.name)).join('、')}</b><div class="help">iciici Forge 自己要用的</div></div><div>${PRE.fixed.map(f => esc((f.was && f.was !== f.version ? f.was + ' → ' : '') + f.version)).join('、')}</div><div>自動一起換（下載 ${PRE.fixed.reduce((a, f) => a + f.mb, 0)} MB）</div></div>` : '') +
-          (PRE.same.length && c.length ? `<div class="soft upd"><div>不用換的</div><div>${PRE.same.map(s => esc(s.name)).join('、')}<div class="help">繼續用現在的</div></div></div>` : '') +
-          `<h3>你做的遊戲</h3><div class="notice">更新時不會動到你的遊戲和模型。${c.some(x => ['godot', 'blender'].includes(x.id)) ? '<br>之後第一次用新版打開舊專案前，會先問你要不要換，換之前幫你備份。' : ''}</div>`;
+        h += `<h3>${c.length ? T`有${NUMS[c.length]}個軟體要跟著換版本` : T('軟體都不用換')}</h3>` + c.map(updRow).join('') +
+          (PRE.fixed.length ? `<div class="soft upd"><div><b>${PRE.fixed.map(f => esc(f.name)).join(T('、'))}</b><div class="help">${T('iciici Forge 自己要用的')}</div></div><div>${PRE.fixed.map(f => esc((f.was && f.was !== f.version ? f.was + ' → ' : '') + f.version)).join(T('、'))}</div><div>${T`自動一起換（下載 ${PRE.fixed.reduce((a, f) => a + f.mb, 0)} MB）`}</div></div>` : '') +
+          (PRE.same.length && c.length ? `<div class="soft upd"><div>${T('不用換的')}</div><div>${PRE.same.map(s => esc(s.name)).join(T('、'))}<div class="help">${T('繼續用現在的')}</div></div></div>` : '') +
+          `<h3>${T('你做的遊戲')}</h3><div class="notice">${T`更新時不會動到你的遊戲和模型。${c.some(x => ['godot', 'blender'].includes(x.id)) ? `${T('<br>之後第一次用新版打開舊專案前，會先問你要不要換，換之前幫你備份。')}` : ''}`}</div>`;
       }
     }
   }
-  if (!u.git) h += `<p><label><input type="checkbox" ${u.auto ? 'checked' : ''} onchange="loadUpdate({do: 'auto', on: this.checked})"> 每天自動看一次有沒有新版（只查，不會自己更新）</label></p>`;
-  const close = t => `<button class="b" onclick="$('dlg-upd').close()">${t}</button>`, back = u.back && !u.git && !busy ? `<button class="b" onclick="applyUpdate('rollback')">回到 ${esc(u.back)}</button>` : '';
-  if (u.git) foot = close('關閉');
-  else if (busy) foot = '<span>正在準備，做完會自動關掉介面、換成新版，再打開</span>' + close('關閉');
-  else if (isReady) foot = `<span>會關掉介面，換好再自動打開。不滿意可以回到 ${esc(u.version)}</span>${back}${close('這次先不更新')}<button class="b p" onclick="applyUpdate('apply')">換成新版</button>`;
+  if (!u.git) h += `<p><label><input type="checkbox" ${u.auto ? 'checked' : ''} onchange="loadUpdate({do: 'auto', on: this.checked})"> ${T('每天自動看一次有沒有新版（只查，不會自己更新）')}</label></p>`;
+  const close = t => `<button class="b" onclick="$('dlg-upd').close()">${t}</button>`, back = u.back && !u.git && !busy ? `<button class="b" onclick="applyUpdate('rollback')">${T`回到 ${esc(u.back)}`}</button>` : '';
+  if (u.git) foot = close(T('關閉'));
+  else if (busy) foot = `<span>${T('正在準備，做完會自動關掉介面、換成新版，再打開')}</span>` + close(T('關閉'));
+  else if (isReady) foot = `<span>${T`會關掉介面，換好再自動打開。不滿意可以回到 ${esc(u.version)}`}</span>${back}${close(T('這次先不更新'))}<button class="b p" onclick="applyUpdate('apply')">${T('換成新版')}</button>`;
   else if (n) {
     const miss = updMissing(), mb = PRE && PRE.change ? PRE.mb + Object.values(updPick).reduce((a, o) => a + (o.mb || 0), 0) : 0;
-    foot = `<span>${miss.length ? `還有 ${esc(miss.join('、'))} 沒選` : mb ? `共下載約 ${mb} MB。更新後不滿意，可以回到 ${esc(u.version)}` : ''}</span>${back}${close('這次先不更新')}<button class="b p" ${mb && !miss.length && !u.job.running ? '' : 'disabled'} onclick="startUpdate()">下載並更新</button>`;
-  } else foot = `${back}<button class="b" onclick="loadUpdate({do: 'check'}).then(() => UPD.newer && loadPreview())">檢查新版</button>${close('關閉')}`;
+    foot = `<span>${miss.length ? T`還有 ${esc(miss.join(T('、')))} 沒選` : mb ? T`共下載約 ${mb} MB。更新後不滿意，可以回到 ${esc(u.version)}` : ''}</span>${back}${close(T('這次先不更新'))}<button class="b p" ${mb && !miss.length && !u.job.running ? '' : 'disabled'} onclick="startUpdate()">${T('下載並更新')}</button>`;
+  } else foot = `${back}<button class="b" onclick="loadUpdate({do: 'check'}).then(() => UPD.newer && loadPreview())">${T('檢查新版')}</button>${close(T('關閉'))}`;
   $('u-body').innerHTML = h; $('u-go').innerHTML = foot;
 }
 function startUpdate() {
-  if (unsaved()) return alert('有還沒存的修改，請先存檔。');
+  if (unsaved()) return alert(T('有還沒存的修改，請先存檔。'));
   updGo = true;
   loadUpdate({do: 'prepare', choices: Object.fromEntries(Object.entries(updPick).map(([k, o]) => [k, {how: o.how, path: o.path || ''}]))}).then(() => { if (!UPD.job.running) updGo = false; });
 }
@@ -2058,10 +2073,10 @@ async function openUpdate() {
   if (UPD && UPD.newer && !UPD.job.running && UPD.ready !== UPD.newer.version) loadPreview();
 }
 async function applyUpdate(what, sure) {
-  if (unsaved()) return alert('有還沒存的修改，請先存檔。');
-  if (!sure && !confirm(what === 'apply' ? `換成 ${UPD.newer.version}？\n\n介面會關掉，另外開一個視窗更新，做完會自動打開。` : `回到 ${UPD.back}？\n\n介面會關掉，做完會自動打開。你的專案不會動。`)) return;
+  if (unsaved()) return alert(T('有還沒存的修改，請先存檔。'));
+  if (!sure && !confirm(what === 'apply' ? T`換成 ${UPD.newer.version}？\n\n介面會關掉，另外開一個視窗更新，做完會自動打開。` : T`回到 ${UPD.back}？\n\n介面會關掉，做完會自動打開。你的專案不會動。`)) return;
   try { await api('/api/update', {do: what, app: document.documentElement.classList.contains('app')}); } catch (e) { return alert(e.message); }
-  $('dlg-upd').innerHTML = '<h2>正在更新</h2><p>請看另外開的視窗。做完會自動打開介面，這一頁可以關掉。</p>';
+  $('dlg-upd').innerHTML = `<h2>${T('正在更新')}</h2><p>${T('請看另外開的視窗。做完會自動打開介面，這一頁可以關掉。')}</p>`;
 }
 
 loadOverview().then(() => { buildGameEditor(); buildAdvanced(); });

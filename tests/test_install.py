@@ -268,6 +268,27 @@ def pc_fail():
     check('要關的程式剛好結束、暫存檔還被用著：安裝視窗不會當掉', r.stdout.strip() == b'OK' and not held.exists(), (r.stdout + r.stderr).decode('utf-8', 'replace'))
 
 
+def pc_english():
+    """安裝視窗第一頁換成英文"""
+    en = Pc('english', FORGE_LANG=''); en.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe'); en.have('blender', '4.2.1', 'Program Files/Blender Foundation/Blender 4.2/blender.exe')
+    file = en.d / 'Local' / 'iciici-forge' / 'language.txt'
+    to = [{'lang': 'zh-Hant'}, {'lang': 'en'}, {'say': 1}, {'places': 1}]      # 換過去再換回來也要全部換掉
+    rc, out = en.window([{'wait': 'start'}, *to, *looks(**HOME), *shot('en-1-first.png'), {'click': 'Let me choose'}, {'wait': 'choose', 'say': 1}, *shot('en-2-choose.png'), {'scroll': 1}, *shot('en-2-choose-end.png'), {'open': 'blender'}, *shot('en-3-menu.png'),
+                         {'pick': 'blender', 'how': 'full'}, {'click': 'Portable version for all'}, {'click': 'Next'}, {'wait': 'confirm', 'say': 1}, *shot('en-4-confirm.png'), {'click': 'Cancel'}])
+    said = '\n'.join(x for x in out.splitlines() if x.startswith('DRIVE ') and '位置' not in x)
+    check('換成英文：第一頁、自己選、確認頁都是英文，沒有剩下中文', 'Install iciici Forge' in said and 'Blender 5.3.1, Godot 4.8' in said and 'DRIVE choose' in said and 'DRIVE confirm' in said and not re.search('[\u3000-\u9fff\uff00-\uffef]', said), out)
+    check('語言選單上寫的是語言的名字', re.findall('選單=([^\r\n]*)', out) == ['繁體中文', 'English'], out)
+    check('只換語言、沒有安裝：不留下紀錄', rc == 0 and not file.exists(), out)
+    rc, out = en.window([{'wait': 'start'}, *to, {'click': 'Install it for me now'}, {'wait': 'work'}, *shot('en-5-installing.png'), {'wait': 'done|error', 'say': 1}, *looks(root=HOME['dir'], tools=HOME['tools']), *shot('en-6-done.png'), {'detail': 1}, *shot('en-6-done-details.png'), {'exit': 1}])
+    said = '\n'.join(x for x in out.splitlines() if x.startswith('DRIVE done'))
+    check('用英文裝好，記住選的語言，工具接著也用英文', 'iciici Forge is installed, but Claude Code is still missing' in said and file.is_file() and file.read_text('utf-8') == 'en', out)
+    r = subprocess.run([str(en.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=en.app, capture_output=True, env=en.env)
+    got = (r.stdout + r.stderr).decode('utf-8', 'replace')
+    check('裝好後用指令也是英文', r.returncode == 0 and 'Created' in got and not re.search('[\u4e00-\u9fff]', got.replace(str(TMP), '')), got)
+    rc, out = en.run('-Text', '-Lang', 'en', '-Zip', ZIP, input='\nn\n')
+    check('不開視窗也能用 -Lang 換語言', 'Please check. Nothing has been downloaded yet' in out and 'Cancelled. Nothing on your computer was changed.' in out and '繁體中文: install.bat -Text -Lang zh-Hant' in out, out)
+
+
 def safe(f):
     try:
         f()
@@ -293,7 +314,7 @@ try:
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(1 if SHOTS else 3) as ex:              # 截圖是截螢幕，兩個視窗疊在一起會截到別人
-        list(ex.map(safe, (pc_some, pc_none, pc_easy, pc_odd, pc_fail)))
+        list(ex.map(safe, (pc_some, pc_none, pc_easy, pc_odd, pc_english, pc_fail)))
     check('裝了這麼多次，使用者的環境變數跟一開始完全一樣', user_env() == before, '有變，內容不印出來')
 except Exception:
     import traceback

@@ -11,6 +11,8 @@ import argparse, ast, contextlib, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import glb as GLB, model_steps as MS
+import language
+from language import T
 from godot_common import NO_CONSOLE, NOTES, drop_temp, godot_bin, heavy_slot, own_temp, run_godot, run_tree
 
 HERE = Path(__file__).resolve().parent
@@ -33,33 +35,33 @@ def source_violations(path):
     except (SyntaxError, ValueError):
         return []
     bad = []
-    put = lambda node, msg: bad.append(f'第 {node.lineno} 行：{msg}')
+    put = lambda node, msg: bad.append(T('第 {lineno} 行：{msg}', lineno=node.lineno, msg=msg))
     uses_random = seeded = False
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 top = a.name.split('.')[0]
                 if top not in ALLOWED_IMPORTS:
-                    put(n, f'不能 import {a.name}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）')
+                    put(n, T('不能 import {name}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）', name=a.name))
                 uses_random |= top == 'random'
         elif isinstance(n, ast.ImportFrom):
             top = (n.module or '').split('.')[0]
             if top in ('bpy', 'random'):
-                put(n, f'請寫 import {top}，不要用 from {n.module} import …（檢查程式才看得懂用了什麼）')
+                put(n, T('請寫 import {top}，不要用 from {module} import …（檢查程式才看得懂用了什麼）', top=top, module=n.module))
             elif n.level or top not in ALLOWED_IMPORTS:
-                put(n, f'不能 import {n.module or "相對路徑"}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）')
+                put(n, T('不能 import {module}（只能用 bpy、bmesh、mathutils 和純計算的標準函式庫）', module=n.module or T('相對路徑')))
         elif isinstance(n, ast.Name) and (n.id in BANNED_NAMES or (n.id.startswith('__') and n.id != '__name__')):
-            put(n, f'不能用 {n.id}（建模腳本不可以讀寫檔案或動態執行程式）')
+            put(n, T('不能用 {id}（建模腳本不可以讀寫檔案或動態執行程式）', id=n.id))
         elif isinstance(n, ast.Attribute) and (n.attr in BANNED_ATTRS or n.attr.startswith(BANNED_ATTR_PREFIX) or n.attr.startswith('__')):
-            put(n, f'不能用 .{n.attr}（建模腳本不可以讀寫檔案、載入外部素材）')
+            put(n, T('不能用 .{attr}（建模腳本不可以讀寫檔案、載入外部素材）', attr=n.attr))
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('seed', 'Random') \
                 and isinstance(n.func.value, ast.Name) and n.func.value.id == 'random':
             if n.args or n.keywords:
                 seeded = True
             else:
-                put(n, f'random.{n.func.attr}() 要給固定的種子，例如 random.{n.func.attr}(1)')
+                put(n, T('random.{attr}() 要給固定的種子，例如 random.{attr}(1)', attr=n.func.attr))
     if uses_random and not seeded:
-        bad.append('用了 random 卻沒有固定種子：請先 random.seed(數字)，每次做出來的模型才會一樣')
+        bad.append(T('用了 random 卻沒有固定種子：請先 random.seed(數字)，每次做出來的模型才會一樣'))
     return bad
 
 
@@ -70,7 +72,7 @@ def blender_cmd(script='export_model.py'):
         return [os.environ['BLENDER_PY'], str(HERE / 'blender' / script), '--']
     exe = os.environ.get('BLENDER') or shutil.which('blender')
     if not exe:
-        raise SystemExit('找不到 Blender：請設定環境變數 BLENDER')
+        raise SystemExit(T('找不到 Blender：請設定環境變數 BLENDER'))
     return [exe, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(HERE / 'blender' / script), '--']
 
 
@@ -83,10 +85,10 @@ def run_blender(script, args, log_file, mark, what):
         log, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
     log_file.write_text(log, 'utf-8')
     if rc == 124:
-        return [f'Blender 逾時（{BLENDER_TIMEOUT} 秒），已強制結束']
+        return [T('Blender 逾時（{blender_timeout} 秒），已強制結束', blender_timeout=BLENDER_TIMEOUT)]
     if rc or f'{mark}_OK' not in log:
         lines = [l for l in log.splitlines() if l.startswith(f'{mark}_FAIL') or 'Error' in l]
-        return [f'{what}失敗：' + l[:400] for l in lines] or [f'{what}失敗，看 {log_file.name}']
+        return [T('{what}失敗：', what=what) + l[:400] for l in lines] or [T('{what}失敗，看 {name}', what=what, name=log_file.name)]
     return []
 
 
@@ -95,10 +97,10 @@ def export_glb(source, glb, log_file, spec, stage='full', shape=None, home=None)
     glb.unlink(missing_ok=True)
     spec = Path(spec).resolve()
     args = [Path(source).resolve(), glb, spec, stage, Path(home or spec.parent).resolve() / 'inputs', *([Path(shape).resolve() / 'shape.blend'] if shape else [])]
-    return run_blender('export_model.py', args, log_file, 'MODEL', 'Blender 匯出') or ([] if glb.exists() else ['Blender 匯出失敗，看 blender.log'])
+    return run_blender('export_model.py', args, log_file, 'MODEL', T('Blender 匯出')) or ([] if glb.exists() else [T('Blender 匯出失敗，看 blender.log')])
 
 
-HIGH_SHOT = {'name': 'high', 'file': 'high.png', 'describe': '高模和低模並排：左邊兩個是高模，右邊兩個是這次的低模（凹凸是圖片做的；高模自己有凹凸圖片的話也會套用），下面一排是從背後看。都換成灰色，只比形狀和凹凸，左右要看起來一樣'}
+HIGH_SHOT = {'name': 'high', 'file': 'high.png', 'describe': T('高模和低模並排：左邊兩個是高模，右邊兩個是這次的低模（凹凸是圖片做的；高模自己有凹凸圖片的話也會套用），下面一排是從背後看。都換成灰色，只比形狀和凹凸，左右要看起來一樣')}
 
 
 def measure_high(source, spec_file, spec, home, out):
@@ -109,7 +111,7 @@ def measure_high(source, spec_file, spec, home, out):
     else:
         src, which = Path(source).resolve() if spec.get('source') == 'manual' else mine, 'named'
     try:
-        errors = run_blender('check_high.py', [src, which, out / 'high.json', out / 'model.glb', Path(spec_file).resolve(), out / 'high.png'], out / 'high.log', 'HIGH', '高模比對')
+        errors = run_blender('check_high.py', [src, which, out / 'high.json', out / 'model.glb', Path(spec_file).resolve(), out / 'high.png'], out / 'high.log', 'HIGH', T('高模比對'))
         return errors, None if errors else json.loads((out / 'high.json').read_text('utf-8'))
     finally:
         mine.unlink(missing_ok=True)
@@ -126,6 +128,8 @@ class Lab:
         shutil.copytree(HERE / 'godot_lab', self.dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot', 'incoming'))
         (self.dir / 'incoming').mkdir()
         shutil.copy(self.glb, self.dir / 'incoming' / 'model.glb')
+        if language.code != language.HOME:           # 視窗上的操作說明用你選的語言
+            shutil.copy(language.FOLDER / f'{language.code}.json', self.dir / 'words.json')
         if self.shape:
             shutil.copy(self.shape, self.dir / 'incoming' / 'shape.glb')
         return self.dir
@@ -142,7 +146,7 @@ def view(glb, spec, viewport):
             return imp['errors']
         # 視窗跟著這支程式：協調器結束時不關（它用 keep 開這支），但你按「停止」把這支結束掉時，視窗一定會跟著關，不會變成沒人管的視窗
         r = run_tree([godot_bin(), '--path', str(lab), '--resolution', viewport, '--', f'--spec={Path(spec).resolve()}'], **NO_CONSOLE)
-        return [] if r.returncode == 0 else [f'檢視器結束時回傳碼 {r.returncode}：' + (r.stdout + r.stderr).decode('utf-8', 'replace')[-800:]]
+        return [] if r.returncode == 0 else [T('檢視器結束時回傳碼 {returncode}：', returncode=r.returncode) + (r.stdout + r.stderr).decode('utf-8', 'replace')[-800:]]
 
 
 def check_spec(st, spec):
@@ -152,18 +156,18 @@ def check_spec(st, spec):
     tol = c.get('tolerance', 0.05)                               # 程式是照接合規格寫的，模型一定要對得上
     for key in ('bbox_min', 'bbox_max'):
         for ax, v, want in zip('xyz', st[key], c[key]):
-            put(abs(v - want) <= tol, f'接合規格 {key}.{ax} = {v}（要求 {want} ± {tol}）')
+            put(abs(v - want) <= tol, T('接合規格 {key}.{ax} = {v}（要求 {want} ± {tol}）', key=key, ax=ax, v=v, want=want, tol=tol))
     if c.get('collision'):
-        put(st['collision_shapes'] > 0, f"碰撞形狀數 {st['collision_shapes']}（接合規格要求有碰撞）")
-    for key, label in (('size', '尺寸'), ('bbox_min', '包圍盒最小角'), ('bbox_max', '包圍盒最大角')):
+        put(st['collision_shapes'] > 0, T('碰撞形狀數 {collision_shapes}（接合規格要求有碰撞）', collision_shapes=st['collision_shapes']))
+    for key, label in (('size', T('尺寸')), ('bbox_min', T('包圍盒最小角')), ('bbox_max', T('包圍盒最大角'))):
         for ax, v, r in zip('xyz', st[key], checks.get(key) or []):
             if r is not None:
-                put(r[0] <= v <= r[1], f'{label}.{ax} = {v}（要求 {r[0]} ~ {r[1]}）')
-    for key, stat, label in (('max_triangles', 'triangles', '三角形數'), ('max_materials', 'materials', '材質數'), ('max_meshes', 'meshes', '網格數')):
+                put(r[0] <= v <= r[1], T('{label}.{ax} = {v}（要求 {r} ~ {r2}）', label=label, ax=ax, v=v, r=r[0], r2=r[1]))
+    for key, stat, label in (('max_triangles', 'triangles', T('三角形數')), ('max_materials', 'materials', T('材質數')), ('max_meshes', 'meshes', T('網格數'))):
         if key in checks:
-            put(st[stat] <= checks[key], f'{label} {st[stat]}（上限 {checks[key]}）')
-    put(bool(spec.get('views')), f"截圖角度 {len(spec.get('views') or [])} 個（至少要有 1 個，不然沒有截圖可以審查）")
-    put(st['nan_meshes'] == 0, f"含無效頂點的網格數 {st['nan_meshes']}（必須是 0）")
+            put(st[stat] <= checks[key], T('{label} {st}（上限 {checks}）', label=label, st=st[stat], checks=checks[key]))
+    put(bool(spec.get('views')), T('截圖角度 {count} 個（至少要有 1 個，不然沒有截圖可以審查）', count=len(spec.get('views') or [])))
+    put(st['nan_meshes'] == 0, T('含無效頂點的網格數 {nan_meshes}（必須是 0）', nan_meshes=st['nan_meshes']))
     return bad, good
 
 
@@ -202,17 +206,17 @@ def check_steps(spec, m, inputs, lab, shape=None):
     steps, lim, f, st = MS.steps_of(spec), MS.limits(spec), m['facts'], lab['stats']
     bad, good = MS.unselected(steps, f), []
     if not bad:
-        good.append('沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）')
+        good.append(T('沒勾的步驟沒有出現在模型裡（圖片、骨架、動作）'))
     bad += MS.missing(steps, f)
     given = {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in inputs if p.suffix.lower() in MS.IMAGE_EXTS}
     for i in f['images']:
         i['given'] = given.pop(i['sha256'], None)
     if given and 'bake' not in steps:                            # 有勾烘焙的話，圖片可能是拿去烤進另一張圖
-        bad.append(f"提供的圖片沒有用到：{'、'.join(given.values())}")
+        bad.append(T('提供的圖片沒有用到：{values}', values=T('、').join(given.values())))
     parts = [MS.check_uv(lim, m['uv'])] if m['uv'] else []
     parts += [MS.check_images(steps, lim, f, lab.get('textures', {}))] if f['images'] and m['uv'] else []
     if 'rig' in steps:
-        msg = [f"骨頭 {f['bones']} 根（上限 {lim['max_bones']}）"]
+        msg = [T('骨頭 {bones} 根（上限 {max_bones}）', bones=f['bones'], max_bones=lim['max_bones'])]
         parts.append(([], msg) if f['bones'] <= lim['max_bones'] else (msg, []))
         parts.append(MS.check_joints(spec, max(st['size']), lab.get('joints', {}), lab.get('ties', [])))
     if 'anim' in steps:
@@ -228,10 +232,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
     ap.add_argument('--viewport', default='900x700'); ap.add_argument('--view', metavar='GLB')
-    ap.add_argument('--stage', choices=('full', 'shape', 'motion'), default='full', help='full 一次檢查全部；shape 只做外形，另存 shape.blend；motion 接著做動作')
-    ap.add_argument('--home', metavar='資料夾', help='inputs/ 所在的模型資料夾；沒寫就是 --spec 所在的資料夾')
-    ap.add_argument('--high', metavar='BLEND', help='只列出高模裡有什麼，寫進 <out>/high.json')
-    ap.add_argument('--shape', metavar='資料夾', help='只做動作時：通過的外形放在哪裡（model.glb、shape.blend）')
+    ap.add_argument('--stage', choices=('full', 'shape', 'motion'), default='full', help=T('full 一次檢查全部；shape 只做外形，另存 shape.blend；motion 接著做動作'))
+    ap.add_argument('--home', metavar=T('資料夾'), help=T('inputs/ 所在的模型資料夾；沒寫就是 --spec 所在的資料夾'))
+    ap.add_argument('--high', metavar='BLEND', help=T('只列出高模裡有什麼，寫進 <out>/high.json'))
+    ap.add_argument('--shape', metavar=T('資料夾'), help=T('只做動作時：通過的外形放在哪裡（model.glb、shape.blend）'))
     a = ap.parse_args()
     if a.view:
         errors = view(a.view, a.spec, a.viewport)
@@ -239,13 +243,13 @@ def main():
         return 1 if errors else 0
     if a.high and a.out:
         out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
-        errors = run_blender('check_high.py', [Path(a.high).resolve(), 'all', out / 'high.json'], out / 'high.log', 'HIGH', '高模讀取')
+        errors = run_blender('check_high.py', [Path(a.high).resolve(), 'all', out / 'high.json'], out / 'high.log', 'HIGH', T('高模讀取'))
         print('\n'.join(errors))
         return 1 if errors else 0
     if not a.source or not a.out:
-        ap.error('要給 --source 和 --out（或用 --view 開檢視器、--high 看高模）')
+        ap.error(T('要給 --source 和 --out（或用 --view 開檢視器、--high 看高模）'))
     if (a.stage == 'motion') != bool(a.shape):
-        ap.error('--stage motion 要跟 --shape 一起用')
+        ap.error(T('--stage motion 要跟 --shape 一起用'))
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     for old in ('gate-result.json', 'model.glb', 'lab.json', 'textures.json', 'bake.json', 'high.json', 'high.png', 'high.blend'):    # 不能讀到上一次的結果
         (out / old).unlink(missing_ok=True)

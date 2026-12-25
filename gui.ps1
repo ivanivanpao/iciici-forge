@@ -15,7 +15,8 @@ Set-Location -LiteralPath $PSScriptRoot                       # 不管從哪裡�
 $py = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $py)) {
     Write-Host '找不到 .venv。請先依 README 的「安裝」建立虛擬環境。' -ForegroundColor Red
-    Read-Host '按 Enter 關閉'
+    Write-Host 'Can''t find .venv. Please create the virtual environment first, see “Installation” in README.en.md.' -ForegroundColor Red
+    Read-Host '按 Enter 關閉 / Press Enter to close'
     exit 1
 }
 
@@ -23,6 +24,6 @@ if (-not (Test-Path -LiteralPath $py)) {
 $code = $LASTEXITCODE
 if ($code -ne 0) {
     # 出錯時停在這裡，讓你看得到錯誤訊息（右鍵執行時視窗才不會一閃就關掉）
-    Read-Host "介面結束（回傳碼 $code），按 Enter 關閉"
+    Read-Host "介面結束（回傳碼 $code），按 Enter 關閉 / The app has ended (exit code $code), press Enter to close"
 }
 exit $code

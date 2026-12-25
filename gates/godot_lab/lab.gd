@@ -25,6 +25,7 @@ var brightness := 1.0              # 展示畫面的亮度，1 跟新遊戲的�
 var settings_file := "user://show.cfg"      # 記住你調的亮度。在 Godot 自己的使用者資料夾，不在專案裡
 var player: AnimationPlayer        # 模型沒有動作就是 null
 var caption := Label.new()
+var words := {}                    # {中文: 你選的語言}
 var edges: Array[Vector2i] = []
 var edge_rest := PackedFloat32Array()       # 每條邊靜止時的長度
 var edge_points := 0
@@ -707,6 +708,12 @@ func _set_brightness(value: float) -> void:
 	show_env.ambient_light_energy = 0.45 * brightness
 	show_env.background_energy_multiplier = brightness
 
+## 視窗上的字換成你選的語言。words.json 由 model_gate.py 放進來，中文的話沒有這個檔案
+func _t(text: String) -> String:
+	if words.is_empty() and FileAccess.file_exists("res://words.json"):
+		words = JSON.parse_string(FileAccess.get_file_as_string("res://words.json"))
+	return words.get(text, text)
+
 ## 切換展示畫面和檢查畫面
 func _show(on: bool) -> void:
 	show_stage.visible = on
@@ -715,9 +722,9 @@ func _show(on: bool) -> void:
 	human.visible = not on
 	camera.environment = show_env if on else null      # 相機自己的環境會蓋過檢查畫面的灰背景
 	get_viewport().msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_DISABLED
-	var lines := ["展示畫面（Tab：切到檢查畫面）", "左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光", "↑ ↓：亮度（現在 %d%%）　R：陽光和亮度還原" % roundi(brightness * 100)] if on else ["檢查畫面（Tab：切到展示畫面）", "左鍵拖曳：旋轉　滾輪：縮放"]
+	var lines := [_t("展示畫面（Tab：切到檢查畫面）"), _t("左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光"), _t("↑ ↓：亮度（現在 %d%%）　R：陽光和亮度還原") % roundi(brightness * 100)] if on else [_t("檢查畫面（Tab：切到展示畫面）"), _t("左鍵拖曳：旋轉　滾輪：縮放")]
 	if player:
-		lines.append("數字鍵：播放動作　0：停止")
+		lines.append(_t("數字鍵：播放動作　0：停止"))
 		for i in player.get_animation_list().size():
 			lines.append("%d  %s" % [i + 1, player.get_animation_list()[i]])
 	caption.text = "\n".join(lines)

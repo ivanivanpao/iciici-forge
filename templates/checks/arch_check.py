@@ -11,6 +11,13 @@
 import os, re, sys
 from pathlib import Path
 
+sys.path.append(os.environ.get('FORGE_GATES', ''))              # 訊息的翻譯在工具裡；單獨執行這支、找不到工具時就顯示中文
+try:
+    from language import T
+except ImportError:
+    def T(text, /, **values):
+        return text.format(**values) if values else text
+
 RULES = {
     # 分層：左邊資料夾裡的檔案，不准引用右邊這些資料夾
     'forbid': {'core': ('entities', 'systems', 'ui'), 'entities': ('systems', 'ui'), 'systems': ('ui',)},
@@ -58,7 +65,7 @@ def main():
         s.reconfigure(encoding='utf-8')
     root = Path(sys.argv[1] if len(sys.argv) > 1 else '.').resolve()
     if not (root / 'project.godot').is_file():
-        print(f'架構檢查：{root} 不是 Godot 專案（沒有 project.godot）', file=sys.stderr)
+        print(T('架構檢查：{root} 不是 Godot 專案（沒有 project.godot）', root=root), file=sys.stderr)
         return 2
     texts = {}                                    # 相對路徑 → 內容（註解已去掉）
     for dirpath, dirs, files in os.walk(root):
@@ -91,12 +98,11 @@ def main():
     autoloads = {n: p.replace('res://', '') for n, p in autoloads.items()}
     for name, target in RULES['autoloads'].items():
         if autoloads.get(name) != target:
-            problems.append(f'[Autoload] project.godot 的 Autoload「{name}」要指向 res://{target}，現在是 {autoloads.get(name) or "沒有設定"}。關卡靠它執行測試，不能改')
+            problems.append(T('[Autoload] project.godot 的 Autoload「{name}」要指向 res://{target}，現在是 {name2}。關卡靠它執行測試，不能改', name=name, target=target, name2=autoloads.get(name) or T('沒有設定')))
     allowed = {**RULES['autoloads'], **RULES['optional_autoloads']}
     for name, target in autoloads.items():
         if allowed.get(name) != target and name not in RULES['autoloads']:
-            problems.append(f"[Autoload] project.godot 新增了 Autoload「{name}」：只允許 {'、'.join(allowed)}。"
-                            '請改用 signal 或由 main.gd 把物件傳進去；真的需要時，請在報告裡說明，由人類加進 checks/arch_check.py')
+            problems.append(T('[Autoload] project.godot 新增了 Autoload「{name}」：只允許 {allowed}。請改用 signal 或由 main.gd 把物件傳進去；真的需要時，請在報告裡說明，由人類加進 checks/arch_check.py', name=name, allowed=T('、').join(allowed)))
     # 用名稱就能引用的東西：class_name 和 Autoload
     named = dict(autoloads)
     code_only = {}
@@ -109,13 +115,13 @@ def main():
     for r, t in texts.items():
         for m in re.finditer(r'assets[/\\]+models', t):
             if r != RULES['models_entry']:
-                problems.append(f'[模型] {r}:{line(t, m.start())} 直接寫了 assets/models：場景請放 ModelSlot 節點，程式請用 Models.create("名稱")')
+                problems.append(T('[模型] {r}:{t} 直接寫了 assets/models：場景請放 ModelSlot 節點，程式請用 Models.create("名稱")', r=r, t=line(t, m.start())))
         for m in re.finditer(r'RESULT\s+checks|All tests passed', t):
             if r != RULES['result_marker']:
-                problems.append(f'[測試標記] {r}:{line(t, m.start())} 出現測試結果的標記「{m[0]}」：只有 {RULES["result_marker"]} 可以印')
+                problems.append(T('[測試標記] {r}:{t} 出現測試結果的標記「{m}」：只有 {result_marker} 可以印', r=r, t=line(t, m.start()), m=m[0], result_marker=RULES['result_marker']))
         for m in re.finditer(r'res://([^"\'\s:]+)', t):          # 任何地方寫出的路徑都看得出依賴方向，場景檔也算
             if forbidden(r, m[1]):
-                problems.append(f'[分層] {r}:{line(t, m.start())} 引用了 {m[1]}：{layer(r)}/ 不能引用 {layer(m[1])}/（依賴方向見 prompt.md 的「程式架構」）')
+                problems.append(T('[分層] {r}:{t} 引用了 {m}：{r2}/ 不能引用 {m2}/（依賴方向見 prompt.md 的「程式架構」）', r=r, t=line(t, m.start()), m=m[1], r2=layer(r), m2=layer(m[1])))
         if r not in code_only:
             continue
         for m in REF_RE.finditer(t):
@@ -124,13 +130,13 @@ def main():
                 continue
             target = spec[6:] if spec.startswith('res://') else os.path.normpath((Path(r).parent / spec).as_posix()).replace('\\', '/')
             if not spec.startswith('res://') and forbidden(r, target):
-                problems.append(f'[分層] {r}:{line(t, m.start())} 引用了 {target}：{layer(r)}/ 不能引用 {layer(target)}/（依賴方向見 prompt.md 的「程式架構」）')
+                problems.append(T('[分層] {r}:{t} 引用了 {target}：{r2}/ 不能引用 {target2}/（依賴方向見 prompt.md 的「程式架構」）', r=r, t=line(t, m.start()), target=target, r2=layer(r), target2=layer(target)))
             if target in graph:
                 graph[r].append(target)
         for m in re.finditer(r'(?<![\w.])[A-Za-z_]\w*', code_only[r]):
             target = named.get(m[0])
             if target and target != r and forbidden(r, target):
-                problems.append(f'[分層] {r}:{line(t, m.start())} 用到 {m[0]}（{target}）：{layer(r)}/ 不能引用 {layer(target)}/（依賴方向見 prompt.md 的「程式架構」）')
+                problems.append(T('[分層] {r}:{t} 用到 {m}（{target}）：{r2}/ 不能引用 {target2}/（依賴方向見 prompt.md 的「程式架構」）', r=r, t=line(t, m.start()), m=m[0], target=target, r2=layer(r), target2=layer(target)))
         m = re.search(r'^\s*(?:class_name\s+\w+\s+)?extends\s+(\w+)', code_only[r], re.M)
         if m and named.get(m[1]) in graph:
             graph[r].append(named[m[1]])
@@ -151,20 +157,20 @@ def main():
                     cyc = path[path.index(v):]
                     if frozenset(cyc) not in seen:
                         seen.add(frozenset(cyc))
-                        problems.append('[循環引用] ' + ' → '.join([*cyc, cyc[0]]) + '：把共用的部分抽到下層，或改用 signal 溝通')
+                        problems.append(T('[循環引用] ') + ' → '.join([*cyc, cyc[0]]) + T('：把共用的部分抽到下層，或改用 signal 溝通'))
                 elif not state.get(v):
                     state[v] = 1; stack.append((v, iter(graph[v]))); path.append(v)
 
     problems = list(dict.fromkeys(problems))      # 同一行被兩種寫法抓到時只留一筆
     if problems:
-        print(f'架構檢查不通過（{len(problems)} 項）：')
+        print(T('架構檢查不通過（{count} 項）：', count=len(problems)))
         for p in problems[:MAX_SHOW]:
             print('- ' + p)
         if len(problems) > MAX_SHOW:
-            print(f'- ……還有 {len(problems) - MAX_SHOW} 項沒列出')
-        print('（規則在 checks/arch_check.py 開頭的 RULES）')
+            print(T('- ……還有 {x} 項沒列出', x=len(problems) - MAX_SHOW))
+        print(T('（規則在 checks/arch_check.py 開頭的 RULES）'))
         return 1
-    print(f'架構檢查通過（掃描 {len(texts)} 個檔案）')
+    print(T('架構檢查通過（掃描 {count} 個檔案）', count=len(texts)))
     return 0
 
 

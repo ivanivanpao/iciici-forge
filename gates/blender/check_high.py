@@ -10,7 +10,8 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+from language import T
 from high import gaps, load_high, nearest, outer95, sample, trees, tris
 
 args = sys.argv[sys.argv.index('--') + 1:]
@@ -143,7 +144,7 @@ try:
     code = main()
 except Exception:
     traceback.print_exc()
-    print('HIGH_FAIL 高模的檢查出錯', flush=True)
+    print('HIGH_FAIL ' + T('高模的檢查出錯'), flush=True)
     code = 1
 sys.stdout.flush()
 if code:

@@ -13,6 +13,7 @@ import hashlib, html, http.client, json, re, urllib.error, urllib.request
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 from itertools import zip_longest
+from language import T
 from import_model import SIDE_EXTS
 
 AGENT = 'iciici-forge/1.0 (Blender and Godot game asset tool)'       # Poly Haven 的條款要求寫明是哪一個程式
@@ -22,8 +23,7 @@ SF_LICENSES = {'CC0 Public Domain': 'CC0', 'CC Attribution': 'CC BY 4.0'}       
 # Quaternius 自己的授權。條文 v1.0（2026-08-28 版）：可商用、可修改、不用標作者；素材本身不能轉賣或轉送，免費的、改過的也不行。
 # 只核對過這一版；網站換了新版就先不列，看過新的條文再改這裡
 QAL, QAL_URL = 'QAL v1.0', 'https://quaternius.com/license.html'
-QAL_NOTE = ('QAL 授權：可商用、可修改，不用標作者，但不能單獨轉賣或公開模型檔，改過的也一樣。'
-            '遊戲專案如果公開（例如公開的 GitHub），別人就能下載模型檔，可能算轉送，這種專案請改用 CC0 的')
+QAL_NOTE = (T('QAL 授權：可商用、可修改，不用標作者，但不能單獨轉賣或公開模型檔，改過的也一樣。遊戲專案如果公開（例如公開的 GitHub），別人就能下載模型檔，可能算轉送，這種專案請改用 CC0 的'))
 PH_SLUG = re.compile(r'[A-Za-z0-9_-]{1,80}')
 NO_AI = {'noai', 'no-ai'}                                                         # 作者標明不准給 AI 用
 BY_AI = {'createdwithai', 'created-with-ai', 'ai-generated', 'aigenerated'}
@@ -48,7 +48,7 @@ class SameSites(urllib.request.HTTPRedirectHandler):
 def check_url(url):
     u = urlparse(url)
     if u.scheme != 'https' or u.hostname not in HOSTS or u.port not in (None, 443) or u.username:
-        raise ValueError(f'不連這個網址：{url[:200]}')
+        raise ValueError(T('不連這個網址：{url}', url=url[:200]))
 
 
 def fetch(url, limit=20 * 1024 * 1024, timeout=30):
@@ -59,13 +59,13 @@ def fetch(url, limit=20 * 1024 * 1024, timeout=30):
         with urllib.request.build_opener(SameSites).open(req, timeout=timeout) as r:
             data, size = r.read(limit + 1), int(r.headers.get('Content-Length') or 0)
     except urllib.error.HTTPError as e:
-        raise ValueError(f'{urlparse(url).hostname} 回應 {e.code}' + ('（查太多次了，過一陣子再試）' if e.code == 429 else ''))
+        raise ValueError(T('{hostname} 回應 {code}', hostname=urlparse(url).hostname, code=e.code) + (T('（查太多次了，過一陣子再試）') if e.code == 429 else ''))
     except (OSError, http.client.HTTPException) as e:       # HTTPException：傳到一半斷線
-        raise ValueError(f'連不上 {urlparse(url).hostname}：{getattr(e, "reason", None) or e}')
+        raise ValueError(T('連不上 {hostname}：{e}', hostname=urlparse(url).hostname, e=getattr(e, 'reason', None) or e))
     if len(data) < min(size, limit):
-        raise ValueError(f'{urlparse(url).hostname} 傳到一半就斷線了，請再試一次')
+        raise ValueError(T('{hostname} 傳到一半就斷線了，請再試一次', hostname=urlparse(url).hostname))
     if len(data) > limit:
-        raise ValueError(f'{urlparse(url).hostname} 給的檔案太大，沒有下載')
+        raise ValueError(T('{hostname} 給的檔案太大，沒有下載', hostname=urlparse(url).hostname))
     return data
 
 
@@ -73,7 +73,7 @@ def fetch_json(url):
     try:
         return json.loads(fetch(url).decode('utf-8'))
     except UnicodeDecodeError:
-        raise ValueError(f'{urlparse(url).hostname} 的回應看不懂')
+        raise ValueError(T('{hostname} 的回應看不懂', hostname=urlparse(url).hostname))
 
 
 def clean(s, n=120):
@@ -92,14 +92,14 @@ def famous(name, tags, text):
     glued = {re.sub(r'[^a-z0-9]', '', t.lower()) for t in tags}
     hit = next((f for f in FAMOUS if f' {f} ' in words or f.replace(' ', '') in glued), None)
     if hit:
-        return [f'授權可疑：可能是知名作品「{hit}」裡的東西。上傳的人多半沒有權利授權給你，公開的遊戲不要用']
+        return [T('授權可疑：可能是知名作品「{hit}」裡的東西。上傳的人多半沒有權利授權給你，公開的遊戲不要用', hit=hit)]
     if {'fanart', 'fanarts'} & glued or re.search(r'\bfan[ -]?art\b', f'{name} {text}', re.I):
-        return ['授權可疑：作者說這是同人作品（fan art），原作的權利不在他手上']
+        return [T('授權可疑：作者說這是同人作品（fan art），原作的權利不在他手上')]
     return []
 
 
 def candidate(site, key, name, **more):
-    c = {'id': f'{site}:{key}', 'site': site, 'name': clean(name) or '（沒有名稱）', 'author': '', 'license': '', 'url': '', 'faces': None, 'rig': None, 'moves': None, 'clips': None,
+    c = {'id': f'{site}:{key}', 'site': site, 'name': clean(name) or T('（沒有名稱）'), 'author': '', 'license': '', 'url': '', 'faces': None, 'rig': None, 'moves': None, 'clips': None,
          'pack': None, 'formats': [], 'tags': [], 'text': '', 'thumb': None, 'auto': False, 'warns': []}
     c.update(more)
     c['author'], c['text'], c['tags'] = clean(c['author'], 80), clean(c['text'], 300), [clean(t, 40) for t in c['tags'][:25]]
@@ -129,18 +129,18 @@ def find_sketchfab(queries, faces):
                 tags = [str(t.get('slug') or '').lower() for t in m.get('tags') or []]
                 n, clips = whole(m.get('faceCount')), whole(m.get('animationCount'))
                 if label not in SF_LICENSES:                       # 請它只給這兩種，還是自己再核對一次
-                    skip(gone, f'授權不是 CC0 或 CC BY（{clean(label, 40)}）'); continue
+                    skip(gone, T('授權不是 CC0 或 CC BY（{label}）', label=clean(label, 40))); continue
                 if NO_AI & set(tags):
-                    skip(gone, '作者標明不准給 AI 用'); continue
+                    skip(gone, T('作者標明不准給 AI 用')); continue
                 if not m.get('isDownloadable') or m.get('isAgeRestricted') or faces and n and n > faces:
-                    skip(gone, '不能下載、有年齡限制，或面數超過你要的'); continue
+                    skip(gone, T('不能下載、有年齡限制，或面數超過你要的')); continue
                 pics = sorted((i for i in (m.get('thumbnails') or {}).get('images') or [] if i.get('url') and whole(i.get('width'))), key=lambda i: abs(i['width'] - 512))
                 page = str(m.get('viewerUrl') or '')
                 user = m.get('user') or {}
                 out.append(candidate('sketchfab', uid, m.get('name'), author=user.get('displayName') or user.get('username'), license=SF_LICENSES[label],
                                      url=page if re.fullmatch(r'https://sketchfab\.com/3d-models/[\w%-]+', page) else f'https://sketchfab.com/models/{uid}', faces=n, clips=clips,
                                      moves=None if clips is None else clips > 0, rig=True if RIGGED & set(tags) else None, tags=tags, text=m.get('description'), thumb=pics[0]['url'] if pics else None,
-                                     warns=['作者標明是用 AI 做的'] if BY_AI & set(tags) else []))
+                                     warns=[T('作者標明是用 AI 做的')] if BY_AI & set(tags) else []))
     return out, gone
 
 
@@ -159,9 +159,9 @@ def find_polyhaven(queries, faces):
             continue
         n = whole(m.get('polycount'))
         if faces and n and n > faces:
-            skip(gone, '面數超過你要的'); continue
+            skip(gone, T('面數超過你要的')); continue
         if len(out) < 10:
-            out.append(candidate('polyhaven', slug, m.get('name'), author='、'.join(m.get('authors') or {}) or 'Poly Haven', license='CC0', url=f'https://polyhaven.com/a/{slug}', faces=n,
+            out.append(candidate('polyhaven', slug, m.get('name'), author=T('、').join(m.get('authors') or {}) or 'Poly Haven', license='CC0', url=f'https://polyhaven.com/a/{slug}', faces=n,
                                  tags=[str(t) for t in m.get('tags') or []], text=m.get('description'), thumb=m.get('thumbnail_url'), auto=True))
     return out, gone
 
@@ -189,9 +189,9 @@ def find_quaternius(queries, faces):
         if lic == 'QAL':
             terms = fetch(QAL_URL).decode('utf-8', 'replace') if terms is None else terms
             if not re.search(r'\(QAL\)\s*v1\.0(?![\d.])', strip(terms)):
-                skip(gone, f'QAL 的條文跟核對過的 v1.0 不同，請自己看 {QAL_URL}'); continue
+                skip(gone, T('QAL 的條文跟核對過的 v1.0 不同，請自己看 {qal_url}', qal_url=QAL_URL)); continue
         elif lic != 'CC0':
-            skip(gone, f'授權是 {clean(lic, 30)}，不是 CC0 或 QAL' if lic else '查不到授權'); continue
+            skip(gone, T('授權是 {lic}，不是 CC0 或 QAL', lic=clean(lic, 30)) if lic else T('查不到授權')); continue
         anim = info.get('Animated', '')
         moves = True if 'check-solid' in anim else False if 'xmark' in anim else None
         out.append(candidate('quaternius', link, title, author='Quaternius', license=QAL if lic == 'QAL' else 'CC0', warns=[QAL_NOTE] if lic == 'QAL' else [], url=base + link, moves=moves, rig=True if moves or 'rigged' in ' '.join(tags).lower() else None, tags=tags,
@@ -212,15 +212,15 @@ def search(queries, faces=None):
             if g:
                 gone[site] = g
         except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:            # 網站改版，格式跟以前不同，也算沒查成
-            failed[site] = str(e) if type(e) is ValueError else f'網站的資料格式變了（{type(e).__name__}：{e}）'
+            failed[site] = str(e) if type(e) is ValueError else T('網站的資料格式變了（{name}：{e}）', name=type(e).__name__, e=e)
     return found, gone, failed
 
 
 def links(query):
     """不能用程式查的網站：給搜尋連結，由使用者自己看"""
     q = quote(query)
-    return [{'site': 'Kenney', 'url': f'https://kenney.nl/assets?search={q}', 'why': '網站不准 AI 程式讀取。全部是 CC0，大多是低面數'},
-            {'site': 'Fab', 'url': f'https://www.fab.com/search?q={q}', 'why': '服務條款禁止自動抓取。有免費也有付費，授權每個不同，要看商品頁'}]
+    return [{'site': 'Kenney', 'url': f'https://kenney.nl/assets?search={q}', 'why': T('網站不准 AI 程式讀取。全部是 CC0，大多是低面數')},
+            {'site': 'Fab', 'url': f'https://www.fab.com/search?q={q}', 'why': T('服務條款禁止自動抓取。有免費也有付費，授權每個不同，要看商品頁')}]
 
 
 def mix(items, n):
@@ -247,23 +247,23 @@ def download(item, out):
     """下載 Poly Haven 的模型（.gltf 和貼圖，1k 版），逐個核對 md5，回傳 .gltf 的位置。其他網站要登入或自己選檔，不能用"""
     slug = item['id'].partition(':')[2]
     if item['site'] != 'polyhaven' or not PH_SLUG.fullmatch(slug):
-        raise ValueError(f"{SITES[item['site']]} 的檔案要你自己下載：{item['url']}")
+        raise ValueError(T('{sites} 的檔案要你自己下載：{url}', sites=SITES[item['site']], url=item['url']))
     try:
         sizes = fetch_json(f'https://api.polyhaven.com/files/{slug}')['gltf']
         main = (sizes.get('1k') or sizes[min(sizes, key=lambda k: int(k.rstrip('k')))])['gltf']
         files = {f'{slug}.gltf': main, **(main.get('include') or {})}
         total = sum(int(f['size']) for f in files.values())
     except (KeyError, TypeError, AttributeError, ValueError) as e:
-        raise ValueError(f'查不到可以下載的檔案：{e}')
+        raise ValueError(T('查不到可以下載的檔案：{e}', e=e))
     if total > 300 * 1024 * 1024:
-        raise ValueError('檔案超過 300 MB，沒有下載')
+        raise ValueError(T('檔案超過 300 MB，沒有下載'))
     for name, f in files.items():
         p = Path(unquote(name))
         if p.is_absolute() or p.drive or '..' in p.parts or ':' in name or p.suffix.lower() not in ('.gltf', *SIDE_EXTS):
-            raise ValueError(f'檔案的名稱不對，沒有下載：{clean(name)}')
+            raise ValueError(T('檔案的名稱不對，沒有下載：{name}', name=clean(name)))
         data = fetch(f['url'], int(f['size']), 120)
         if hashlib.md5(data).hexdigest() != f['md5']:
-            raise ValueError(f'{p.name} 下載到的內容跟網站寫的不同，請再試一次')
+            raise ValueError(T('{name} 下載到的內容跟網站寫的不同，請再試一次', name=p.name))
         (out / p).parent.mkdir(parents=True, exist_ok=True)
         (out / p).write_bytes(data)
     return out / f'{slug}.gltf'

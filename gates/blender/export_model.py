@@ -13,7 +13,8 @@ import json, runpy, sys, traceback
 from pathlib import Path
 import bpy
 from mathutils import Matrix
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+from language import T
 import bake_mark
 from high import drop_high, high_objects, load_high
 
@@ -53,19 +54,19 @@ def problems():
     bad, meshes = [], [o for o in bpy.context.scene.objects if o.type == 'MESH']
     visible = [o for o in meshes if not is_collision(o)]
     if not visible:
-        bad.append('場景裡沒有可見的網格')
+        bad.append(T('場景裡沒有可見的網格'))
     for o in meshes:
         if any(abs(s - 1) > 1e-3 for s in o.scale):
-            bad.append(f'{o.name}：縮放沒有套用（Ctrl+A > Scale）')
+            bad.append(T('{name}：縮放沒有套用（Ctrl+A > Scale）', name=o.name))
         if not is_collision(o) and not any(s.material for s in o.material_slots):
-            bad.append(f'{o.name}：沒有材質')
+            bad.append(T('{name}：沒有材質', name=o.name))
         if len(o.data.polygons) == 0:
-            bad.append(f'{o.name}：沒有任何面')
+            bad.append(T('{name}：沒有任何面', name=o.name))
     if steps is not None:
         for m in {s.material for o in visible for s in o.material_slots if s.material}:
             lost = lost_nodes(m)
             if lost:
-                bad.append(f"材質 {m.name}：節點花紋（{'、'.join(lost)}）匯出後會不見，要先烘焙成圖片，或改用單純的顏色")
+                bad.append(T('材質 {name}：節點花紋（{lost}）匯出後會不見，要先烘焙成圖片，或改用單純的顏色', name=m.name, lost=T('、').join(lost)))
     if 'rig' in (steps or {}) and stage != 'shape':
         for o in visible:
             rig = armature_of(o)
@@ -74,9 +75,9 @@ def problems():
                 deform = {g.index for g in o.vertex_groups if g.name in bones}
                 loose = sum(not any(g.group in deform and g.weight > 0 for g in v.groups) for v in o.data.vertices)
                 if loose:
-                    bad.append(f'{o.name}：有 {loose} 個點沒有跟著任何骨頭（沒有權重），動起來會留在原地')
+                    bad.append(T('{name}：有 {loose} 個點沒有跟著任何骨頭（沒有權重），動起來會留在原地', name=o.name, loose=loose))
             elif not (o.parent and o.parent.type == 'ARMATURE' and o.parent_type == 'BONE'):
-                bad.append(f'{o.name}：沒有綁到骨架（要有 Armature 修改器和權重，或把物件的父層設成某根骨頭）')
+                bad.append(T('{name}：沒有綁到骨架（要有 Armature 修改器和權重，或把物件的父層設成某根骨頭）', name=o.name))
     return sorted(set(bad), key=bad.index)
 
 
@@ -84,13 +85,13 @@ def settle_high():
     """高模用完了：AI 腳本做的另存一份，然後從場景拿掉。回傳不能拿掉的原因"""
     high = high_objects()
     if 'high' not in steps:
-        return [f"沒有勾「高模」，卻有 {len(high)} 個名稱是 High- 開頭的物件（{'、'.join(o.name for o in high)}）"] if high else []
+        return [T('沒有勾「高模」，卻有 {count} 個名稱是 High- 開頭的物件（{high}）', count=len(high), high=T('、').join((o.name for o in high)))] if high else []
     if steps['high'] == 'script' and stage != 'motion':
         if not high:
-            return ['勾了「高模」，場景裡卻沒有名稱是 High- 開頭的網格']
+            return [T('勾了「高模」，場景裡卻沒有名稱是 High- 開頭的網格')]
         out.parent.mkdir(parents=True, exist_ok=True)
         bpy.data.libraries.write(str(out.with_name('high.blend')), set(high))
-    bad = [f'{o.name}：修改器 {m.name} 用到高模 {t.name}，匯出前高模會拿掉，請先套用這個修改器' for o in bpy.context.scene.objects if o not in high for m in o.modifiers
+    bad = [T('{name}：修改器 {name2} 用到高模 {name3}，匯出前高模會拿掉，請先套用這個修改器', name=o.name, name2=m.name, name3=t.name) for o in bpy.context.scene.objects if o not in high for m in o.modifiers
            for t in (getattr(m, 'target', None), getattr(m, 'object', None), getattr(m, 'auxiliary_target', None)) if t in high]
     if not bad:
         drop_high()
@@ -156,7 +157,7 @@ def run_script(func):
     bake_mark.install()
     ns = runpy.run_path(str(src), run_name='model')
     if func not in ns:
-        raise RuntimeError(f'{src.name} 裡沒有 {func}()')
+        raise RuntimeError(T('{name} 裡沒有 {func}()', name=src.name, func=func))
     ns[func]()
 
 
@@ -179,7 +180,7 @@ def main():
     bpy.context.view_layer.update()
     bad = bad or problems()
     if bad:
-        print('MODEL_FAIL ' + '；'.join(bad), flush=True)
+        print('MODEL_FAIL ' + T('；').join(bad), flush=True)
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
     if stage == 'shape':
@@ -201,7 +202,7 @@ try:
     code = main()
 except Exception:
     traceback.print_exc()
-    print('MODEL_FAIL 建模腳本出錯', flush=True)
+    print('MODEL_FAIL ' + T('建模腳本出錯'), flush=True)
     code = 1
 sys.stdout.flush()
 if code:

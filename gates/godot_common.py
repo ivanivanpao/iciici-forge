@@ -5,6 +5,7 @@
 """
 import contextlib, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+from language import T
 
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
 ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
@@ -45,7 +46,7 @@ def heavy_slot():
 def godot_bin():
     exe = os.environ.get('GODOT') or shutil.which('godot')
     if not exe:
-        raise SystemExit('找不到 Godot：請設定環境變數 GODOT（Windows 用檔名帶 _console 的執行檔）')
+        raise SystemExit(T('找不到 Godot：請設定環境變數 GODOT（Windows 用檔名帶 _console 的執行檔）'))
     return exe
 
 
@@ -132,7 +133,7 @@ class Leash:
         self.job = k.CreateJobObjectW(None, None)
         ok = self.job and k.SetInformationJobObject(self.job, 9, ctypes.byref(info), ctypes.sizeof(info)) and k.AssignProcessToJobObject(self.job, int(p._handle))
         if not ok and p.poll() is None:          # 已經自己結束的綁不了，沒關係
-            print(f'注意：程式 {p.pid} 綁不住（Windows 錯誤 {ctypes.get_last_error()}），工具被強制結束時它可能留在背景', file=sys.stderr, flush=True)
+            print(T('注意：程式 {pid} 綁不住（Windows 錯誤 {get_last_error}），工具被強制結束時它可能留在背景', pid=p.pid, get_last_error=ctypes.get_last_error()), file=sys.stderr, flush=True)
 
     def close(self):
         if self.job:
@@ -230,7 +231,7 @@ def run_godot(project, args, log_file, *a, **kw):
     r = run_godot_once(project, args, log_file, *a, **kw)
     if r['rc'] == HEAP_CRASH and '--import' in args:
         shutil.copyfile(log_file, Path(log_file).with_suffix('.crash.log'))
-        NOTES.append(f'Godot 匯入時自己當掉（回傳碼 {HEAP_CRASH}），已重試一次。當掉那次的紀錄在 {Path(log_file).stem}.crash.log')
+        NOTES.append(T('Godot 匯入時自己當掉（回傳碼 {heap_crash}），已重試一次。當掉那次的紀錄在 {stem}.crash.log', heap_crash=HEAP_CRASH, stem=Path(log_file).stem))
         r = run_godot_once(project, args, log_file, *a, **kw)
     return r
 
@@ -249,17 +250,17 @@ def run_godot_once(project, args, log_file, must_see=None, window=False, timeout
         text, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         text, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124
-        errors.append(f'逾時（{timeout} 秒），已強制結束')
+        errors.append(T('逾時（{timeout} 秒），已強制結束', timeout=timeout))
     text = ANSI_RE.sub('', text)
     Path(log_file).parent.mkdir(parents=True, exist_ok=True)
     Path(log_file).write_text(text, 'utf-8')
     if rc not in (0, 124):
-        errors.append(f'回傳碼 {rc}')
+        errors.append(T('回傳碼 {rc}', rc=rc))
     skip = [re.compile(p) for p in ignore]
     for m in ERROR_RE.finditer(text):
         line = m.group(0).strip()
         if not any(p.search(line) for p in skip) and line not in errors:
             errors.append(line[:400])
     if must_see and not re.search(must_see, text):
-        errors.append(f'log 裡找不到預期的標記：{must_see}（可能根本沒跑起來）')
+        errors.append(T('log 裡找不到預期的標記：{must_see}（可能根本沒跑起來）', must_see=must_see))
     return {'ok': not errors, 'errors': errors, 'log': text, 'rc': rc}

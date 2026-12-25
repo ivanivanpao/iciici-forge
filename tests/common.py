@@ -21,6 +21,8 @@ SB = TMP / 'sb'                                             # 工具副本
 PJ = SB / 'projects' / 't'                                  # 副本裡的測試專案
 GAME = PJ / 'game'
 LOG = TMP / 'fake-log.jsonl'      # 假 claude 的呼叫紀錄；放在副本外面，否則會被「保護檔案」機制當成偷改而還原
+os.environ['FORGE_LANG'] = 'zh-Hant'                         # 測試比對中文訊息，不管這台電腦選了什麼語言
+os.environ['FORGE_LANG_FILE'] = str(TMP / 'language.txt')    # 選的語言也記在自己的檔案
 os.environ['FORGE_TOOLS'] = str(TMP / 'tools')                # 一律用環境變數指定的 Godot、Blender，測試才換得掉（run_tests.py 已經填好）
 os.environ['FORGE_SOFTWARE'] = str(TMP / 'software.json')    # 軟體的紀錄也用自己的，不讀、不改這台電腦的
 results = []
@@ -137,7 +139,7 @@ def make_game(dst):
 SB.mkdir(parents=True)
 for _f in ('orchestrator.py', 'update.py', 'release.json', 'install.ps1'):
     shutil.copy(REAL / _f, SB)
-for _d in ('gates', 'agents', 'templates', 'gui'):
+for _d in ('gates', 'agents', 'templates', 'gui', 'lang'):
     shutil.copytree(REAL / _d, SB / _d, ignore=shutil.ignore_patterns('__pycache__', '.godot'))
 shutil.copytree(REAL / 'docs' / 'images', SB / 'docs' / 'images')      # 風格的示範圖，介面會用到
 _fake = SB / 'fake'; _fake.mkdir()

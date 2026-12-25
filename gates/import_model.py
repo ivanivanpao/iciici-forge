@@ -8,6 +8,7 @@
 import argparse, json, re, shutil
 from pathlib import Path
 from urllib.parse import unquote
+from language import T
 from model_gate import run_blender
 
 EXTS = ('.glb', '.gltf', '.fbx', '.obj', '.blend')                                     # 可以匯入的模型檔
@@ -21,12 +22,12 @@ def collect_gltf(src, work):
         d = json.loads(src.read_text('utf-8-sig'))
         uris = [x['uri'] for k in ('buffers', 'images') for x in d.get(k) or [] if x.get('uri') and not x['uri'].startswith('data:')]
     except (ValueError, AttributeError, TypeError, KeyError):
-        return None, [f'{src.name} 不是正確的 .gltf']
+        return None, [T('{name} 不是正確的 .gltf', name=src.name)]
     miss, base = [], src.parent.resolve()
     for uri in dict.fromkeys(uris):
         rel = Path(unquote(uri).replace('\\', '/'))
         if rel.is_absolute() or rel.drive or '..' in rel.parts or ':' in str(rel):
-            return None, [f'{src.name} 要讀資料夾外面的檔案（{uri}），沒有匯入']
+            return None, [T('{name} 要讀資料夾外面的檔案（{uri}），沒有匯入', name=src.name, uri=uri)]
         f = next((p for p in (base / rel, base / rel.name) if p.is_file()), None)
         if not f:
             miss.append(rel.name); continue
@@ -34,7 +35,7 @@ def collect_gltf(src, work):
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, to)
     if miss:
-        return None, [f"{src.name} 還需要這些檔案，請跟它一起選（或放在同一個資料夾）：{'、'.join(miss)}"]
+        return None, [T('{name} 還需要這些檔案，請跟它一起選（或放在同一個資料夾）：{miss}', name=src.name, miss=T('、').join(miss))]
     shutil.copyfile(src, work / 'model.gltf')
     return work / 'model.gltf', []
 
@@ -61,9 +62,9 @@ def main():
         work = out / 'gltf'; work.mkdir(exist_ok=True)
         src, errors = collect_gltf(src, work)
     elif src.suffix.lower() == '.obj':
-        notes = [f'沒有找到 {n}，顏色和貼圖不會進來。要的話跟 .obj 一起選，再匯入一次' for n in missing_mtl(src)]
+        notes = [T('沒有找到 {n}，顏色和貼圖不會進來。要的話跟 .obj 一起選，再匯入一次', n=n) for n in missing_mtl(src)]
     if not errors:
-        errors = run_blender('import_model.py', [src, out / 'model.blend', out / 'model.json', Path(a.options).resolve()], out / 'import.log', 'IMPORT', '匯入')
+        errors = run_blender('import_model.py', [src, out / 'model.blend', out / 'model.json', Path(a.options).resolve()], out / 'import.log', 'IMPORT', T('匯入'))
         errors = [e.partition('IMPORT_FAIL ')[2] for e in errors if 'IMPORT_FAIL ' in e] or errors          # 說得出原因的，只留那一句
     if not errors:
         r = json.loads((out / 'model.json').read_text('utf-8'))

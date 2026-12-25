@@ -17,7 +17,8 @@ from urllib.parse import unquote
 import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+from language import T
 import fewer
 from high import PREFIX
 
@@ -105,11 +106,11 @@ def load_blend(path):
     came = [s for s in want.scenes if s]
     objects = list(dict.fromkeys(o for s in came for o in s.objects))
     if any(i.library for k in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images) for i in k):
-        raise ValueError('這個 .blend 有連結到別的 .blend 檔的東西。請先在 Blender 選「物件 > 關係 > 變成本地」（Make Local > All）再存檔')
+        raise ValueError(T('這個 .blend 有連結到別的 .blend 檔的東西。請先在 Blender 選「物件 > 關係 > 變成本地」（Make Local > All）再存檔'))
     if any(o.instance_type != 'NONE' for o in objects):
-        raise ValueError('這個 .blend 有「實例」（Instance）物件。請先在 Blender 選「物件 > 套用 > 使實例變為真實」（Make Instances Real）再存檔')
+        raise ValueError(T('這個 .blend 有「實例」（Instance）物件。請先在 Blender 選「物件 > 套用 > 使實例變為真實」（Make Instances Real）再存檔'))
     if len(came) > 1:
-        notes.append(f'檔案裡有 {len(came)} 個場景，全部的物件都匯入了')
+        notes.append(T('檔案裡有 {count} 個場景，全部的物件都匯入了', count=len(came)))
     for o in objects:
         if o.name not in bpy.context.scene.collection.objects:
             bpy.context.scene.collection.objects.link(o)
@@ -123,7 +124,7 @@ def load_blend(path):
         if not any(s.users() or s.target_id_type == 'OBJECT' and s.name_display in names for s in a.slots):
             lost.append(a.name); bpy.data.actions.remove(a)
     if lost:
-        notes.append(f"這些動作不是給場景裡會動的物件的，沒有匯入：{'、'.join(lost)}。要的話，先在 Blender 把它指定給骨架再存檔")
+        notes.append(T('這些動作不是給場景裡會動的物件的，沒有匯入：{lost}。要的話，先在 Blender 把它指定給骨架再存檔', lost=T('、').join(lost)))
     bpy.context.view_layer.update()
 
 
@@ -138,7 +139,7 @@ def drop_code():
             if d.driver.type == 'SCRIPTED' and not d.driver.is_simple_expression:
                 b.animation_data.drivers.remove(d); n += 1
     if n:
-        notes.append(f'拿掉了檔案裡夾帶的 {n} 段腳本，沒有執行')
+        notes.append(T('拿掉了檔案裡夾帶的 {n} 段腳本，沒有執行', n=n))
 
 
 def flatten():
@@ -280,7 +281,7 @@ def fit(v, moving):
     if opt.get('height'):
         now = float((hi - lo).max() if opt.get('by') == 'longest' else hi[2] - lo[2])
         if now < 1e-6:
-            raise ValueError('這個模型沒有高度（是平的），請改成用「最長的一邊」設定大小')
+            raise ValueError(T('這個模型沒有高度（是平的），請改成用「最長的一邊」設定大小'))
         s = opt['height'] / now
     if opt.get('place'):
         move = -np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]]) * s
@@ -288,11 +289,11 @@ def fit(v, moving):
     if moving and (abs(s - 1) > 1e-6 or any(abs(x - 1) > 1e-4 for o in scene_objects() for x in (*o.scale, *o.matrix_parent_inverse.to_scale()))):
         bake_scale(s)
         if np.abs(points() - v * s).max() > 0.005 * float((hi - lo).max()) * s:
-            raise ValueError('這個會動的模型，縮放寫得太複雜，套用後形狀會跑掉。請先在 Blender 把每個物件的縮放套用好（Ctrl+A > Scale），再匯入一次')
+            raise ValueError(T('這個會動的模型，縮放寫得太複雜，套用後形狀會跑掉。請先在 Blender 把每個物件的縮放套用好（Ctrl+A > Scale），再匯入一次'))
     if moving:
         move_tops(move); settle_rigs()
         if np.abs(points() - (v * s + move)).max() > 0.005 * float((hi - lo).max()) * s:
-            raise ValueError('這個會動的模型，結構太複雜，搬到地板中間之後形狀會跑掉。請先在 Blender 把骨架和網格的位置套用好，再匯入一次；或取消「底部放到地板、置中」')
+            raise ValueError(T('這個會動的模型，結構太複雜，搬到地板中間之後形狀會跑掉。請先在 Blender 把骨架和網格的位置套用好，再匯入一次；或取消「底部放到地板、置中」'))
     else:
         for o in meshes():
             o.data.transform(m @ Matrix.Scale(s, 4))
@@ -308,13 +309,13 @@ def fix_materials():
         grey.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.5, .5, .5, 1)
         for o in bare:
             o.data.materials.clear(); o.data.materials.append(grey)
-        notes.append(f'{len(bare)} 個網格沒有材質，補上灰色')
+        notes.append(T('{count} 個網格沒有材質，補上灰色', count=len(bare)))
     lost = [i for i in bpy.data.images if i.source in ('FILE', 'TILED') and not i.packed_file and not Path(bpy.path.abspath(i.filepath, library=i.library)).is_file()]
     if lost:
         for t in [m.node_tree for m in bpy.data.materials if m.node_tree] + list(bpy.data.node_groups):
             for n in [n for n in t.nodes if n.type == 'TEX_IMAGE' and n.image in lost]:
                 t.nodes.remove(n)
-        notes.append(f"找不到這些貼圖，模型上不會有：{'、'.join(sorted({Path(i.filepath.replace(chr(92), '/')).name or i.name for i in lost}))}。找到檔案的話，跟模型一起選，再匯入一次")
+        notes.append(T('找不到這些貼圖，模型上不會有：{x}。找到檔案的話，跟模型一起選，再匯入一次', x=T('、').join(sorted({Path(i.filepath.replace(chr(92), '/')).name or i.name for i in lost}))))
         for i in lost:
             bpy.data.images.remove(i)
     bpy.data.orphans_purge(do_recursive=True)
@@ -324,17 +325,17 @@ def fix_materials():
         if top and not opt.get('faces') and max(w, h) > top:
             k = top / max(w, h)
             i.scale(max(1, round(w * k)), max(1, round(h * k))); i.pack()
-            small.append(f'{i.name}（原本 {w}×{h}）')
+            small.append(T('{name}（原本 {w}×{h}）', name=i.name, w=w, h=h))
         elif not i.packed_file:
             i.pack()
     if small:
-        notes.append(f"貼圖超過上限，縮小到 {top}：{'、'.join(small)}。要更清楚的話，先在 spec.json 的 checks.max_texture 調高上限，再匯入一次")
+        notes.append(T('貼圖超過上限，縮小到 {top}：{small}。要更清楚的話，先在 spec.json 的 checks.max_texture 調高上限，再匯入一次', top=top, small=T('、').join(small)))
 
 
 def add_collision(v):
     """用 70 個方向上最外面的點包成一個凸的外形，面數很少"""
     if (v.max(0) - v.min(0)).min() < 1e-3:
-        notes.append('模型是平的，沒有加碰撞外形'); return False
+        notes.append(T('模型是平的，沒有加碰撞外形')); return False
     n = 64
     z = 1 - 2 * (np.arange(n) + .5) / n; a = np.arange(n) * math.pi * (3 - math.sqrt(5)); r = np.sqrt(1 - z * z)
     ways = np.concatenate([np.stack([r * np.cos(a), r * np.sin(a), z], 1), np.eye(3), -np.eye(3)])
@@ -346,7 +347,7 @@ def add_collision(v):
     bmesh.ops.delete(b, geom=[g for g in {*r_['geom_interior'], *r_['geom_unused']} if isinstance(g, bmesh.types.BMVert)], context='VERTS')
     mesh = bpy.data.meshes.new(COLLISION); b.to_mesh(mesh); b.free()
     if not mesh.polygons:
-        notes.append('碰撞外形做不出來，沒有加'); return False
+        notes.append(T('碰撞外形做不出來，沒有加')); return False
     bpy.context.scene.collection.objects.link(bpy.data.objects.new(COLLISION, mesh))
     return True
 
@@ -385,12 +386,12 @@ def clean_clips():
         a.name, a.use_fake_user = name, True
         out_[name] = {'seconds': round(float(a.frame_range[1] - a.frame_range[0]) / fps, 3), 'loop': loop}
         if name != old:
-            renamed[name] = f'動作「{old}」改名成 {name}'
+            renamed[name] = T('動作「{old}」改名成 {name}', old=old, name=name)
     keep = opt.get('clips')
     if keep is not None:
         miss = [n for n in keep if n not in out_]
         if miss:
-            raise ValueError(f"檔案裡沒有這些動作：{'、'.join(miss)}。有的是：{'、'.join(out_) or '沒有任何動作'}")
+            raise ValueError(T('檔案裡沒有這些動作：{miss}。有的是：{out}', miss=T('、').join(miss), out=T('、').join(out_) or T('沒有任何動作')))
         drop_clips([n for n in out_ if n not in keep])
         out_ = {n: v for n, v in out_.items() if n in keep}
     notes.extend(t for n, t in renamed.items() if n in out_)
@@ -429,7 +430,7 @@ def main():
             bpy.data.objects.remove(o)
         ready = []
     if not any(o.data.polygons for o in meshes() if not is_hit(o)):
-        raise ValueError('這個檔案裡沒有模型（沒有任何面）')
+        raise ValueError(T('這個檔案裡沒有模型（沒有任何面）'))
     bones = sum(len(o.data.bones) for o in scene_objects() if o.type == 'ARMATURE')
     faces = opt.get('faces')
     moving = not faces and bool(bones or bpy.data.actions)
@@ -447,10 +448,10 @@ def main():
     count = lambda objects: sum(len(p.vertices) - 2 for o in objects for p in o.data.polygons)
     high = count(visible) if faces else 0
     if faces and high < opt['times'] * faces:
-        raise ValueError(f"原本只有 {high} 個三角形，要是目標（{faces}）的 {opt['times']} 倍以上才適合重做。請填 {high // opt['times']} 以下；差不了多少的話，直接匯入、調高上限比較好")
+        raise ValueError(T('原本只有 {high} 個三角形，要是目標（{faces}）的 {times} 倍以上才適合重做。請填 {x} 以下；差不了多少的話，直接匯入、調高上限比較好', high=high, faces=faces, times=opt['times'], x=high // opt['times']))
     size = float((v.max(0) - v.min(0)).max())
     if not opt.get('height') and not 0.02 <= size <= 50:
-        notes.append(f'最長的一邊是 {size:.3g} 公尺，檔案的單位可能不對。填上實際的大小，再匯入一次')
+        notes.append(T('最長的一邊是 {size:.3g} 公尺，檔案的單位可能不對。填上實際的大小，再匯入一次', size=size))
     colored = any(n.type == 'BSDF_PRINCIPLED' and n.inputs['Base Color'].links for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes) or bool(faces) and colors(visible) > 1
     if faces and not opt.get('ai'):
         low, colored = fewer.make(faces, opt['max_texture'], opt['max_high_distance'], opt['name'], notes)
@@ -458,7 +459,7 @@ def main():
         v = np.array([p.co for p in low.data.vertices])
     hit = bool(ready) and not faces                          # 本來就有的直接用，不再加一個
     if hit:
-        notes.append('檔案裡本來就有碰撞外形，直接用它')
+        notes.append(T('檔案裡本來就有碰撞外形，直接用它'))
     else:
         hit = bool(opt.get('collision')) and not moving and not opt.get('ai') and add_collision(v)
     r = {'min': [round(float(x), 4) for x in v.min(0)], 'max': [round(float(x), 4) for x in v.max(0)], 'meshes': len(visible),
@@ -477,7 +478,7 @@ except ValueError as e:
     print('IMPORT_FAIL ' + str(e).replace('\n', ' '), flush=True); code = 1
 except Exception:
     traceback.print_exc()
-    print(f'IMPORT_FAIL Blender 讀不了 {src.name}，檔案可能壞了，或是 Blender 不支援的版本', flush=True)
+    print('IMPORT_FAIL ' + T('Blender 讀不了 {name}，檔案可能壞了，或是 Blender 不支援的版本', name=src.name), flush=True)
     code = 1
 sys.stdout.flush()
 if code:

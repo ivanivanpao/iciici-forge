@@ -12,10 +12,10 @@ TMP = _tmp.resolve() / '測試 資料夾'; TMP.mkdir()                         #
 SYS = Path(os.environ['SystemRoot'])
 (TMP / 'temp').mkdir()
 os.environ.update(LOCALAPPDATA=str(TMP / 'local'), USERPROFILE=str(TMP / 'home'), HOME=str(TMP / 'home'), TEMP=str(TMP / 'temp'), TMP=str(TMP / 'temp'), FORGE_TOOLS=str(TMP / 'tools'),
-                  PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
+                  FORGE_LANG='zh-Hant', PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
 os.environ['PSModuleAnalysisCachePath'] = str(TMP / 'ps-cache')            # 不然 PowerShell 找不到使用者的資料夾，會把快取寫在目前的資料夾
 os.environ['PATH'] = os.pathsep.join(map(str, (SYS / 'System32', SYS, SYS / 'System32' / 'WindowsPowerShell' / 'v1.0')))      # 這台真的 Git、Claude Code 都看不到
-for v in ('GODOT', 'BLENDER', 'GUT_DIR', 'FORGE_SOFTWARE', 'FORGE_WINDOW', 'FORGE_FAKE_PC', 'FORGE_REPO', 'CLAUDE_CODE_GIT_BASH_PATH'):
+for v in ('GODOT', 'BLENDER', 'GUT_DIR', 'FORGE_SOFTWARE', 'FORGE_WINDOW', 'FORGE_FAKE_PC', 'FORGE_REPO', 'FORGE_LANG_FILE', 'CLAUDE_CODE_GIT_BASH_PATH'):
     os.environ.pop(v, None)
 import tempfile
 tempfile.tempdir = str(TMP / 'temp')
@@ -124,7 +124,7 @@ def release_info(ver, godot='4.8', blender='5.3.1', python=None):
 def tree(name, ver, more=(), drop=(), req='', **kw):
     """做一份「某個版本的工具」：真的程式，加上這個版本不一樣的檔案"""
     d = TMP / name; d.mkdir()
-    for x in ('orchestrator.py', 'update.py', 'install.ps1', 'install.bat', 'gui.bat', 'gates', 'gui', 'agents', 'templates'):
+    for x in ('orchestrator.py', 'update.py', 'install.ps1', 'install.bat', 'gui.bat', 'gates', 'gui', 'agents', 'templates', 'lang'):
         (shutil.copytree if (REAL / x).is_dir() else shutil.copy)(REAL / x, d / x)
     for p in list(d.rglob('__pycache__')):
         shutil.rmtree(p)

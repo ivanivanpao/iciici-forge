@@ -9,6 +9,7 @@
 import argparse, json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+from language import T
 from godot_common import NOTES, ERROR_RE, NO_CONSOLE, heavy_slot, run_godot, run_tree
 
 PRESET = 'Windows Desktop'
@@ -20,14 +21,14 @@ def preset_errors(game):
     try:
         text = (game / 'export_presets.cfg').read_text('utf-8')
     except OSError:
-        return ['遊戲資料夾沒有 export_presets.cfg（可以從 templates/game/ 複製）']
+        return [T('遊戲資料夾沒有 export_presets.cfg（可以從 templates/game/ 複製）')]
     for sec in re.split(r'(?m)^\[preset\.\d+\]\s*$', text)[1:]:
         if re.search(rf'(?m)^name="{PRESET}"', sec):
             m = re.search(r'(?m)^exclude_filter="([^"]*)"', sec)
             have = {x.strip() for x in (m[1] if m else '').split(',')}
             miss = [x for x in MUST_EXCLUDE if x not in have]
-            return [f"export_presets.cfg 的 exclude_filter 少了：{'、'.join(miss)}。測試用的檔案不能放進正式版"] if miss else []
-    return [f'export_presets.cfg 裡沒有名稱是 {PRESET} 的匯出設定']
+            return [T('export_presets.cfg 的 exclude_filter 少了：{miss}。測試用的檔案不能放進正式版', miss=T('、').join(miss))] if miss else []
+    return [T('export_presets.cfg 裡沒有名稱是 {preset} 的匯出設定', preset=PRESET)]
 
 
 def run_exe(exe, log, more=()):
@@ -37,13 +38,13 @@ def run_exe(exe, log, more=()):
     try:
         r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, cwd=exe.parent, **NO_CONSOLE)
         if r.returncode:
-            errors.append(f'回傳碼 {r.returncode}')
+            errors.append(T('回傳碼 {returncode}', returncode=r.returncode))
     except subprocess.TimeoutExpired:
-        errors.append('逾時（120 秒），已強制結束')
+        errors.append(T('逾時（120 秒），已強制結束'))
     text = log.read_text('utf-8', 'replace') if log.exists() else ''
     errors += dict.fromkeys(m.group(0).strip()[:400] for m in ERROR_RE.finditer(text))
     if 'BOOT_OK' not in text:
-        errors.append('log 裡找不到 BOOT_OK（遊戲沒有正常啟動）')
+        errors.append(T('log 裡找不到 BOOT_OK（遊戲沒有正常啟動）'))
     return {'ok': not errors, 'errors': errors}
 
 
@@ -53,7 +54,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--game', required=True); ap.add_argument('--out', required=True); ap.add_argument('--name', required=True)
     ap.add_argument('--pack', action='store_true')
-    ap.add_argument('--sounds', action='store_true', help='這個遊戲有音效功能')
+    ap.add_argument('--sounds', action='store_true', help=T('這個遊戲有音效功能'))
     a = ap.parse_args()
     more = ['--', '--silent'] if a.sounds else []           # 開一次確認時不真的播聲音：Godot 關閉時聲音還在播，會印出錯誤訊息（見 core/sounds.gd）
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
@@ -63,23 +64,23 @@ def main():
 
     def step(name, r):
         res['steps'].append({'name': name, 'ok': r['ok']})
-        res['errors'] += [f'{name}：{e}' for e in r['errors']]
+        res['errors'] += [T('{name}：{e}', name=name, e=e) for e in r['errors']]
         return r['ok']
 
     def export():
         r = run_godot(game, ['--export-pack' if a.pack else '--export-release', PRESET, str(target)], out / 'export.log', timeout=900)
         if re.search(r'export template', r['log'], re.I) and not target.exists():
-            r['errors'].insert(0, '找不到 Godot 的匯出範本。請開啟 Godot，在「編輯器 > 管理匯出範本」下載跟你的 Godot 同版本的範本，再試一次')
+            r['errors'].insert(0, T('找不到 Godot 的匯出範本。請開啟 Godot，在「編輯器 > 管理匯出範本」下載跟你的 Godot 同版本的範本，再試一次'))
         elif r['ok'] and not target.exists():
-            r['errors'].append('Godot 沒有回報錯誤，但也沒有產生檔案')
+            r['errors'].append(T('Godot 沒有回報錯誤，但也沒有產生檔案'))
         r['ok'] = not r['errors']
         return r
 
     bad = preset_errors(game)
-    if step('匯出設定', {'ok': not bad, 'errors': bad}) \
-            and step('匯入', run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
-            and step('匯出', export()):
-        step('開一次匯出的遊戲', run_godot(out, ['--main-pack', str(target), '--quit-after', '120', *more], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log', more))
+    if step(T('匯出設定'), {'ok': not bad, 'errors': bad}) \
+            and step(T('匯入'), run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
+            and step(T('匯出'), export()):
+        step(T('開一次匯出的遊戲'), run_godot(out, ['--main-pack', str(target), '--quit-after', '120', *more], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log', more))
     res['ok'] = not res['errors']
     res['notes'] = NOTES
     (out / 'export-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')

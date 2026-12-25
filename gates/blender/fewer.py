@@ -4,6 +4,7 @@
 """
 import bmesh, bpy
 import numpy as np
+from language import T
 from high import PREFIX, gaps, outer95, trees, tris
 
 COLOR_NODES = {'BSDF_PRINCIPLED': 'Base Color', 'EMISSION': 'Color', 'BACKGROUND': 'Color', 'BSDF_DIFFUSE': 'Color'}      # 材質的顏色寫在哪個節點的哪一格
@@ -11,10 +12,10 @@ COLOR_NODES = {'BSDF_PRINCIPLED': 'Base Color', 'EMISSION': 'Color', 'BACKGROUND
 
 def reduce(high, faces, size, name):
     """全部的高模合成一份新的網格，減到不超過 faces 個三角形。UV 接縫兩側的點先接起來，減面才不會裂開"""
-    mesh, start, V, T = bpy.data.meshes.new(name), 0, [], []
+    mesh, start, V, F = bpy.data.meshes.new(name), 0, [], []
     for _, v, t, _ in tris(high):
-        V.append(v); T.append(t + start); start += len(v)
-    mesh.from_pydata(np.concatenate(V).tolist(), [], np.concatenate(T).tolist())
+        V.append(v); F.append(t + start); start += len(v)
+    mesh.from_pydata(np.concatenate(V).tolist(), [], np.concatenate(F).tolist())
     low = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(low)
     clean(mesh, size * 1e-5)
@@ -30,7 +31,7 @@ def reduce(high, faces, size, name):
         if len(low.data.polygons) >= now:
             break
     if not 4 <= len(low.data.polygons) <= faces:
-        raise ValueError(f'這個模型太碎，自動減面減不到 {faces} 個三角形（減到 {len(low.data.polygons)} 個就停了）。請改用「由 AI 重做線條」，或把數字調高')
+        raise ValueError(T('這個模型太碎，自動減面減不到 {faces} 個三角形（減到 {count} 個就停了）。請改用「由 AI 重做線條」，或把數字調高', faces=faces, count=len(low.data.polygons)))
     bpy.ops.object.shade_smooth()
     return low
 
@@ -131,14 +132,14 @@ def make(faces, pixels, limit, name, notes):
     away = distance(high, low)
     off = max(outer95(*a) for a in away) / size                                            # 跟 check_high.py 一樣，只算外面看得到的
     if off > limit:
-        notes.append(f'減面之後跟原本差 {off:.1%}（上限 {limit:.1%}），檢查不會過。請把三角形數量調高，或改用「由 AI 重做線條」')
+        notes.append(T('減面之後跟原本差 {off:.1%}（上限 {limit:.1%}），檢查不會過。請把三角形數量調高，或改用「由 AI 重做線條」', off=off, limit=limit))
     far = min(max(float(max(d.max() for d, _ in away)) * 1.3, size * .01), size * .05)
     m = bpy.data.materials.new(name); m.use_nodes = True
     low.data.materials.append(m)
     nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     b.inputs['Roughness'].default_value, b.inputs['Metallic'].default_value, lost = surface(high)
     if lost:
-        notes.append('原本的粗糙度、金屬度貼圖和透明的部分帶不過來，整個模型用同一個粗糙度，都不透明')
+        notes.append(T('原本的粗糙度、金屬度貼圖和透明的部分帶不過來，整個模型用同一個粗糙度，都不透明'))
     bump = bpy.data.images.new(f'{name}_normal', pixels, pixels, is_data=True)
     t = bake(high, low, bump, 'NORMAL', far); bump.pack()
     n = nt.nodes.new('ShaderNodeNormalMap')

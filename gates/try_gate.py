@@ -13,6 +13,7 @@
 import argparse, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+from language import T
 from godot_common import heavy_slot, run_godot
 
 RESULT_RE = re.compile(r'^RESULT checks=(\d+) failures=(\d+)', re.M)
@@ -25,11 +26,11 @@ def once(game, name, mode, log):
     measured = [l[3:].strip() for l in lines if l.startswith('量到：')]
     fails = [l[6:] for l in lines if l.startswith('FAIL: ')]
     m = RESULT_RE.search(r['log'])
-    errors = [e for e in r['errors'] if not (e == '回傳碼 1' and m)]           # 情境沒過時，測試驅動本來就回傳 1
+    errors = [e for e in r['errors'] if not (e == T('回傳碼 {rc}', rc=1) and m)]           # 情境沒過時，測試驅動本來就回傳 1
     if errors or not m or m[1] == '0':
-        return 'broken', measured, errors + fails or ['情境沒有做任何檢查']
+        return 'broken', measured, errors + fails or [T('情境沒有做任何檢查')]
     if not measured:
-        return 'broken', [], ['沒有印出「量到：」開頭的實際數字']
+        return 'broken', [], [T('沒有印出「量到：」開頭的實際數字')]
     return ('passes' if m[2] == '0' else 'fails'), measured, fails
 
 

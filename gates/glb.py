@@ -2,6 +2,7 @@
 量的是最後要發布的那一份，建模腳本影響不到"""
 import hashlib, json, math, struct
 from pathlib import Path
+from language import T
 
 GRID = 256                                   # 量 UV 重疊用的格子：把整張圖切成 256×256 格
 STRETCH = 3                                  # 一個面在圖上被拉長超過幾倍，才算變形
@@ -13,7 +14,7 @@ def load(path):
     """回傳 (JSON 內容, 二進位區塊)"""
     b = Path(path).read_bytes()
     if b[:4] != b'glTF':
-        raise ValueError(f'{Path(path).name} 不是 .glb 檔')
+        raise ValueError(T('{name} 不是 .glb 檔', name=Path(path).name))
     n = struct.unpack_from('<I', b, 12)[0]
     return json.loads(b[20:20 + n]), b[28 + n:]
 
@@ -38,7 +39,7 @@ def images(j, blob):
         v = j['bufferViews'][i['bufferView']] if 'bufferView' in i else None
         data = blob[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']] if v else b''
         w, h = image_size(data)
-        out.append({'name': i.get('name') or f'圖片 {n}', 'sha256': hashlib.sha256(data).hexdigest(), 'width': w, 'height': h, 'data': data})
+        out.append({'name': i.get('name') or T('圖片 {n}', n=n), 'sha256': hashlib.sha256(data).hexdigest(), 'width': w, 'height': h, 'data': data})
     return out
 
 
@@ -74,7 +75,7 @@ def facts(path):
             'colored': any('color' in textures(j, m) for m in j.get('materials', [])),
             'bumpy': any('normal' in textures(j, m) for m in j.get('materials', [])),
             'bones': len({k for s in j.get('skins', []) for k in s['joints']}),
-            'clips': {a.get('name') or f'動作 {n}': max((j['accessors'][s['input']]['max'][0] for s in a['samplers']), default=0.0) for n, a in enumerate(j.get('animations', []), 1)}}
+            'clips': {a.get('name') or T('動作 {n}', n=n): max((j['accessors'][s['input']]['max'][0] for s in a['samplers']), default=0.0) for n, a in enumerate(j.get('animations', []), 1)}}
 
 
 def look(path):

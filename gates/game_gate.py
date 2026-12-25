@@ -11,6 +11,7 @@
 import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+from language import T
 from godot_common import NOTES, heavy_slot, run_godot, run_tree
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
@@ -20,16 +21,16 @@ def load_shots(game, spec):
     """讀鏡頭清單，回傳 (截圖清單, 錯誤清單)"""
     try:
         shots = json.loads(spec.read_text('utf-8-sig'))['shots']
-        bad = [f'第 {i} 筆的 {k} 沒寫或格式不對' for i, s in enumerate(shots, 1) for k in ('name', 'scenario')
+        bad = [T('第 {i} 筆的 {k} 沒寫或格式不對', i=i, k=k) for i, s in enumerate(shots, 1) for k in ('name', 'scenario')
                if not (isinstance(s.get(k), str) and SHOT_NAME_RE.match(s[k]))]
     except OSError:
-        return [], [f'找不到鏡頭清單 {spec.name}']
+        return [], [T('找不到鏡頭清單 {name}', name=spec.name)]
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        return [], [f'鏡頭清單 {spec.name} 格式不對，要是 {{"shots": [{{"name": …, "scenario": …, "describe": …}}]}}：{type(e).__name__}: {e}']
+        return [], [T('鏡頭清單 {name} 格式不對，要是 {{"shots": [{{"name": …, "scenario": …, "describe": …}}]}}：{name2}: {e}', name=spec.name, name2=type(e).__name__, e=e)]
     names = [s.get('name') for s in shots]
     if len(set(names)) != len(names):
-        bad.append('截圖名稱重複')
-    return shots, bad or ([] if shots else ['沒有任何截圖，視覺審查者沒有東西可以看'])
+        bad.append(T('截圖名稱重複'))
+    return shots, bad or ([] if shots else [T('沒有任何截圖，視覺審查者沒有東西可以看')])
 
 
 SOUND_CALL_RE = re.compile(r'\bSounds\s*\.\s*(play|play_at|play_music|stop|count)\s*\(\s*')
@@ -46,27 +47,27 @@ def sound_problems(game):
         if r.startswith(('addons/', '.godot/', '.git/', 'build/', 'assets/audio/')) or r in ('core/sounds.gd', 'core/test_driver.gd'):
             continue
         if f.suffix.lower() in ('.wav', '.ogg', '.mp3'):
-            bad.append(f'{r}：音檔不能自己放進遊戲，要先加進音效清單並發布')
+            bad.append(T('{r}：音檔不能自己放進遊戲，要先加進音效清單並發布', r=r))
         if f.suffix not in ('.gd', '.tscn', '.tres'):
             continue
         text = f.read_text('utf-8', errors='replace')
         text = strip_gd(text) if f.suffix == '.gd' else text
         at = lambda i: f"{r}:{text.count(chr(10), 0, i) + 1}"
         for m in SOUND_BYPASS_RE.finditer(text):
-            bad.append(f'{at(m.start())} 出現 {m[0]}：聲音只能用 Sounds.play("名稱")、Sounds.play_at("名稱", 位置)、Sounds.play_music("名稱")')
+            bad.append(T('{start} 出現 {m}：聲音只能用 Sounds.play("名稱")、Sounds.play_at("名稱", 位置)、Sounds.play_music("名稱")', start=at(m.start()), m=m[0]))
         if f.suffix != '.gd':
             continue
         for m in re.finditer(r'(?<![\w.])Sounds\b(?!\s*\.\s*\w)', strip_gd(text, strings=True)):
-            bad.append(f'{at(m.start())} 不能把 Sounds 存進變數或傳出去，請直接寫 Sounds.play("名稱")')
+            bad.append(T('{start} 不能把 Sounds 存進變數或傳出去，請直接寫 Sounds.play("名稱")', start=at(m.start())))
         for m in SOUND_CALL_RE.finditer(text):
             n = re.compile(r'(["\'])(\w+)\1\s*[,)]').match(text, m.end())
             if not n:
-                bad.append(f'{at(m.start())} Sounds.{m[1]}( 後面要直接寫音效名稱的字串，不能用變數或算出來的')
+                bad.append(T('{start} Sounds.{m}( 後面要直接寫音效名稱的字串，不能用變數或算出來的', start=at(m.start()), m=m[1]))
             elif n[2] not in names:
-                bad.append(f'{at(m.start())} 音效清單裡沒有「{n[2]}」。清單上有：{"、".join(sorted(names)) or "（空的）"}')
+                bad.append(T('{start} 音效清單裡沒有「{n}」。清單上有：{names}', start=at(m.start()), n=n[2], names=T('、').join(sorted(names)) or T('（空的）')))
             elif m[1] in ('play', 'play_at', 'play_music') and not r.startswith(('test/', 'acceptance/')):
                 used.add(n[2])
-    return bad + [f'音效清單上的「{n}」沒有用到' for n in sorted(names - used)]
+    return bad + [T('音效清單上的「{n}」沒有用到', n=n) for n in sorted(names - used)]
 
 
 def main():
@@ -75,11 +76,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--game', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--models', choices=('placeholder', 'real'), required=True)
-    ap.add_argument('--shots-spec', help='鏡頭清單的位置，預設是遊戲資料夾的 shots.json')
+    ap.add_argument('--shots-spec', help=T('鏡頭清單的位置，預設是遊戲資料夾的 shots.json'))
     ap.add_argument('--viewport', default='1280x720')
     ap.add_argument('--no-shots', action='store_true')
-    ap.add_argument('--extra', help='自訂檢查的清單檔（JSON，一串指令），在遊戲資料夾裡執行')
-    ap.add_argument('--sounds', action='store_true', help='這個遊戲有音效功能：多檢查程式怎麼用音效')
+    ap.add_argument('--extra', help=T('自訂檢查的清單檔（JSON，一串指令），在遊戲資料夾裡執行'))
+    ap.add_argument('--sounds', action='store_true', help=T('這個遊戲有音效功能：多檢查程式怎麼用音效'))
     a = ap.parse_args()
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -89,7 +90,7 @@ def main():
 
     def step(name, r):
         res['steps'].append({'name': name, 'ok': r['ok']})
-        res['errors'] += [f'{name}：{e}' for e in r['errors']]
+        res['errors'] += [T('{name}：{e}', name=name, e=e) for e in r['errors']]
         return r['ok']
 
     def scenario(name, extra=(), window=False, label=None):
@@ -102,50 +103,50 @@ def main():
     def unit():
         tests = list((game / 'test' / 'unit').rglob('test_*.gd'))
         if not tests:
-            return {'ok': False, 'errors': ['test/unit/ 裡沒有任何測試']}
+            return {'ok': False, 'errors': [T('test/unit/ 裡沒有任何測試')]}
         r = run_godot(game, ['-d', '-s', 'addons/gut/gut_cmdln.gd', '-gdir=res://test/unit', '-ginclude_subdirs', '-gexit'],
                       out / 'unit.log', r'All tests passed')
         m = re.search(r'^Scripts\s+(\d+)', r['log'], re.M)       # GUT 載入失敗的測試檔會被跳過，要核對實際跑了幾個檔
         if not m or int(m.group(1)) < len(tests):
-            r['errors'].append(f"有 {len(tests)} 個測試檔，實際只跑了 {m.group(1) if m else 0} 個")
+            r['errors'].append(T('有 {count} 個測試檔，實際只跑了 {x} 個', count=len(tests), x=m.group(1) if m else 0))
             r['ok'] = False
         return r
 
     def extra(cmd):
         try:
-            r = run_tree(cmd, 600, cwd=game, shell=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8'))
-            return {'ok': r.returncode == 0, 'errors': [] if r.returncode == 0 else [(r.stdout + r.stderr).strip()[-2500:] or f'回傳碼 {r.returncode}']}
+            r = run_tree(cmd, 600, cwd=game, shell=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8', FORGE_GATES=str(Path(__file__).resolve().parent)))
+            return {'ok': r.returncode == 0, 'errors': [] if r.returncode == 0 else [(r.stdout + r.stderr).strip()[-2500:] or T('回傳碼 {returncode}', returncode=r.returncode)]}
         except subprocess.TimeoutExpired:
-            return {'ok': False, 'errors': ['逾時（600 秒）']}
+            return {'ok': False, 'errors': [T('逾時（600 秒）')]}
 
     for cmd in json.loads(Path(a.extra).read_text('utf-8')) if a.extra else []:
-        step('自訂檢查', extra(cmd))
+        step(T('自訂檢查'), extra(cmd))
     if a.sounds:
         try:
             bad = sound_problems(game)
         except (OSError, ValueError) as e:
-            bad = [f'讀不到 assets/audio/sounds.json：{e}']
-        step('音效用法', {'ok': not bad, 'errors': bad})
+            bad = [T('讀不到 assets/audio/sounds.json：{e}', e=e)]
+        step(T('音效用法'), {'ok': not bad, 'errors': bad})
     names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')})
-    ok = step('匯入', run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
-        and step('開機', run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK')) \
-        and step('全部腳本可編譯', scenario('__compile_all__')) \
-        and step('單元測試', unit())
+    ok = step(T('匯入'), run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
+        and step(T('開機'), run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK')) \
+        and step(T('全部腳本可編譯'), scenario('__compile_all__')) \
+        and step(T('單元測試'), unit())
     if ok and not names:
-        ok = step('情境測試', {'ok': False, 'errors': ['沒有任何情境（acceptance/ 或 test/scenarios/）']})
+        ok = step(T('情境測試'), {'ok': False, 'errors': [T('沒有任何情境（acceptance/ 或 test/scenarios/）')]})
     if ok:
-        ok = all([step(f'情境 {n}', scenario(n)) for n in names])
+        ok = all([step(T('情境 {n}', n=n), scenario(n)) for n in names])
     if ok and not a.no_shots:
         shots, bad = load_shots(game, Path(a.shots_spec).resolve() if a.shots_spec else game / 'shots.json')
         if bad:
-            step('截圖', {'ok': False, 'errors': bad}); shots = []
+            step(T('截圖'), {'ok': False, 'errors': bad}); shots = []
         for s in shots:
             png = out / (s['name'] + '.png')
             png.unlink(missing_ok=True)
             r = scenario(s['scenario'], [f'--shot={png}'], window=True, label='shot-' + s['name'])
             if r['ok'] and not png.exists():
-                r = {'ok': False, 'errors': ['沒有產生截圖']}
-            if step(f"截圖 {s['name']}", r):
+                r = {'ok': False, 'errors': [T('沒有產生截圖')]}
+            if step(T('截圖 {name}', name=s['name']), r):
                 res['shots'].append({'name': s['name'], 'file': png.name, 'describe': s.get('describe', '')})
     res['ok'] = not res['errors']
     res['notes'] = NOTES

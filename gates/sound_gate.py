@@ -9,6 +9,7 @@
 import argparse, json, math, re, shutil, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+from language import T
 from godot_common import NOTES, drop_temp, heavy_slot, own_temp, run_godot
 
 EXTS = ('.wav', '.ogg', '.mp3')
@@ -25,13 +26,13 @@ def judge(m, kind):
     lo, hi = LENGTH[kind]; errors = []
     db = 20 * math.log10(m['peak']) if m['peak'] > 0 else -120.0
     if not lo <= m['length'] <= hi:
-        errors.append(f"長度 {m['length']:.2f} 秒，{'短音效' if kind == 'sfx' else '音樂'}要在 {lo} 到 {hi} 秒之間")
+        errors.append(T('長度 {length:.2f} 秒，{x}要在 {lo} 到 {hi} 秒之間', length=m['length'], x=T('短音效') if kind == 'sfx' else T('音樂'), lo=lo, hi=hi))
     if db < SILENT_DB:
-        errors.append(f'幾乎沒有聲音（最大音量 {db:.0f} dB）')
+        errors.append(T('幾乎沒有聲音（最大音量 {db:.0f} dB）', db=db))
     elif m['lead'] > LEAD[kind]:
-        errors.append(f"開頭有 {m['lead']:.2f} 秒沒有聲音，最多 {LEAD[kind]} 秒。請剪掉")
+        errors.append(T('開頭有 {lead:.2f} 秒沒有聲音，最多 {lead2} 秒。請剪掉', lead=m['lead'], lead2=LEAD[kind]))
     if m['clipped'] > MAX_CLIPPED:
-        errors.append(f"破音：有 {m['clipped'] * 100:.1f}% 的聲音頂到最大音量。請把原檔調小聲再輸出")
+        errors.append(T('破音：有 {x:.1f}% 的聲音頂到最大音量。請把原檔調小聲再輸出', x=m['clipped'] * 100))
     return errors, round(db, 1)
 
 
@@ -45,9 +46,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     res = {'ok': False, 'errors': [], 'length': None, 'peak_db': None}
     if src.suffix.lower() not in EXTS:
-        res['errors'] = [f"格式只收 {'、'.join(EXTS)}"]
+        res['errors'] = [T('格式只收 {exts}', exts=T('、').join(EXTS))]
     elif src.stat().st_size > MAX_BYTES:
-        res['errors'] = [f'檔案太大（{src.stat().st_size / 1e6:.0f} MB，最多 {MAX_BYTES / 1024 / 1024:.0f} MB）。音樂請改用 .ogg']
+        res['errors'] = [T('檔案太大（{x:.0f} MB，最多 {x2:.0f} MB）。音樂請改用 .ogg', x=src.stat().st_size / 1000000.0, x2=MAX_BYTES / 1024 / 1024)]
     else:
         tmp = own_temp('flow-gate-')
         try:
@@ -65,7 +66,7 @@ def main():
                 res['errors'], res['peak_db'] = judge(m, a.kind)
                 res.update({k: round(m[k], 4) for k in ('length', 'clipped', 'lead')})
             else:
-                res['errors'] = ['Godot 讀不出這個音檔，可能壞掉了，或副檔名跟內容不符：' + '；'.join(r['errors'])[:800]]
+                res['errors'] = [T('Godot 讀不出這個音檔，可能壞掉了，或副檔名跟內容不符：') + T('；').join(r['errors'])[:800]]
         finally:
             drop_temp(tmp)
     res['ok'] = not res['errors']; res['notes'] = NOTES

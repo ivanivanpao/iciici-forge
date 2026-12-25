@@ -6,6 +6,7 @@
 """
 import argparse, json
 from pathlib import Path
+from language import T
 from model_gate import run_blender
 
 FILE = 'person.json'
@@ -17,19 +18,19 @@ START = {'gender': 'male', 'age': 25, 'height': 1.72, 'muscle': 0.55, 'weight': 
 def recipe_problems(r):
     """person.json 寫錯的地方。素材的名稱要進 Blender 才查得到"""
     if not isinstance(r, dict):
-        return [f'{FILE} 最外層要是物件 {{…}}']
-    bad = [f'{FILE} 缺少 {k}' for k in START if k not in r] + [f"{FILE} 沒有「{k}」這一項，可以寫的是 {'、'.join(START)}" for k in r if k not in START]
+        return [T('{file} 最外層要是物件 {{…}}', file=FILE)]
+    bad = [T('{file} 缺少 {k}', file=FILE, k=k) for k in START if k not in r] + [T('{file} 沒有「{k}」這一項，可以寫的是 {start}', file=FILE, k=k, start=T('、').join(START)) for k in r if k not in START]
     if bad:
         return bad
     num = lambda v, a, b: isinstance(v, (int, float)) and not isinstance(v, bool) and a <= v <= b
     text = lambda v: isinstance(v, str) and v.strip()
-    rules = (('gender', r['gender'] in ('male', 'female'), '只能寫 male（男）或 female（女）'), ('age', num(r['age'], 18, 90), '要是 18 到 90（素材的衣服是大人的尺寸）'),
-             ('height', num(r['height'], 1.4, 2.1), '是身高，要是 1.4 到 2.1 公尺'), ('muscle', num(r['muscle'], 0, 1), '要是 0 到 1（0.5 是普通）'), ('weight', num(r['weight'], 0, 1), '要是 0 到 1（0.5 是普通）'),
+    rules = (('gender', r['gender'] in ('male', 'female'), T('只能寫 male（男）或 female（女）')), ('age', num(r['age'], 18, 90), T('要是 18 到 90（素材的衣服是大人的尺寸）')),
+             ('height', num(r['height'], 1.4, 2.1), T('是身高，要是 1.4 到 2.1 公尺')), ('muscle', num(r['muscle'], 0, 1), T('要是 0 到 1（0.5 是普通）')), ('weight', num(r['weight'], 0, 1), T('要是 0 到 1（0.5 是普通）')),
              ('race', isinstance(r['race'], dict) and r['race'] and set(r['race']) <= {'asian', 'caucasian', 'african'} and all(num(v, 0, 1) for v in r['race'].values()) and sum(r['race'].values()) > 0,
-              '是臉型的比例，例如 {"asian": 1} 或 {"asian": 0.5, "caucasian": 0.5}，可以寫 asian、caucasian、african'),
-             ('skin', text(r['skin']), '要寫一種皮膚的名稱'), ('clothes', isinstance(r['clothes'], list) and r['clothes'] and all(map(text, r['clothes'])), '要是名稱的清單，至少一件'),
-             *((k, r[k] is None or text(r[k]), '要寫名稱，不要的話寫 null') for k in ('hair', 'eyebrows', 'eyelashes', 'eye_color')))
-    return [f'{FILE} 的 {k} {why}' for k, ok, why in rules if not ok]
+              T('是臉型的比例，例如 {"asian": 1} 或 {"asian": 0.5, "caucasian": 0.5}，可以寫 asian、caucasian、african')),
+             ('skin', text(r['skin']), T('要寫一種皮膚的名稱')), ('clothes', isinstance(r['clothes'], list) and r['clothes'] and all(map(text, r['clothes'])), T('要是名稱的清單，至少一件')),
+             *((k, r[k] is None or text(r[k]), T('要寫名稱，不要的話寫 null')) for k in ('hair', 'eyebrows', 'eyelashes', 'eye_color')))
+    return [T('{file} 的 {k} {why}', file=FILE, k=k, why=why) for k, ok, why in rules if not ok]
 
 
 def main():
@@ -38,7 +39,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     args = [out / 'person.json', Path(a.recipe).resolve(), out / 'high.blend'] if a.recipe else [out / 'list.json']
-    errors = run_blender('person.py', args, out / 'person.log', 'PERSON', '產生人物')
+    errors = run_blender('person.py', args, out / 'person.log', 'PERSON', T('產生人物'))
     errors = [e.partition('PERSON_FAIL ')[2] for e in errors if 'PERSON_FAIL ' in e] or errors          # 說得出原因的，只留那一句
     (out / 'errors.json').write_text(json.dumps(errors, ensure_ascii=False), 'utf-8')
     return 1 if errors else 0

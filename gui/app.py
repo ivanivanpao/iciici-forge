@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ICON = ROOT / 'gui' / 'brand' / 'icon.ico'
+sys.path.insert(0, str(ROOT / 'gates'))
+from language import T
 TITLE = 'iciici Forge'
 APP_ID = 'iciici.Forge'                      # Windows 工作列靠它認出視窗和捷徑是同一個程式，才不會顯示成 Python
 DATA = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'iciici-forge'
@@ -42,8 +44,8 @@ def ask(text, style=OK_CANCEL | WARN, owner=None):
 
 def use_browser(why):
     """獨立視窗不能用時，說明原因，改用瀏覽器開。開 gui.bat 而不是在背景開：看得到指令視窗，才知道怎麼關掉"""
-    print('獨立視窗打不開：' + why, flush=True)
-    if ask(f'獨立視窗打不開：{why}\n\n按「確定」先改用瀏覽器開啟。會多一個黑色視窗，關掉它就會結束介面。'):
+    print(T('獨立視窗打不開：') + why, flush=True)
+    if ask(T('獨立視窗打不開：{why}\n\n按「確定」先改用瀏覽器開啟。會多一個黑色視窗，關掉它就會結束介面。', why=why)):
         subprocess.Popen(['cmd', '/c', r'.\gui.bat'], cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
@@ -63,7 +65,7 @@ class Single:
         k.SetEvent(self.call)
         got = k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.answer, self.lock), False, 15000)
         if got == 0x102:                     # 等了 15 秒都沒有回應
-            ask('iciici Forge 已經開著，但沒有回應。\n\n請先關掉原本的視窗；關不掉的話，用工作管理員結束它再開一次。', STOP_ICON)
+            ask(T('iciici Forge 已經開著，但沒有回應。\n\n請先關掉原本的視窗；關不掉的話，用工作管理員結束它再開一次。'), STOP_ICON)
         return got in (1, 0x81)
 
     def listen(self, show):
@@ -264,7 +266,7 @@ class App:
 
     def ready(self, _, args):
         if not args.IsSuccess:
-            self.failed = f'WebView2 啟動失敗（{args.InitializationException.Message}）'
+            self.failed = T('WebView2 啟動失敗（{message}）', message=args.InitializationException.Message)
             self.ok = True
             return self.form.Close()
         core = self.form.webview.CoreWebView2
@@ -322,7 +324,7 @@ class App:
         self.resized()
 
     def crashed(self, *_):
-        print('網頁當掉了，重新載入', flush=True)
+        print(T('網頁當掉了，重新載入'), flush=True)
         self.bare.full(False); self.bare.set(False)
         self.form.webview.CoreWebView2.Reload()
 
@@ -347,7 +349,7 @@ class App:
                     from Microsoft.VisualBasic import Interaction
                     args.ResultText = Interaction.InputBox(args.Message, TITLE, args.DefaultText)       # 按取消是空的，網頁把空的當成取消
                     args.Accept()
-                elif ask(args.Message if kind != 'Beforeunload' else '有還沒存的修改，重新整理後會不見。要繼續嗎？', 0 if kind == 'Alert' else OK_CANCEL, self.hwnd):
+                elif ask(args.Message if kind != 'Beforeunload' else T('有還沒存的修改，重新整理後會不見。要繼續嗎？'), 0 if kind == 'Alert' else OK_CANCEL, self.hwnd):
                     args.Accept()
             finally:
                 later.Complete()
@@ -389,14 +391,14 @@ class App:
             dirty = self.js("typeof unsaved === 'function' && unsaved()")
             text = []
             if jobs:
-                text.append('還有工作正在跑：\n' + '\n'.join('・' + j['cmd'] for j in jobs) +
-                            '\n\n現在關閉會停止它，這一輪做到一半的結果會留在紀錄裡。想讓它做完，請按「取消」，把視窗縮到最小就好。')
+                text.append(T('還有工作正在跑：\n') + '\n'.join('・' + j['cmd'] for j in jobs) +
+                            T('\n\n現在關閉會停止它，這一輪做到一半的結果會留在紀錄裡。想讓它做完，請按「取消」，把視窗縮到最小就好。'))
             if dirty is not False:
-                text.append('有還沒存的修改，關閉後會不見。' if dirty else '介面沒有回應，可能有還沒存的修改。')
-            if text and not ask('\n\n'.join(text) + '\n\n確定要關閉嗎？', OK_CANCEL | WARN | SECOND, self.hwnd):
+                text.append(T('有還沒存的修改，關閉後會不見。') if dirty else T('介面沒有回應，可能有還沒存的修改。'))
+            if text and not ask('\n\n'.join(text) + T('\n\n確定要關閉嗎？'), OK_CANCEL | WARN | SECOND, self.hwnd):
                 return
             if self.server.running_jobs():
-                self.win.set_title(TITLE + '（正在停止工作，請稍等…）')
+                self.win.set_title(TITLE + T('（正在停止工作，請稍等…）'))
                 self.js("document.body.inert = true; document.body.style.opacity = .4", 1)
             self.server.stop_all()
             self.ok = True
@@ -414,11 +416,11 @@ def missing():
         import webview                                                                   # noqa: F401
         from webview.platforms import winforms
     except ImportError as e:
-        return f'還沒安裝需要的套件（{e.name or e}）。請在工具資料夾執行 .venv\\Scripts\\python.exe -m pip install -r requirements.txt'
+        return T('還沒安裝需要的套件（{name}）。請在工具資料夾執行 .venv\\Scripts\\python.exe -m pip install -r requirements.txt', name=e.name or e)
     except Exception as e:
-        return f'視窗套件載入失敗（{e}）'
+        return T('視窗套件載入失敗（{e}）', e=e)
     if not winforms.is_chromium:
-        return '這台電腦沒有 Microsoft Edge WebView2。Windows 11 內建；沒有的話到 https://developer.microsoft.com/microsoft-edge/webview2/ 下載「Evergreen」版安裝'
+        return T('這台電腦沒有 Microsoft Edge WebView2。Windows 11 內建；沒有的話到 https://developer.microsoft.com/microsoft-edge/webview2/ 下載「Evergreen」版安裝')
 
 
 # ---------- 桌面捷徑 ----------
@@ -451,7 +453,7 @@ def make_shortcut(folder=None):
     call(link, 20, str(ROOT / '.venv' / 'Scripts' / 'pythonw.exe'), types=text)          # SetPath
     call(link, 11, f'"{ROOT / "gui" / "app.py"}"', types=text)                           # SetArguments
     call(link, 9, str(ROOT), types=text)                                                 # SetWorkingDirectory
-    call(link, 7, 'iciici Forge：用 AI 做遊戲的流程工具', types=text)                       # SetDescription
+    call(link, 7, T('iciici Forge：用 AI 做遊戲的流程工具'), types=text)                       # SetDescription
     call(link, 17, str(ICON), 0, types=(ctypes.c_wchar_p, ctypes.c_int))                 # SetIconLocation
 
     class Key(ctypes.Structure):
@@ -480,12 +482,12 @@ def relaunch():
 
 
 def main():
-    ap = argparse.ArgumentParser(description='iciici Forge 的獨立視窗')
-    ap.add_argument('--shortcut', action='store_true', help='在桌面建立捷徑，不開視窗')
+    ap = argparse.ArgumentParser(description=T('iciici Forge 的獨立視窗'))
+    ap.add_argument('--shortcut', action='store_true', help=T('在桌面建立捷徑，不開視窗'))
     ap.add_argument('--port', type=int, default=8765)
     a = ap.parse_args()
     if a.shortcut:
-        return print(f'已建立捷徑：{make_shortcut()}')
+        return print(T('已建立捷徑：{make_shortcut}', make_shortcut=make_shortcut()))
     if Path(sys.executable).name.lower() == 'pythonw.exe':
         return relaunch()
     single = Single()
@@ -504,7 +506,7 @@ def main():
     if not why:
         import server
         srv, url = server.open_server(a.port)
-        print(f'iciici Forge 介面已啟動：{url}', flush=True)
+        print(T('iciici Forge 介面已啟動：{url}', url=url), flush=True)
         server.show_project()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
@@ -523,5 +525,5 @@ if __name__ == '__main__':
         main()
     except Exception as e:                   # 沒有指令視窗，出錯要跳訊息才看得到
         traceback.print_exc()
-        ask(f'介面啟動失敗：{e}\n\n詳細內容在 {DATA / "app.log"}', STOP_ICON)
+        ask(T('介面啟動失敗：{e}\n\n詳細內容在 {x}', e=e, x=DATA / 'app.log'), STOP_ICON)
         sys.exit(1)

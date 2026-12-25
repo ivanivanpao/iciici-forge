@@ -26,6 +26,8 @@ sys.dont_write_bytecode = True                 # 匯入 orchestrator 時不要�
 ROOT = Path(__file__).resolve().parent.parent
 GUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'gates')]
+import language
+from language import T
 from godot_common import Leash
 import update
 
@@ -53,11 +55,24 @@ def orch(reload=False):
     return O
 
 
+def set_language(code):
+    """換介面和訊息的語言，並記住。已經在跑的工作照原本的語言跑完"""
+    if code not in language.languages():
+        raise ValueError(T('沒有這種語言'))
+    language.save(code); os.environ.pop('FORGE_LANG', None)
+    with SWITCH:
+        language.use(code)
+        for m in ('glb', 'model_steps', 'model_gate', 'import_model', 'find_model', 'synth', 'person', 'update', 'orchestrator'):       # 有些文字在匯入時就定下來了，重新匯入才會換
+            if m in sys.modules:
+                importlib.reload(sys.modules[m])
+        orch()
+
+
 def pdir():
     """目前專案的資料夾；還沒有專案就丟出錯誤（訊息會顯示在介面上）"""
     O = orch()
     if not O.current_project():
-        raise ValueError('還沒有專案，請先在上方按「新增專案」')
+        raise ValueError(T('還沒有專案，請先在上方按「新增專案」'))
     return O.P
 
 
@@ -164,11 +179,11 @@ def save_raw_cfg(c):
 def apply_changes(c, changes):
     """把 {"models.game_dev": "…", …} 這種「用點分隔的路徑: 新值」套進設定 c（中間缺的層會補上）"""
     if not isinstance(changes, dict):
-        raise ValueError('設定格式錯誤')
+        raise ValueError(T('設定格式錯誤'))
     for path, v in changes.items():
         ks = path.split('.') if isinstance(path, str) else []
         if not ks or not all(re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', k) for k in ks):
-            raise ValueError(f'設定項目名稱不正確：{path!r}')
+            raise ValueError(T('設定項目名稱不正確：{path!r}', path=path))
         a = c
         for k in ks[:-1]:
             if not isinstance(a.get(k), dict):
@@ -196,17 +211,17 @@ def has_placeholder(p):
 # ---------- 狀態總覽 ----------
 def env_state(O):
     """需要的工具找不找得到：{名稱: 問題說明，沒問題是空字串}"""
-    bad = O.tool_problems() if O.CFG else [f'找不到 {n}' for n, v in (('Godot', 'GODOT'), ('Blender', 'BLENDER')) if not os.environ.get(v)]
+    bad = O.tool_problems() if O.CFG else [T('找不到 {n}', n=n) for n, v in (('Godot', 'GODOT'), ('Blender', 'BLENDER')) if not os.environ.get(v)]
     claude = (O.CFG or {}).get('claude_bin') or 'claude'
     if not shutil.which(claude):             # 介面打開之後才裝好的，也要自己找到
         update.use_installed()
-    bad = [b.split('，或在 flow.config.json')[0] for b in bad]           # 設定檔的寫法留給指令看，介面上只說按哪裡
+    bad = [b.split(T('，或在 flow.config.json 填 {key}').split('{')[0])[0] for b in bad]           # 設定檔的寫法留給指令看，介面上只說按哪裡
     out = {'Blender': next((b for b in bad if 'Blender' in b), ''), 'Godot': next((b for b in bad if 'Godot' in b), ''),
-           'Claude Code': '' if shutil.which(claude) else '找不到 Claude Code，要 AI 做的工作不能用。要的是終端機用的那個，只裝 Claude 桌面 app 不行', 'Git': '' if shutil.which('git') else O.NO_GIT}
+           'Claude Code': '' if shutil.which(claude) else T('找不到 Claude Code，要 AI 做的工作不能用。要的是終端機用的那個，只裝 Claude 桌面 app 不行'), 'Git': '' if shutil.which('git') else O.NO_GIT}
     for x in soft_list(run=False):           # 找得到，但版本不合或打不開。專案自己指定了別的，或還在用舊版的，不看這個
         own = O.CFG and (O.CFG.get(f"{x['id']}_bin") not in (None, '', x['id']) or x['id'] in O.ENGINE_BASE and x['id'] in O.engine_diff())
         if x['state'] == 'old' and not out.get(x['name']) and not own:
-            out[x['name']] = f"{x['name']} 不能用：{x['why']}（{x['path']}）。到「軟體」換一個"
+            out[x['name']] = T('{name} 不能用：{why}（{path}）。到「軟體」換一個', name=x['name'], why=x['why'], path=x['path'])
     try:
         O.gut_source()
     except ValueError as e:                  # GUT 是固定附上的，正常的時候不用列出來
@@ -226,7 +241,7 @@ def engine_state(O):
     """這個專案用哪一版的 Godot、Blender，要不要請使用者決定"""
     diff, pend = O.engine_diff(), O.engine_pending()
     old = [O.ENGINE_NAMES[k] + ' ' + a for k, (a, _) in diff.items() if k in O.ENGINE_BASE]
-    return {'pending': O.engine_lines(pend) if pend else [], 'keep': '、'.join(old) if diff and not pend else '', 'lines': O.engine_lines(diff) if diff else [], 'backups': O.engine_backups()}
+    return {'pending': O.engine_lines(pend) if pend else [], 'keep': T('、').join(old) if diff and not pend else '', 'lines': O.engine_lines(diff) if diff else [], 'backups': O.engine_backups()}
 
 
 def latest_game_run(ws, kind):
@@ -250,7 +265,7 @@ def stage_state(O, kind):
         blocked = O.game_problems(kind)
         if kind == 'run' and not blocked:
             blocked = [p for p in [O.approval_problem('code')] if p]
-        why = O.approval_problem(kind) if not O.game_problems('code') else '還不能開始'
+        why = O.approval_problem(kind) if not O.game_problems('code') else T('還不能開始')
     except Exception as e:                       # 例如遊戲資料夾還沒有 git：顯示原因，不讓整頁壞掉
         blocked, why = [str(e)], str(e)
     return {'blocked': blocked, 'ok': not blocked and not why, 'why': why or '', 'run': latest_game_run(O.WS, kind)}
@@ -299,12 +314,12 @@ def receive_import(batch, name, size, stream):
     from godot_common import own_temp
     f = Path(str(name).replace('\\', '/')).name
     if not f or f.startswith('.') or re.search(r'[<>:"|?*\x00-\x1f]', f) or Path(f).suffix.lower() not in IM.EXTS + IM.SIDE_EXTS:
-        raise ValueError(f"{f}：不收這種檔案。模型檔可以是 {'、'.join(IM.EXTS)}")
+        raise ValueError(T('{f}：不收這種檔案。模型檔可以是 {exts}', f=f, exts=T('、').join(IM.EXTS)))
     if batch and batch not in IMPORTS:
-        raise ValueError('這一批檔案已經不在了，請重新選擇檔案')
+        raise ValueError(T('這一批檔案已經不在了，請重新選擇檔案'))
     have = sum(p.stat().st_size for p in IMPORTS[batch].iterdir()) if batch else 0
     if size <= 0 or have + size > IMPORT_MAX_BYTES:
-        raise ValueError(f'{f}：是空的，或全部加起來超過 {IMPORT_MAX_BYTES // 1024 ** 3} GB')
+        raise ValueError(T('{f}：是空的，或全部加起來超過 {x} GB', f=f, x=IMPORT_MAX_BYTES // 1024 ** 3))
     if not batch:
         batch = secrets.token_hex(8); IMPORTS[batch] = own_temp('flow-gate-import-')
     left = size
@@ -312,7 +327,7 @@ def receive_import(batch, name, size, stream):
         while left:
             part = stream.read(min(left, 1 << 20))
             if not part:
-                raise ValueError(f'{f}：檔案沒有傳完')
+                raise ValueError(T('{f}：檔案沒有傳完', f=f))
             o.write(part); left -= len(part)
     return {'batch': batch}
 
@@ -329,7 +344,7 @@ def picked_file(b):
     import import_model as IM
     batch, f = b.get('batch'), Path(str(b.get('file') or '')).name
     if batch not in IMPORTS or Path(f).suffix.lower() not in IM.EXTS or not (IMPORTS[batch] / f).is_file():
-        raise ValueError('請先選擇模型檔')
+        raise ValueError(T('請先選擇模型檔'))
     return IMPORTS[batch] / f
 
 
@@ -339,7 +354,7 @@ def import_clips(b):
     if b.get('again'):
         f = O.source_file(model_dir(b.get('name')))
         if f.suffix != '.blend' or not f.is_file():
-            raise ValueError('這個模型還沒有匯入過檔案')
+            raise ValueError(T('這個模型還沒有匯入過檔案'))
         return O.file_clips(f)
     return O.file_clips(picked_file(b))
 
@@ -351,7 +366,7 @@ def clip_args(b):
     if c is None:
         return []
     if not isinstance(c, list) or not c or not all(isinstance(n, str) and CLIP_RE.match(n) for n in c):
-        raise ValueError('至少要留一個動作')
+        raise ValueError(T('至少要留一個動作'))
     return ['--clips=' + ','.join(c)]
 
 
@@ -361,29 +376,29 @@ def start_import(b):
     O, batch, name = orch(), b.get('batch'), (b.get('name') or '').strip()
     faces = b.get('faces')
     if faces is not None and (type(faces) is not int or not 20 <= faces <= 1000000):
-        raise ValueError('最多幾個三角形要填 20 到 1000000 的整數')
+        raise ValueError(T('最多幾個三角形要填 20 到 1000000 的整數'))
     fewer = [f'--faces={faces}', *(['--ai'] if b.get('ai') else [])] if faces else []
     clips = clip_args(b)
     if b.get('again'):
         if name not in model_names() or not fewer and not clips:
-            raise ValueError('請選一個模型，並填最多幾個三角形，或選要留哪些動作')
+            raise ValueError(T('請選一個模型，並填最多幾個三角形，或選要留哪些動作'))
         return {'created': name, 'id': start_job(['import', name, *fewer, *clips], f'import {name}', [name])}
     f, found = Path(str(b.get('file') or '')).name, b.get('found')
     if found:                                                  # 找模型挑的，工具自己下載：不用選檔
         if not re.fullmatch(r'find-[\d-]+:\d{1,2}', str(found)) or not O.found_item(found)['auto']:
-            raise ValueError('這一個不能自動下載，請到它的網頁下載後再選檔案')
+            raise ValueError(T('這一個不能自動下載，請到它的網頁下載後再選檔案'))
     else:
         picked_file(b)
     if not NAME_RE.match(name):
-        raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
+        raise ValueError(T('名稱只能用英文字母、數字、底線、連字號（例如 hammer）'))
     text, mine = {k: str(b.get(k) or '').strip() for k in ('source', 'author', 'license')}, bool(b.get('mine'))
     if not mine and not all(text.values()):
-        raise ValueError('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」')
+        raise ValueError(T('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」'))
     size = float(b['size']) if b.get('size') not in (None, '') else None
     if size is not None and not 0.001 <= size <= 1000:
-        raise ValueError('大小要在 0.001 到 1000 公尺之間')
+        raise ValueError(T('大小要在 0.001 到 1000 公尺之間'))
     if O.max_jobs() == 1 and (job_running() or O.busy_note()):  # 先看能不能開始（終端機開的工作也算），才不會建了模型卻沒有匯入
-        raise RuntimeError('有工作正在跑，等它結束再匯入')
+        raise RuntimeError(T('有工作正在跑，等它結束再匯入'))
     if name in model_names():
         if not b.get('replace'):
             return {'exists': name}
@@ -396,7 +411,7 @@ def start_import(b):
 
 def model_dir(name):
     if name not in model_names():
-        raise ValueError(f'找不到模型 {name}')
+        raise ValueError(T('找不到模型 {name}', name=name))
     return models_dir() / name
 
 
@@ -418,7 +433,7 @@ def picture_place(O, d, kind, name):
     import model_steps as S
     exts = O.REF_EXTS if kind == 'ref' else S.IMAGE_EXTS
     if ext not in exts:
-        raise ValueError(f"{f}：只收 {'、'.join(e[1:] for e in exts)}")
+        raise ValueError(T('{f}：只收 {exts}', f=f, exts=T('、').join((e[1:] for e in exts))))
     if kind != 'ref':
         return d / 'inputs' / ((stem or 'image') + ext)
     if stem.lower().startswith('ref'):
@@ -431,16 +446,16 @@ def add_picture(b):
     """從介面選一張圖片放進模型資料夾。kind：ref 參考圖、input 素材。已經有同名的檔案時，沒有 replace 就先不換，回傳 exists 讓網頁問你"""
     O = orch(); d, kind = model_dir(b.get('model')), b.get('kind')
     if kind not in ('ref', 'input'):
-        raise ValueError('圖片的用途只能是 ref 或 input')
+        raise ValueError(T('圖片的用途只能是 ref 或 input'))
     data = base64.b64decode(b.get('data') or '', validate=True)
     p = picture_place(O, d, kind, b.get('name') or '')
     top = O.REF_MAX_BYTES if kind == 'ref' else INPUT_MAX_BYTES
     if not data or len(data) > top:
-        raise ValueError(f"{b.get('name')}：是空的，或超過 {top // 1024 // 1024} MB")
+        raise ValueError(T('{name}：是空的，或超過 {x} MB', name=b.get('name'), x=top // 1024 // 1024))
     if not data.startswith(PICTURE_MAGIC[p.suffix.lower()]):
-        raise ValueError(f"{b.get('name')}：內容不是 {p.suffix[1:]} 圖片")
+        raise ValueError(T('{name}：內容不是 {suffix} 圖片', name=b.get('name'), suffix=p.suffix[1:]))
     if kind == 'ref' and not p.exists() and len(O.ref_images(d)[0]) >= O.REF_MAX:
-        raise ValueError(f'參考圖最多 {O.REF_MAX} 張，請先移除一張')
+        raise ValueError(T('參考圖最多 {ref_max} 張，請先移除一張', ref_max=O.REF_MAX))
     if p.exists():
         if p.read_bytes() == data:
             return {'saved': p.name}
@@ -458,7 +473,7 @@ def remove_picture(b):
     O = orch(); d = model_dir(b.get('model'))
     p = picture_file(O, d, b.get('kind'), b.get('name'))
     if not p:
-        raise ValueError('找不到這張圖片')
+        raise ValueError(T('找不到這張圖片'))
     put_aside(O, p)
     return {'saved': True}
 
@@ -478,9 +493,9 @@ def save_sources(b):
     import model_steps as S
     keys = {'source', 'author', 'license'}
     if not isinstance(rows, dict) or not all(isinstance(n, str) and n.strip() and (r is None or isinstance(r, dict) and set(r) <= keys and all(isinstance(v, str) for v in r.values())) for n, r in rows.items()):
-        raise ValueError('素材來源的格式錯誤')
+        raise ValueError(T('素材來源的格式錯誤'))
     f = d / 'inputs' / S.SOURCES_MD
-    write_text(f, S.set_asset_rows(f.read_text('utf-8-sig') if f.is_file() else SOURCES_MD.format(title=d.name, head=S.SOURCES_HEAD), rows))
+    write_text(f, S.set_asset_rows(f.read_text('utf-8-sig') if f.is_file() else SOURCES_MD().format(title=d.name, head=S.SOURCES_HEAD), rows))
     return {'saved': True}
 
 
@@ -518,18 +533,19 @@ def map_glb(O, name, st, rel):
 
 
 def overview():
-    out = {'env': {}, 'site': ((update.load(ROOT / 'release.json') or {}).get('claude') or {}).get('site', '')}
+    out = {'env': {}, 'env_old': [], 'site': ((update.load(ROOT / 'release.json') or {}).get('claude') or {}).get('site', '')}
     try:
         import orchestrator as O           # 專案資料夾可能不在（隨身碟沒插）：先給清單，讓你還能切換到別的專案
         out['projects'], out['project'] = O.project_names(), O.current_project()
         out['env'] = env_state(O)
         O = orch(reload=True)              # 每次重讀，才會拿到最新的設定與狀態
         out['env'] = env_state(O)          # 有專案時再查一次：設定檔裡可能填了 godot_bin、blender_bin
+        out['env_old'] = [x['name'] for x in soft_list(run=False) if x['state'] == 'old' and out['env'].get(x['name'])]      # 找得到但不能用的
     except Exception as e:
         if type(e) is ValueError:          # 協調器說明的原因（例如找不到專案資料夾）；JSON 格式錯誤是 ValueError 的子類別，走下面
             out['error'] = str(e)
             return out
-        out['error'] = f'讀取設定失敗（專案的 flow.config.json 格式錯誤？）：{e}'
+        out['error'] = T('讀取設定失敗（專案的 flow.config.json 格式錯誤？）：{e}', e=e)
         return out
     if not out['project']:
         return out                         # 還沒有專案：介面只顯示「新增專案」
@@ -595,9 +611,9 @@ def queue_remove(name):
     q = latest_queue()
     item = next((i for i in q['items'] if i['name'] == name), None) if q else None
     if not (q and q['state'] == 'running' and item):
-        raise ValueError('目前沒有在排隊做這個模型')
+        raise ValueError(T('目前沒有在排隊做這個模型'))
     if item['state'] != 'waiting':
-        raise ValueError(f'{name} 已經開始或做完了，不能移除。要停下整個排隊請按「停止」')
+        raise ValueError(T('{name} 已經開始或做完了，不能移除。要停下整個排隊請按「停止」', name=name))
     f = ws_dir() / q['id'] / 'removed.json'
     write_text(f, json.dumps(sorted({*orch().queue_removed(f.parent), name}), ensure_ascii=False))
     return {'removed': name}
@@ -667,10 +683,10 @@ def work_now(d):
         st = read_status(ws / name)
         if st.get('kind') == 'queue':
             n, item = next(((n, i) for n, i in enumerate(st['items'], 1) if i['state'] == 'running'), (0, {}))
-            text, run = f"第 {n}／{len(st['items'])} 個模型：{item['name']}" if n else '', item.get('run')
+            text, run = T('第 {n}／{count} 個模型：{name}', n=n, count=len(st['items']), name=item['name']) if n else '', item.get('run')
             if run and (ws / run / 'status.json').is_file():
                 st = read_status(ws / run)
-                return [name, run], '，'.join(filter(None, (text, round_text(ws / run, st)))), st
+                return [name, run], T('，').join(filter(None, (text, round_text(ws / run, st)))), st
             return [name], text, st
         return [name], round_text(ws / name, st), st
     except (OSError, ValueError, KeyError):  # 還沒寫第一份紀錄、正好寫到一半，或專案的資料夾不在
@@ -679,7 +695,7 @@ def work_now(d):
 
 def round_text(folder, st):
     n = st.get('round')
-    return '' if not n else f'第 {n} 輪' + ('，AI 開發者做完了，正在檢查和審查' if (folder / 'messages' / f'r{n:02d}-dev.md').exists() else '')
+    return '' if not n else T('第 {n} 輪', n=n) + (T('，AI 開發者做完了，正在檢查和審查') if (folder / 'messages' / f'r{n:02d}-dev.md').exists() else '')
 
 
 def live_runs(project):
@@ -691,45 +707,45 @@ def live_runs(project):
 
 def outside_job(d, names, text, st):
     """別處開的工作，欄位跟介面自己開的一樣。後面三個是 work_now 的結果"""
-    lines = ['這個工作不是從這個介面開始的（例如從終端機），所以這裡只有進度，沒有完整的輸出。要停止，請到開始它的地方按 Ctrl+C。', '',
-             f"開始時間：{d['since']}", '進度：' + (text or '還讀不到')] + ([f"執行紀錄：{'、'.join(names)}"] if names else []) + \
-            [f"第 {h['round']} 輪：" + ('客觀檢查通過' if h.get('gate') else '客觀檢查沒過') for h in st.get('history', []) if 'gate' in h]
-    return {'id': f"out-{d['pid']}-{re.sub(r'[^0-9]', '', d['since'])}", 'cmd': d['cmd'] + (f"（專案 {d['project']}）" if d['project'] else ''), 'running': True, 'view': False, 'rc': None,
+    lines = [T('這個工作不是從這個介面開始的（例如從終端機），所以這裡只有進度，沒有完整的輸出。要停止，請到開始它的地方按 Ctrl+C。'), '',
+             T('開始時間：{since}', since=d['since']), T('進度：') + (text or T('還讀不到'))] + ([T('執行紀錄：{names}', names=T('、').join(names))] if names else []) + \
+            [T('第 {round} 輪：', round=h['round']) + (T('客觀檢查通過') if h.get('gate') else T('客觀檢查沒過')) for h in st.get('history', []) if 'gate' in h]
+    return {'id': f"out-{d['pid']}-{re.sub(r'[^0-9]', '', d['since'])}", 'label': d['cmd'], 'cmd': d['cmd'] + (T('（專案 {project}）', project=d['project']) if d['project'] else ''), 'running': True, 'view': False, 'rc': None,
             'started': d['since'].replace(' ', 'T'), 'ended': None, 'outside': True, 'progress': text, 'lines': lines}
 
 
 def child_env(**more):
-    return dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', **more)
+    return dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', FORGE_LANG=language.code, **more)
 
 
 def start_job(args, label, names=(), after=None):
     """在背景跑協調器的指令，回傳工作編號。after：跑完（或被停止）之後要做的事"""
     with LOCK:
         if CLOSING:
-            raise RuntimeError('介面正在關閉，不能開始新的工作')
+            raise RuntimeError(T('介面正在關閉，不能開始新的工作'))
         O = orch()
         needs = O.job_needs(args[0], list(names), O.PNAME)
         view = args[0] == 'play'
         if view:
             if any(j['view'] for j in running_jobs()):
-                raise RuntimeError('試玩的遊戲視窗已經開著了')
+                raise RuntimeError(T('試玩的遊戲視窗已經開著了'))
         elif O.max_jobs() == 1:
             if job_running():
-                raise RuntimeError('已經有工作在跑：' + next(j for j in running_jobs() if not j['view'])['cmd'])
+                raise RuntimeError(T('已經有工作在跑：') + next(j for j in running_jobs() if not j['view'])['cmd'])
             busy = O.busy_note()             # 從終端機啟動的工作也擋得到；真正的把關在協調器的工作鎖
             if busy:
                 raise RuntimeError(busy)
         else:
             state, who = O.lock_holder()
             if state in ('busy', 'unknown'):
-                raise RuntimeError(f'已經有工作在跑：{who}')
+                raise RuntimeError(T('已經有工作在跑：{who}', who=who))
             O.check_free(needs['resources'], needs.get('counted', True) and args[0] != 'lab')
         full = with_project(args)
         jid = secrets.token_hex(4)
         p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=jid))
         Leash(p)                             # 介面被強制結束或當掉時，系統會一起結束這個工作，不會留在背景（受保護的檔案下次開始工作時還原）。不用放手：工作自己結束就沒事了
-        job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'view': view, 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
+        job = {'id': jid, 'proc': p, 'label': label, 'cmd': T('{label}（專案 {full}）', label=label, full=full[-1]), 'view': view, 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
         JOBS.append(job)
         for old in [j for j in JOBS if not is_running(j)][:-KEEP_JOBS]:
             JOBS.remove(old)
@@ -764,7 +780,7 @@ def job_info(jid, since):
     # own_copy：現在是「每個工作改自己的副本」，你在介面存檔不會被還原
     # step：所有工作做到哪裡，變了網頁才重讀總覽
     return {**d, 'own_copy': O.BASE_DIR.exists(), 'step': [now[:2] for _, now in held],
-            'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'view': x['view'], 'rc': x['rc'], 'started': x['started']} for x in JOBS] + [{k: v for k, v in x.items() if k != 'lines'} for x in outs]}
+            'jobs': [{'id': x['id'], 'label': x['label'], 'cmd': x['cmd'], 'running': is_running(x), 'view': x['view'], 'rc': x['rc'], 'started': x['started']} for x in JOBS] + [{k: v for k, v in x.items() if k != 'lines'} for x in outs]}
 
 
 def stop_job(jid=None):
@@ -779,7 +795,7 @@ def stop_job(jid=None):
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
     else:
         p.terminate()
-    j['log'].append('（已由介面手動停止）')
+    j['log'].append(T('（已由介面手動停止）'))
     if j['view']:                                               # 試玩沒有拿鎖、也沒有保護快照，不用還原
         return True
     # 強制結束時協調器來不及還原受保護的檔案（開發者這一輪可能改過驗收清單等）：等它真的結束，照硬碟上的快照改回來
@@ -790,7 +806,7 @@ def stop_job(jid=None):
             changed, keep = O.clean_stopped(mine)
         for i in range(0 if shared else 20):
             try:
-                with O.JobLock('停止後還原', O.PNAME) as lock:
+                with O.JobLock(T('停止後還原'), O.PNAME) as lock:
                     changed, keep = lock.recovered
                     O.close_stopped_queues()      # 停的是排隊：把總表補完
                 break
@@ -799,11 +815,11 @@ def stop_job(jid=None):
                     raise
                 time.sleep(0.5)
         if changed:
-            j['log'].append('已把開發者這一輪改過的受保護檔案改回停止前的內容：' + '、'.join(changed))
+            j['log'].append(T('已把開發者這一輪改過的受保護檔案改回停止前的內容：') + T('、').join(changed))
             if keep:
-                j['log'].append(f'（改回來之前的版本存在 {keep}）')
+                j['log'].append(T('（改回來之前的版本存在 {keep}）', keep=keep))
     except Exception as e:
-        j['log'].append(f'還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。')
+        j['log'].append(T('還原受保護的檔案失敗：{e}。下次開始任何工作時會再試一次。', e=e))
     return True
 
 
@@ -837,7 +853,7 @@ def rounds_arg(v):
         return []
     n = int(v)
     if not 1 <= n <= 50:
-        raise ValueError('輪數要在 1 到 50 之間')
+        raise ValueError(T('輪數要在 1 到 50 之間'))
     return ['--rounds', str(n)]
 
 
@@ -847,14 +863,14 @@ def do_cmd(b):
     if cmd == 'model' and isinstance(b.get('names'), list):       # 排隊：照順序做好幾個
         names = b['names']
         if not names or len(names) != len(set(map(str, names))) or not all(isinstance(n, str) and NAME_RE.match(n) and n in model_names() for n in names):
-            raise ValueError('排隊的模型名稱不正確')
+            raise ValueError(T('排隊的模型名稱不正確'))
         args = ['model', *names] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args), names)}
     if cmd == 'person' and b.get('list'):
         return {'started': True, 'id': start_job(['person', '--list'], 'person --list')}
     if cmd in ('model', 'lab', 'release', 'unrelease', 'person'):
         if not (isinstance(name, str) and NAME_RE.match(name) and name in model_names()):
-            raise ValueError('模型名稱不正確')
+            raise ValueError(T('模型名稱不正確'))
     if cmd == 'model':
         args = ['model', name] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args), [name])}
@@ -866,26 +882,28 @@ def do_cmd(b):
     if cmd == 'gates':
         mode = b.get('models') or 'placeholder'
         if mode not in ('placeholder', 'real'):
-            raise ValueError('models 只能是 placeholder 或 real')
+            raise ValueError(T('models 只能是 placeholder 或 real'))
         return {'started': True, 'id': start_job(['gates', '--models', mode], f'gates --models {mode}')}
     if cmd == 'engine':                       # 專案要不要跟著換成新版的 Godot、Blender
         act, f = b.get('action'), str(b.get('file') or '')
         if act not in ('upgrade', 'keep', 'restore') or f and f not in [x['file'] for x in orch().engine_backups()]:
-            raise ValueError('不支援的動作')
-        return run_quick(['engine', act]) if act == 'keep' else {'started': True, 'id': start_job(['engine', act, *([f] if f else [])], f'engine {act}')}
+            raise ValueError(T('不支援的動作'))
+        if act == 'keep':
+            r = run_quick(['engine', act]); return {**r, 'tell': bool(r['rc'] or orch().tool_problems())}      # 舊版不在了：要跳出來說
+        return {'started': True, 'id': start_job(['engine', act, *([f] if f else [])], f'engine {act}')}
     if cmd == 'play':
         return {'started': True, 'id': start_job(['play'], 'play')}
     if cmd == 'playtest':
         v, ver = b.get('verdict'), b.get('version')
         if v not in orch().PLAY_TEXT or not re.fullmatch(r'[0-9a-f]{12}', str(ver)):
-            raise ValueError('試玩的決定不正確')
+            raise ValueError(T('試玩的決定不正確'))
         return run_quick(['playtest', v, '--version', ver] + (['--raw'] if b.get('raw') else []))         # 意見用已經存好的草稿
     if cmd == 'feedback':
         act, fid, num, pick = b.get('action') or 'draft', b.get('id'), b.get('numbers') or '', b.get('pick') or ''
         if act == 'draft':
             return {'started': True, 'id': start_job(['feedback'], 'feedback')}
         if act not in ('try', 'apply') or not re.fullmatch(r'feedback-[\d-]+', str(fid)) or not re.fullmatch(r'(\d+\.\w+=-?\d+(\.\d+)?,?)*', str(num)) or not re.fullmatch(r'[\d,]*', str(pick)):
-            raise ValueError('意見的參數不正確')
+            raise ValueError(T('意見的參數不正確'))
         args = ['feedback', act, '--id', fid, '--numbers=' + num]
         if act == 'try':
             return {'started': True, 'id': start_job(args, 'feedback try')}
@@ -895,20 +913,20 @@ def do_cmd(b):
         if act == 'setup':
             return run_quick(['sound', 'setup'])
         if act not in ('synth', 'check', 'release') or not orch().SOUND_NAME_RE.match(str(name)):
-            raise ValueError('音效的參數不正確')
+            raise ValueError(T('音效的參數不正確'))
         return run_quick(['sound', act, name] + (['--recipe', str(b.get('recipe')), '--seed', str(int(b.get('seed') or 0))] if act == 'synth' else []))
     if cmd == 'find':                         # 找現成的模型；ai 才會用到額度
         text, faces = ' '.join(str(b.get('text') or '').split()).lstrip('-'), b.get('faces')
         if not 1 <= len(text) <= 200:
-            raise ValueError('請寫要找什麼（200 字以內）')
+            raise ValueError(T('請寫要找什麼（200 字以內）'))
         if faces is not None and (type(faces) is not int or not 20 <= faces <= 10000000):
-            raise ValueError('最多幾個面要填 20 到 10000000 的整數')
+            raise ValueError(T('最多幾個面要填 20 到 10000000 的整數'))
         return {'started': True, 'id': start_job(['find', text, *([] if b.get('ai') else ['--no-ai']), *([f'--faces={faces}'] if faces else [])], 'find ' + text)}
     if cmd == 'export':
         return {'started': True, 'id': start_job(['export'], 'export')}
     if cmd in ('release', 'unrelease'):
         if job_running() and orch().max_jobs() == 1:
-            raise RuntimeError('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回')
+            raise RuntimeError(T('有工作正在跑（檢視器視窗還開著也算），等它結束再發布或撤回'))
         return run_quick([cmd, name])
     if cmd == 'lab':
         # 開 Godot 檢視器視窗（不是網頁）。當成背景工作跑：需要時會先匯出模型，過程與錯誤都看得到；關掉視窗才算結束
@@ -916,117 +934,92 @@ def do_cmd(b):
     if cmd == 'add-check':
         text = (b.get('text') or '').strip()
         if not text or len(text) > 500 or '\n' in text:
-            raise ValueError('規則要是一行文字（500 字以內）')
+            raise ValueError(T('規則要是一行文字（500 字以內）'))
         m = b.get('model')
         args = ['add-check']
         if m:
             if not (NAME_RE.match(m) and m in model_names()):
-                raise ValueError('模型名稱不正確')
+                raise ValueError(T('模型名稱不正確'))
             args += ['--model', m]
         return run_quick([*args, '--', text])           # --：規則用「-」開頭時，才不會被當成參數
-    raise ValueError('不支援的指令')
+    raise ValueError(T('不支援的指令'))
 
 
 # ---------- 新增模型（產生待填的規格範本）----------
-SPEC_MD = """# 模型規格：{title}（{name}）
+SPEC_MD = lambda: T('# 模型規格：{title}（{name}）\n\n【一句話：這是什麼東西、大概多大。例如：一把單手長度約 1 公尺的鐵鎚。】\n\n**用途**：【在遊戲裡怎麼被使用，例如：玩家由上往下敲。】\n\n**必須長得像**\n- 【整體輪廓：由哪些零件組成。】\n- 【最容易做錯、一定要對的特徵。寫成看圖就能判斷的句子。】\n\n**座標約定（遊戲依賴它；用 Godot 的座標：公尺、Y 向上。尺寸和原點位置的數字寫在 spec.json 的 contract）**\n- 【原點在哪裡（例如底部中心、手握處）；長軸沿哪個方向（例如 -z）。】\n- 【正面、尖端、刃口朝哪個方向。】\n\n**不可以**：【例如：零件懸空、握柄過粗、比例失真。】\n\n**參考圖（選填）**：（沒有參考圖就留著這行。有的話，把圖片放進這個資料夾，檔名用 ref 開頭，例如 ref.png、ref-side.jpg；\npng／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參考圖的哪些地方、哪些不用照做，例如：照 ref.png 的車頭形狀和紅色，輪子細節不用那麼多。）\n')
 
-【一句話：這是什麼東西、大概多大。例如：一把單手長度約 1 公尺的鐵鎚。】
+SPEC_MD_MOTION = lambda: T('\n## 動作\n【每個動作長什麼樣子、快慢、哪些零件在動；名稱要跟 spec.json 的 contract.animations 一樣。\n這一節（到下一個 ## 標題為止）只給做動作的那一段看，之後只改這裡，外形不用重做】\n')
 
-**用途**：【在遊戲裡怎麼被使用，例如：玩家由上往下敲。】
+SOURCES_MD = lambda: T('# {title}用到的素材\n\n你自己做的檔案不用列。用到別人的素材，每個檔案寫一列；沒寫齊不能開工，匯出遊戲時會一起寫進 CREDITS.txt。\n\n{head}')
 
-**必須長得像**
-- 【整體輪廓：由哪些零件組成。】
-- 【最容易做錯、一定要對的特徵。寫成看圖就能判斷的句子。】
-
-**座標約定（遊戲依賴它；用 Godot 的座標：公尺、Y 向上。尺寸和原點位置的數字寫在 spec.json 的 contract）**
-- 【原點在哪裡（例如底部中心、手握處）；長軸沿哪個方向（例如 -z）。】
-- 【正面、尖端、刃口朝哪個方向。】
-
-**不可以**：【例如：零件懸空、握柄過粗、比例失真。】
-
-**參考圖（選填）**：（沒有參考圖就留著這行。有的話，把圖片放進這個資料夾，檔名用 ref 開頭，例如 ref.png、ref-side.jpg；
-png／jpg／webp，最多 4 張、每張 5MB 以內。再把這行改成要參考圖的哪些地方、哪些不用照做，例如：照 ref.png 的車頭形狀和紅色，輪子細節不用那麼多。）
-"""
-
-SPEC_MD_MOTION = """
-## 動作
-【每個動作長什麼樣子、快慢、哪些零件在動；名稱要跟 spec.json 的 contract.animations 一樣。
-這一節（到下一個 ## 標題為止）只給做動作的那一段看，之後只改這裡，外形不用重做】
-"""
-
-SOURCES_MD = """# {title}用到的素材
-
-你自己做的檔案不用列。用到別人的素材，每個檔案寫一列；沒寫齊不能開工，匯出遊戲時會一起寫進 CREDITS.txt。
-
-{head}"""
-
-SPEC_JSON = {
-    "name": None,
-    "source": "script",
-    "steps": {},
-    "ground_y": 0,
-    "contract": {
-        "bbox_min": ["【最小 x】", "【最小 y】", "【最小 z】"],
-        "bbox_max": ["【最大 x】", "【最大 y】", "【最大 z】"],
-        "collision": True,
-        "tolerance": 0.05
-    },
-    "checks": {
-        "max_triangles": 2000,
-        "max_materials": 6,
-        "max_meshes": 12
-    },
-    "views": [
-        {"name": "1-side", "dir": [1, 0, 0], "dist": "fit", "describe": "【側面（從 +x 看）應該看到什麼】"},
-        {"name": "2-top", "dir": [0, 1, 0], "up": [0, 0, -1], "dist": "fit", "describe": "【俯視（從 +y 往下看，-z 朝上）應該看到什麼】"},
-        {"name": "3-front", "dir": [0, 0, 1], "dist": "fit", "describe": "【正面（從 +z 看）應該看到什麼】"},
-        {"name": "4-iso", "dir": [1, 0.6, 1], "dist": "fit", "describe": "【斜 45 度整體應該看到什麼】"},
-        {"name": "5-back", "dir": [0, 0, -1], "dist": "fit", "describe": "【背面（從 -z 看）應該看到什麼】"},
-        {"name": "6-other-side", "dir": [-1, 0, 0], "dist": "fit", "human": False, "describe": "【另一側（從 -x 看）應該看到什麼】"}
-    ]
-}
+def spec_json():
+    return {
+        "name": None,
+        "source": "script",
+        "steps": {},
+        "ground_y": 0,
+        "contract": {
+            "bbox_min": [T('【最小 x】'), T('【最小 y】'), T('【最小 z】')],
+            "bbox_max": [T('【最大 x】'), T('【最大 y】'), T('【最大 z】')],
+            "collision": True,
+            "tolerance": 0.05
+        },
+        "checks": {
+            "max_triangles": 2000,
+            "max_materials": 6,
+            "max_meshes": 12
+        },
+        "views": [
+            {"name": "1-side", "dir": [1, 0, 0], "dist": "fit", "describe": T('【側面（從 +x 看）應該看到什麼】')},
+            {"name": "2-top", "dir": [0, 1, 0], "up": [0, 0, -1], "dist": "fit", "describe": T('【俯視（從 +y 往下看，-z 朝上）應該看到什麼】')},
+            {"name": "3-front", "dir": [0, 0, 1], "dist": "fit", "describe": T('【正面（從 +z 看）應該看到什麼】')},
+            {"name": "4-iso", "dir": [1, 0.6, 1], "dist": "fit", "describe": T('【斜 45 度整體應該看到什麼】')},
+            {"name": "5-back", "dir": [0, 0, -1], "dist": "fit", "describe": T('【背面（從 -z 看）應該看到什麼】')},
+            {"name": "6-other-side", "dir": [-1, 0, 0], "dist": "fit", "human": False, "describe": T('【另一側（從 -x 看）應該看到什麼】')}
+        ]
+    }
 
 # 角色的檢查上限：道具的上限對人來說太低。ASSET 是用現成人體素材做的（身體、衣服、鞋子、頭髮、眼睛各有自己的圖片，髮絲和衣服的 UV 會重疊）
 CHARACTER_CHECKS = {'max_triangles': 15000, 'max_materials': 12, 'max_meshes': 24}
 CHARACTER_ASSET = {'max_triangles': 26000, 'max_materials': 8, 'max_meshes': 8, 'max_texture': 2048, 'max_uv_overlap': 0.35}
-CHARACTER_VIEW = {"name": "7-face", "dir": [0.3, 0.1, 1], "dist": 0.9, "target": [0, "【眼睛的高度】", 0], "describe": "【臉的近看應該看到什麼】"}
+CHARACTER_VIEW = lambda: {"name": "7-face", "dir": [0.3, 0.1, 1], "dist": 0.9, "target": [0, T('【眼睛的高度】'), 0], "describe": T('【臉的近看應該看到什麼】')}
 
 
 def new_model(b):
     name = (b.get('name') or '').strip()
     title = (b.get('title') or '').strip() or name
     if not NAME_RE.match(name):
-        raise ValueError('名稱只能用英文字母、數字、底線、連字號（例如 hammer）')
+        raise ValueError(T('名稱只能用英文字母、數字、底線、連字號（例如 hammer）'))
     source = b.get('source') or 'script'
     if source not in ('script', 'manual'):
-        raise ValueError('做法只能是 script 或 manual')
-    spec = json.loads(json.dumps(SPEC_JSON)); spec.update(name=name, source=source, steps=b.get('steps') or {})
+        raise ValueError(T('做法只能是 script 或 manual'))
+    spec = spec_json(); spec.update(name=name, source=source, steps=b.get('steps') or {})
     O, style = orch(), b.get('style') or ''
     if style:
         if style not in O.model_styles():
-            raise ValueError(f'沒有「{style}」這種風格')
+            raise ValueError(T('沒有「{style}」這種風格', style=style))
         spec = {k: v for key, val in spec.items() for k, v in ([(key, val), ('style', style)] if key == 'source' else [(key, val)])}      # 寫在 source 後面
     who = bool(b.get('character'))
     person = who and style == 'realistic' and source == 'script' and spec['steps'].get('high') == 'asset'
     if who:
         spec = {k: v for key, val in spec.items() for k, v in ([('character', True), (key, val)] if key == 'steps' else [(key, val)])}
-        spec['checks'], spec['views'] = dict(CHARACTER_ASSET if person else CHARACTER_CHECKS), [*spec['views'], CHARACTER_VIEW]
+        spec['checks'], spec['views'] = dict(CHARACTER_ASSET if person else CHARACTER_CHECKS), [*spec['views'], CHARACTER_VIEW()]
         spec['contract']['collision'] = False          # 會動的角色，碰撞通常由遊戲程式放一個膠囊，不用模型做
     bad = O.step_problems(spec)
     if bad:
         raise ValueError('\n'.join(bad))
     d = models_dir() / name
     if d.exists():
-        raise ValueError(f'models/{name} 已經存在')
+        raise ValueError(T('models/{name} 已經存在', name=name))
     d.mkdir(parents=True)
-    write_text(d / 'spec.md', SPEC_MD.format(name=name, title=title) + (SPEC_MD_MOTION if {'rig', 'anim'} & set(spec['steps']) else ''))
+    write_text(d / 'spec.md', SPEC_MD().format(name=name, title=title) + (SPEC_MD_MOTION() if {'rig', 'anim'} & set(spec['steps']) else ''))
     if 'anim' in spec['steps']:
-        spec['contract']['animations'] = {'【動作名稱，用英文，例如 walk】': {'loop': True, 'seconds': [0.8, 1.2]}}
+        spec['contract']['animations'] = {T('【動作名稱，用英文，例如 walk】'): {'loop': True, 'seconds': [0.8, 1.2]}}
     write_text(d / 'spec.json', json.dumps(spec, ensure_ascii=False, indent=2) + '\n')
-    write_text(d / 'checklist.md', f'# {title}的專屬驗收清單（累積式）\n')
+    write_text(d / 'checklist.md', T('# {title}的專屬驗收清單（累積式）\n', title=title))
     if {'manual', 'asset'} & set(spec['steps'].values()):
         import model_steps as S
-        write_text(d / 'inputs' / S.SOURCES_MD, SOURCES_MD.format(title=title, head=S.SOURCES_HEAD))
+        write_text(d / 'inputs' / S.SOURCES_MD, SOURCES_MD().format(title=title, head=S.SOURCES_HEAD))
     if person:
         import person as PN                            # gates/person.py
         write_text(d / PN.FILE, json.dumps(PN.START, ensure_ascii=False, indent=2) + '\n')
@@ -1068,7 +1061,7 @@ def run_files(run_id):
     ws = ws_dir()
     d = (ws / run_id).resolve()
     if not inside(d, ws) or not d.is_dir():
-        raise ValueError('找不到這筆紀錄')
+        raise ValueError(T('找不到這筆紀錄'))
     files = [str(p.relative_to(d)).replace('\\', '/') for p in sorted(d.rglob('*'))
              if p.is_file() and p.suffix in ('.md', '.json', '.png') and p.name != 'status.json']
     files = [f for f in files if safe_name(f)]       # 名稱有引號等字元的檔案不列
@@ -1094,9 +1087,9 @@ def update_work(what, do):
         UPD['running'] = False
     with LOCK:
         if UPD['running']:
-            raise RuntimeError('上一件還沒做完，等它結束再試一次')
+            raise RuntimeError(T('上一件還沒做完，等它結束再試一次'))
         if job_running():
-            raise RuntimeError('有工作正在跑，等它結束再試一次')
+            raise RuntimeError(T('有工作正在跑，等它結束再試一次'))
         UPD.update(running=True, what=what, log=[], error='')
     threading.Thread(target=work, daemon=True).start()
 
@@ -1104,7 +1097,7 @@ def update_work(what, do):
 # ---------- 用到的軟體 ----------
 def how_choice(c):
     if not isinstance(c, dict) or c.get('how') not in update.HOW or c['how'] == 'own' and not (isinstance(c.get('path'), str) and Path(c['path']).is_file()):
-        raise ValueError('裝法不正確')
+        raise ValueError(T('裝法不正確'))
     return {'how': c['how'], 'path': c.get('path') or ''}
 
 
@@ -1138,9 +1131,9 @@ def do_software(b):
     info = update.release()
     t = next((t for t in update.wanted(info) if t['id'] == id), None)
     if do in ('options', 'pick', 'set') and not t and do != 'options':
-        raise ValueError('沒有這個軟體')
+        raise ValueError(T('沒有這個軟體'))
     if do in ('pick', 'set') and t.get('site'):
-        raise ValueError(f"{t['name']} 不用選，裝好後會自己找到")
+        raise ValueError(T('{name} 不用選，裝好後會自己找到', name=t['name']))
     if do == 'options':                      # 找一遍電腦上有哪些、可以怎麼裝，要幾秒鐘
         return {'soft': update.search(info)['soft']}
     if do == 'pick':                         # 開 Windows 的選檔視窗。換新版時照新版要的版本檢查
@@ -1153,15 +1146,15 @@ def do_software(b):
             with update.no_jobs(ROOT):
                 update.take(t, c, info, say)
             update.use_installed()
-            say(f"{t['name']} 弄好了" if c['how'] != 'skip' else f"{t['name']} 先不裝")
+            say(T('{name} 弄好了', name=t['name']) if c['how'] != 'skip' else T('{name} 先不裝', name=t['name']))
         update_work('soft', work)
     elif do == 'clean':
         if job_running() or UPD['running']:
-            raise RuntimeError('有工作正在跑，等它結束再清')
+            raise RuntimeError(T('有工作正在跑，等它結束再清'))
         update.clean(str(b.get('name')), ROOT, engine_users())
         UPD['error'] = ''                    # 之前換裝法失敗的訊息，不要蓋掉這次的結果
     else:
-        raise ValueError('不支援的動作')
+        raise ValueError(T('不支援的動作'))
     return software_info()
 
 
@@ -1181,14 +1174,14 @@ def do_update(b):
     elif do in ('apply', 'rollback'):        # 要換掉正在用的檔案：開另一個視窗做，這邊先回應網頁，再把自己關掉
         st = update.status()
         if UPD['running'] or running_jobs():
-            raise RuntimeError('有工作或試玩視窗還開著，等它結束再更新')
+            raise RuntimeError(T('有工作或試玩視窗還開著，等它結束再更新'))
         if not (st['ready'] if do == 'apply' else st['back']):
-            raise ValueError('還沒有準備好的新版' if do == 'apply' else '沒有上一版可以回去')
+            raise ValueError(T('還沒有準備好的新版') if do == 'apply' else T('沒有上一版可以回去'))
         update.launch(do, 'app' if b.get('app') else 'browser')
         threading.Timer(0.5, CLOSE).start()
         return {'closing': True}
     else:
-        raise ValueError('不支援的動作')
+        raise ValueError(T('不支援的動作'))
     return update_info()
 
 
@@ -1221,11 +1214,11 @@ class H(BaseHTTPRequestHandler):
 
     def _guard(self, need_token=True, token_in_query=False):
         if self.headers.get('Host') not in ALLOWED_HOSTS:
-            self._send(403, {'error': 'Host 不允許'}); return False
+            self._send(403, {'error': T('Host 不允許')}); return False
         if need_token:
             t = parse_qs(urlparse(self.path).query).get('t', [''])[0] if token_in_query else self.headers.get('X-Token')
             if not secrets.compare_digest(t or '', TOKEN):
-                self._send(403, {'error': 'token 錯誤，請用啟動時開啟的網址重新整理'}); return False
+                self._send(403, {'error': T('token 錯誤，請用啟動時開啟的網址重新整理')}); return False
         return True
 
     def _body(self):
@@ -1240,17 +1233,19 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/':
             if not self._guard(need_token=False):
                 return
-            html = (GUI / 'index.html').read_text('utf-8').replace('__TOKEN__', TOKEN).replace('__START__', START)
+            words = json.dumps({'code': language.code, 'all': language.languages(), 'words': language.words}, ensure_ascii=False).replace('<', '\\u003c')
+            html = (GUI / 'index.html').read_text('utf-8').replace('__TOKEN__', TOKEN).replace('__START__', START).replace('lang="zh-Hant"', f'lang="{language.code}"', 1)
+            html = language.page(html).replace('__LANGUAGE__', words)
             return self._send(200, html, 'text/html; charset=utf-8')
         if u.path.startswith('/brand/'):              # logo 和啟動動畫，不是機密，不用 token
             if self._guard(need_token=False):
                 name = u.path[7:]
                 try:
-                    self._send_part((GUI / 'brand' / name).read_bytes(), BRAND[name]) if name in BRAND else self._send(404, {'error': '找不到'})
+                    self._send_part((GUI / 'brand' / name).read_bytes(), BRAND[name]) if name in BRAND else self._send(404, {'error': T('找不到')})
                 except ConnectionError:               # 影片還沒傳完就按了跳過
                     pass
                 except OSError:
-                    self._send(404, {'error': '找不到'})
+                    self._send(404, {'error': T('找不到')})
             return
         if u.path in SCRIPTS:
             return self._send(200, (GUI / u.path[1:]).read_bytes(), 'text/javascript; charset=utf-8') if self._guard(need_token=False) else None
@@ -1261,7 +1256,7 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith('/style/'):              # 風格的示範圖；圖片無法帶標頭，所以 token 放網址
             if self._guard(token_in_query=True):
                 p = style_picture(orch(), unquote(u.path[7:]))
-                self._send(200, p.read_bytes(), 'image/jpeg') if p else self._send(404, {'error': '找不到'})
+                self._send(200, p.read_bytes(), 'image/jpeg') if p else self._send(404, {'error': T('找不到')})
             return
         if u.path.startswith('/sound/'):
             return self._serve_sound(unquote(u.path[7:]))
@@ -1276,7 +1271,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/file':
                 p = resolve_file(q.get('path'))
                 if not p:
-                    return self._send(403, {'error': '這個檔案不能從介面開啟'})
+                    return self._send(403, {'error': T('這個檔案不能從介面開啟')})
                 return self._send(200, {'path': q.get('path'), 'exists': p.exists(), 'content': orch().read(p),
                                         'writable': resolve_file(q.get('path'), write=True) is not None})
             if u.path == '/api/config':
@@ -1299,7 +1294,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'agents': sorted(p.name for p in (ROOT / 'agents').glob('*.md')),
                                         'agents_local': sorted(p.name for p in (pdir() / 'agents.local').glob('*.md')),
                                         'checks': sorted(p.name for p in (pdir() / 'checks').glob('*.md'))})
-            self._send(404, {'error': '沒有這個路徑'})
+            self._send(404, {'error': T('沒有這個路徑')})
         except Exception as e:
             self._send(400, {'error': str(e)})
 
@@ -1310,10 +1305,10 @@ class H(BaseHTTPRequestHandler):
         try:
             ws = ws_dir()
         except ValueError:
-            return self._send(404, {'error': '找不到'})
+            return self._send(404, {'error': T('找不到')})
         p = (ws / rel).resolve()
         if not inside(p, ws) or not p.is_file() or p.suffix not in ('.png', '.jpg', '.webp', '.md', '.json'):
-            return self._send(404, {'error': '找不到'})
+            return self._send(404, {'error': T('找不到')})
         ctype = {'.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg', '.webp': 'image/webp'}.get(p.suffix, 'image/png')
         self._send(200, p.read_bytes(), ctype)
 
@@ -1326,7 +1321,7 @@ class H(BaseHTTPRequestHandler):
             got = map_glb(O, name, O.latest_model_run(name), O.released_info(name)) if NAME_RE.match(name) and name in model_names() else None
             data = got and got[0].read_bytes()
             if not got or hashlib.sha256(data).hexdigest() != got[1]:
-                return self._send(404, {'error': '沒有可以看的模型，或檔案被改過'})
+                return self._send(404, {'error': T('沒有可以看的模型，或檔案被改過')})
         except Exception as e:
             return self._send(400, {'error': str(e)})
         self._send(200, data, 'model/gltf-binary')
@@ -1338,14 +1333,14 @@ class H(BaseHTTPRequestHandler):
             return
         parts = rel.split('/')
         if len(parts) != 2 or not NAME_RE.match(parts[0]) or parts[0] not in model_names():
-            return self._send(404, {'error': '找不到'})
+            return self._send(404, {'error': T('找不到')})
         d = models_dir() / parts[0]
         try:
             p = picture_file(orch(), d, kind, parts[1])
         except Exception as e:
-            return self._send(400, {'error': f'讀取設定失敗：{e}'})
+            return self._send(400, {'error': T('讀取設定失敗：{e}', e=e)})
         if not p:
-            return self._send(404, {'error': '找不到'})
+            return self._send(404, {'error': T('找不到')})
         ctype = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}[p.suffix.lower()]
         self._send(200, p.read_bytes(), ctype)
 
@@ -1366,7 +1361,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, f.read_bytes(), {'.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg'}[f.suffix])
         except Exception as e:
             return self._send(400, {'error': str(e)})
-        self._send(404, {'error': '找不到'})
+        self._send(404, {'error': T('找不到')})
 
     def do_POST(self):
         if not self._guard():
@@ -1374,10 +1369,10 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         try:
             shown = self.headers.get('X-Project')        # 網頁上顯示的是哪個專案。別的視窗或指令換過專案時，不能把這一頁的內容存進另一個專案
-            if shown and u.path not in ('/api/project/use', '/api/project/new', '/api/job/stop', '/api/update', '/api/software'):
+            if shown and u.path not in ('/api/project/use', '/api/project/new', '/api/job/stop', '/api/update', '/api/software', '/api/language'):
                 import orchestrator as O
                 if shown != O.current_project():
-                    raise ValueError(f'目前專案已經換成 {O.current_project()}，這一頁還是 {shown} 的內容，所以沒有執行。要繼續做 {shown}，請先在上方選單切回來；沒存的內容請先複製起來')
+                    raise ValueError(T('目前專案已經換成 {current_project}，這一頁還是 {shown} 的內容，所以沒有執行。要繼續做 {shown}，請先在上方選單切回來；沒存的內容請先複製起來', current_project=O.current_project(), shown=shown))
             if u.path == '/api/import/upload':           # 模型檔可能很大：內容是檔案本身，不是 JSON
                 pdir(); q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 return self._send(200, receive_import(q.get('batch'), q.get('name', ''), int(self.headers.get('Content-Length') or 0), self.rfile))
@@ -1385,13 +1380,13 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/file':
                 p = resolve_file(b.get('path'), write=True)
                 if not p:
-                    return self._send(403, {'error': '這個檔案不能從介面修改'})
+                    return self._send(403, {'error': T('這個檔案不能從介面修改')})
                 text = b.get('content', '')
                 if p.suffix == '.json':
                     try:
                         json.loads(text)
                     except json.JSONDecodeError as e:
-                        return self._send(400, {'error': f'JSON 格式錯誤，沒有存檔：第 {e.lineno} 行第 {e.colno} 欄 {e.msg}'})
+                        return self._send(400, {'error': T('JSON 格式錯誤，沒有存檔：第 {lineno} 行第 {colno} 欄 {msg}', lineno=e.lineno, colno=e.colno, msg=e.msg)})
                 write_text(p, text)
                 return self._send(200, {'saved': True})
             if u.path == '/api/config':
@@ -1401,6 +1396,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/cmd':
                 return self._send(200, do_cmd(b))
+            if u.path == '/api/language':
+                set_language(b.get('code'))
+                return self._send(200, {'code': language.code})
             if u.path == '/api/update':
                 return self._send(200, do_update(b))
             if u.path == '/api/software':
@@ -1408,7 +1406,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/playtest/draft':          # 意見草稿：隨時可以存，不用等工作結束
                 text = b.get('text')
                 if not isinstance(text, str) or len(text) > 20000:
-                    raise ValueError('意見太長了（最多 20000 字）')
+                    raise ValueError(T('意見太長了（最多 20000 字）'))
                 f = ws_dir() / 'playtest-draft.md'
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(text, 'utf-8')
@@ -1424,7 +1422,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/sounds/save':
                 pdir(); O = orch()
                 if not O.sounds_on():
-                    raise ValueError('這個專案還沒有音效功能')
+                    raise ValueError(T('這個專案還沒有音效功能'))
                 O.save_sounds(b.get('sounds'))
                 return self._send(200, {'saved': True})
             if u.path == '/api/sounds/upload':
@@ -1432,7 +1430,7 @@ class H(BaseHTTPRequestHandler):
                 pdir(); O = orch()
                 data = base64.b64decode(b.get('data') or '', validate=True)
                 if not data or len(data) > MAX_BYTES:
-                    raise ValueError(f'音檔是空的，或超過 {MAX_BYTES // 1024 // 1024} MB。音樂請用 .ogg')
+                    raise ValueError(T('音檔是空的，或超過 {x} MB。音樂請用 .ogg', x=MAX_BYTES // 1024 // 1024))
                 O.set_sound(str(b.get('name')), data, str(b.get('ext')).lower())
                 return self._send(200, {'saved': True})
             if u.path == '/api/job/stop':
@@ -1450,15 +1448,15 @@ class H(BaseHTTPRequestHandler):
             if u.path in ('/api/project/use', '/api/project/new'):
                 # 工作在跑的時候換專案，畫面會跟正在跑的工作對不上；等它結束再換
                 if job_running():
-                    raise RuntimeError('有工作正在跑，等它結束再切換或新增專案')
+                    raise RuntimeError(T('有工作正在跑，等它結束再切換或新增專案'))
                 import orchestrator as O          # 不用 orch()：目前專案的資料夾不見了，也要能切換到別的專案
-                with O.JobLock('切換或新增專案'):
+                with O.JobLock(T('切換或新增專案')):
                     if u.path == '/api/project/use':
                         O.use_project(str(b.get('name') or ''))
                         return self._send(200, {'project': b.get('name')})
                     p, (git_ok, git_out) = O.new_project(str(b.get('name') or '').strip(), str(b.get('game') or 'game').strip(), str(b.get('path') or '').strip() or None)
                 return self._send(200, {'project': O.current_project(), 'path': str(p), 'git_ok': git_ok, 'git_output': git_out[-300:]})
-            self._send(404, {'error': '沒有這個路徑'})
+            self._send(404, {'error': T('沒有這個路徑')})
         except Exception as e:
             self._send(400, {'error': str(e)})
 
@@ -1475,7 +1473,7 @@ def open_server(first=8765):
         except OSError:
             continue
     if not srv:
-        raise RuntimeError('找不到可用的埠號')
+        raise RuntimeError(T('找不到可用的埠號'))
     port = srv.server_address[1]
     ALLOWED_HOSTS.update({f'127.0.0.1:{port}', f'localhost:{port}'})
     return srv, f'http://127.0.0.1:{port}/'
@@ -1488,19 +1486,19 @@ def show_project():
     try:
         O = orch()                                # 切到目前專案時，會從 templates/ 補上專案缺的檔案
         if not O.current_project():
-            print('還沒有專案：請在介面上方按「新增專案」', flush=True)
+            print(T('還沒有專案：請在介面上方按「新增專案」'), flush=True)
         else:
-            print(f'目前專案：{O.current_project()}', flush=True)
+            print(T('目前專案：{current_project}', current_project=O.current_project()), flush=True)
             if O.CREATED:
-                print('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(O.CREATED), flush=True)
+                print(T('已從 templates/ 補上這個專案缺的檔案：') + T('、').join(O.CREATED), flush=True)
     except Exception as e:
-        print(f'讀取專案設定失敗（flow.config.json 格式錯誤？）：{e}', flush=True)
+        print(T('讀取專案設定失敗（flow.config.json 格式錯誤？）：{e}', e=e), flush=True)
 
 
 def main():
-    ap = argparse.ArgumentParser(description='iciici Forge 的圖形化介面')
+    ap = argparse.ArgumentParser(description=T('iciici Forge 的圖形化介面'))
     ap.add_argument('--port', type=int, default=8765)
-    ap.add_argument('--no-browser', action='store_true', help='不要自動開瀏覽器')
+    ap.add_argument('--no-browser', action='store_true', help=T('不要自動開瀏覽器'))
     a = ap.parse_args()
     state, text = update.startup()
     if state:
@@ -1511,7 +1509,7 @@ def main():
         srv, url = open_server(a.port)
     except RuntimeError as e:
         sys.exit(str(e))
-    print(f'iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', flush=True)
+    print(T('iciici Forge 介面已啟動：{url}\n關閉介面：在這個視窗按 Ctrl+C', url=url), flush=True)
     global CLOSE
     CLOSE = srv.shutdown
     show_project()
@@ -1523,7 +1521,7 @@ def main():
         pass
     finally:
         if stop_all():
-            print('已停止還在跑的工作。')
+            print(T('已停止還在跑的工作。'))
         srv.server_close()
 
 

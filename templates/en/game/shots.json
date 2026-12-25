@@ -1,0 +1,5 @@
+{
+  "shots": [
+    { "name": "01-start", "scenario": "start", "describe": "【What should this picture show? Write sentences that can be judged by looking at it. For example: there is ground in the middle of the screen, and the score 0 is shown at the top left】" }
+  ]
+}

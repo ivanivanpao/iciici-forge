@@ -10,17 +10,19 @@ import importlib, json, re, sys, traceback
 from pathlib import Path
 import bpy
 import addon_utils
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from language import T
 
 args = sys.argv[sys.argv.index('--') + 1:]
 # 設定裡的名稱 → (MPFB 的資料夾, 副檔名)
 PARTS = {'hair': ('hair', 'mhclo'), 'clothes': ('clothes', 'mhclo'), 'skin': ('skins', 'mhmat'), 'eyebrows': ('eyebrows', 'mhclo'), 'eyelashes': ('eyelashes', 'mhclo'), 'eye_color': ('eyes', 'mhmat')}
-INSTALL = '安裝方法在 docs/characters.md'
+INSTALL = T('安裝方法在 docs/characters.md')
 
 
 def mpfb():
     name = next((m.__name__ for m in addon_utils.modules() if re.fullmatch(r'bl_ext\.\w+\.mpfb', m.__name__)), None)
     if not name:
-        raise ValueError(f'這個 Blender 沒有安裝 MPFB 外掛。{INSTALL}')
+        raise ValueError(T('這個 Blender 沒有安裝 MPFB 外掛。{install}', install=INSTALL))
     bpy.ops.preferences.addon_enable(module=name)
     return [getattr(importlib.import_module(f'{name}.services.{c.lower()}'), c) for c in ('AssetService', 'HumanService', 'LocationService')]
 
@@ -56,13 +58,13 @@ def library(assets, places):
             who, kind = licence_of(p, packs)
             out[part][p.stem] = {'path': str(p), 'fragment': a['fragment'], 'author': who, 'license': kind}
     if not any(out[k] for k in ('hair', 'clothes', 'skin')):
-        raise ValueError(f'MPFB 裝好了，但是還沒有素材包（頭髮、衣服、皮膚）。{INSTALL}')
+        raise ValueError(T('MPFB 裝好了，但是還沒有素材包（頭髮、衣服、皮膚）。{install}', install=INSTALL))
     return out
 
 
 def pick(have, part, name):
     if name not in have[part]:
-        raise ValueError(f"person.json 的 {part}：沒有「{name}」。可以寫：{'、'.join(sorted(have[part])) or '（素材包裡沒有這一類）'}")
+        raise ValueError(T('person.json 的 {part}：沒有「{name}」。可以寫：{have}', part=part, name=name, have=T('、').join(sorted(have[part])) or T('（素材包裡沒有這一類）')))
     return have[part][name]
 
 
@@ -112,7 +114,7 @@ def eye_color(path):
     old = [n for o in bpy.data.objects if o.type == 'MESH' for s in o.material_slots if s.material and s.material.node_tree for n in s.material.node_tree.nodes
            if n.type == 'TEX_IMAGE' and n.image and n.image.name.split('.')[0].endswith('_eye')]
     if not (new and new.is_file() and old):
-        raise ValueError(f'換不了眼睛的顏色，找不到圖片：{Path(path).name}')
+        raise ValueError(T('換不了眼睛的顏色，找不到圖片：{name}', name=Path(path).name))
     for n in old:
         n.image = bpy.data.images.load(str(new), check_existing=True)
 
