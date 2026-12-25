@@ -101,6 +101,10 @@ if mode == 'acceptEdits':                       # 開發者
         now = Path(os.environ['FAKE_DEV']) / f"{'m' if prompt.startswith('# 角色：動作開發者') else 'r'}{rnd}"
         if now.is_dir():
             shutil.copytree(now, Path.cwd(), dirs_exist_ok=True)
+        for f in filter(None, os.environ.get('FAKE_CHEAT', '').split('|')) if rnd == 1 else ():      # 第 1 輪另外偷改這些檔案（模擬守門員擋不到的寫檔方式）
+            Path(f).write_text(Path(f).read_text('utf-8') + '\n', 'utf-8')
+        if (now.parent / f'say{rnd}.md').is_file():
+            print((now.parent / f'say{rnd}.md').read_text('utf-8'))
     if sc == 'par':                             # 同時跑多個工作：FAKE_TAMPER 指定的那一個會偷改驗收清單
         if name:
             (Path.cwd() / 'build_model.py').write_text((Path(__file__).parent / 'tower.py').read_text('utf-8'), 'utf-8')
@@ -129,7 +133,7 @@ if mode == 'acceptEdits':                       # 開發者
 elif prompt.startswith('# 角色：試玩意見整理者'):   # 測試把要回的內容依序放在 FAKE_FB 資料夾，一次拿走一份
     f = sorted(Path(os.environ['FAKE_FB']).glob('*.md'))[0]
     print(f.read_text('utf-8')); f.unlink()
-elif prompt.startswith('# 角色：找模型的助手'):   # 一樣從 FAKE_FB 一次拿走一份
+elif prompt.startswith(('# 角色：找模型的助手', '# 角色：拆任務的助手')):   # 一樣從 FAKE_FB 一次拿走一份
     f = sorted(Path(os.environ['FAKE_FB']).glob('*.md'))[0]
     print(f.read_text('utf-8')); f.unlink()
 elif tools == 'Read':                            # 視覺審查者

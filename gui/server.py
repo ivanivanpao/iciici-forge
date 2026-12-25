@@ -264,7 +264,7 @@ def stage_state(O, kind):
     try:
         blocked = O.game_problems(kind)
         if kind == 'run' and not blocked:
-            blocked = [p for p in [O.approval_problem('code')] if p]
+            blocked = [p for p in [O.approval_problem('code'), O.plan_wait()] if p]
         why = O.approval_problem(kind) if not O.game_problems('code') else T('還不能開始')
     except Exception as e:                       # 例如遊戲資料夾還沒有 git：顯示原因，不讓整頁壞掉
         blocked, why = [str(e)], str(e)
@@ -277,6 +277,22 @@ def playtest_state(O):
         return {'now': O.play_state(), 'feedback': O.feedback_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_model': O.play_note(), 'before_export': O.play_note('run')}
     except Exception as e:                       # 紀錄檔壞掉也不讓整頁壞掉
         return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
+
+
+def plan_state(O, alive):
+    """開發計畫：內容、每個任務做到哪裡、下一步。live：正在請 AI 整理計畫"""
+    try:
+        v = O.plan_view()
+        t, last = v['tasks'].get(v['current']) or {}, v['last'] or {}
+        if t.get('state') == 'broken' and alive(t['run']) is not False:          # 紀錄寫著還在做，而且工作真的還在跑
+            t.update(state='running', text=O.PLAN_STATE['running'], why='')
+            v['next'] = T('正在做第 {n} 個任務「{title}」', n=t['n'], title=t['title'])
+        if last.get('state') == 'running' and alive(last['run']) is False:
+            last.update(state='error', error=T('做到一半中斷了'))
+        v['play'] = O.plan_waiting(O.play_target()) is not None         # 「試玩」那一版就是現在這個任務做出來的
+        return v
+    except Exception as e:                   # 計畫檔壞掉也要看得到其他頁面
+        return {'exists': O.plan_file().is_file(), 'on': False, 'error': str(e), 'tasks': {}, 'plan': None, 'last': None, 'idea': '', 'problems': [], 'notes': []}
 
 
 def sounds_state(O):
@@ -578,6 +594,7 @@ def overview():
     code, run, alive = stage_state(O, 'code'), stage_state(O, 'run'), live_runs(O.PNAME)
     for name, r in [(f"model-{m['name']}-{m['run']['run_id']}", m['run']) for m in models if m['run']] + [(s['run']['id'], s['run']) for s in (code, run) if s['run']]:
         r['live'] = alive(name) if r['state'] == 'running' else False
+    out['plan'] = plan_state(O, alive)
     out.update({
         'models': models, 'uses_models': uses,
         'playtest': playtest_state(O), 'sounds': sounds_state(O),
@@ -585,7 +602,7 @@ def overview():
         'engine': engine_state(O),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
-        'todo': [f for f in ('prompt.md', 'TASK.md') if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
+        'todo': [f for f in ('prompt.md', *(() if out['plan']['on'] else ('TASK.md',))) if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
     })
     return out
 
@@ -673,7 +690,7 @@ def work_now(d):
     """登記的工作 d 做到哪裡，從執行紀錄看：(這次工作的紀錄名稱, 進度說明, 最近那一份 status.json)。找不到就是 ([], '', {})"""
     import orchestrator as O
     kind, *names = d['cmd'].split()
-    head = {'model': f'model-{names[0]}-' if len(set(names)) == 1 else 'queue-', 'code': 'code-', 'run': '', 'export': 'export-', 'feedback': 'feedback-', 'find': 'find-'}.get(kind)
+    head = {'model': f'model-{names[0]}-' if len(set(names)) == 1 else 'queue-', 'code': 'code-', 'run': '', 'export': 'export-', 'feedback': 'feedback-', 'find': 'find-', 'plan': 'code-' if names == ['next'] else 'plan-'}.get(kind)
     if head is None:
         return [], '', {}
     try:
@@ -857,6 +874,61 @@ def rounds_arg(v):
     return ['--rounds', str(n)]
 
 
+def plan_cmd(b):
+    """開發計畫的動作。做下一個、請 AI 拆會用到額度，網頁會先問"""
+    act, note = b.get('action'), ' '.join(str(b.get('note') or '').split())
+    if act == 'next':
+        if len(note) > 4000:
+            raise ValueError(T('意見太長了（最多 4000 字）'))
+        args = ['plan', 'next', *rounds_arg(b.get('rounds')), *(f'--{k}' for k in ('again', 'fresh') if b.get(k)), *(['--dry-run'] if b.get('dry') else []), *([f'--note={note}'] if note else [])]
+        return {'started': True, 'id': start_job(args, 'plan next')}
+    if act == 'draft':
+        return {'started': True, 'id': start_job(['plan', 'draft', *(['--replace'] if b.get('replace') else [])], 'plan draft')}
+    if act == 'import':                       # 檔案內容由網頁讀好送來，先放暫存資料夾，匯入完就刪
+        files = b.get('files')
+        if not (isinstance(files, list) and 1 <= len(files) <= 20 and all(isinstance(f, dict) and isinstance(f.get('text'), str) for f in files)) or sum(len(f['text']) for f in files) > 300000:
+            raise ValueError(T('請選 1 到 20 個文字檔，合計不超過 30 萬字'))
+        from godot_common import own_temp, drop_temp
+        d, paths = own_temp('flow-gate-import-'), []
+        try:
+            for f in files:
+                n = Path(str(f.get('name')).replace('\\', '/')).name
+                if not re.fullmatch(r'[^<>:"|?*\x00-\x1f.-][^<>:"|?*\x00-\x1f]*\.(md|txt|json)', n, re.I) or d / n in paths:
+                    raise ValueError(T('{n}：只收 .md、.txt、.json，而且不能同名', n=n))
+                (d / n).write_text(f['text'], 'utf-8'); paths.append(d / n)
+            args = ['plan', 'import', *map(str, paths), *(['--replace'] if b.get('replace') else [])]
+            if len(paths) == 1 and paths[0].suffix.lower() == '.json':
+                try:
+                    return run_quick(args)
+                finally:
+                    drop_temp(d)
+            return {'started': True, 'id': start_job([*args, '--ai'], 'plan import', after=lambda: drop_temp(d))}
+        except Exception:
+            drop_temp(d); raise
+    if act == 'confirm':
+        if not re.fullmatch(r'[0-9a-f]{12}', str(b.get('version'))):
+            raise ValueError(T('請重新整理，看過計畫再確認'))
+        return run_quick(['plan', 'confirm', '--version', b['version']])
+    if act in ('stop', 'resume'):
+        return run_quick(['plan', act])
+    raise ValueError(T('不支援的動作'))
+
+
+def plan_save(b):
+    """存你在網頁上改的計畫。存了還不算數，要按「確認計畫」。base：你打開時看到的那一份，途中在別處改過就不蓋掉"""
+    O = orch()
+    old, g = O.plan_load(), O.plan_progress()
+    if (O.plan_print(old) if old else '') != (b.get('base') or ''):
+        raise ValueError(T('計畫剛剛在別的地方改過，所以沒有存。請先把你改的複製起來，再重新整理'))
+    new = O.plan_clean(b.get('plan'), [*g['tasks'], *(t['id'] for t in (O.plan_tasks(old) if old else []))])
+    ids = [t['id'] for t in O.plan_tasks(new)]
+    lost = [i for i in O.plan_done(g) if i not in ids]
+    if lost:
+        raise ValueError(T('已經完成的任務不能刪掉'))
+    write_text(O.plan_file(), json.dumps(new, ensure_ascii=False, indent=2) + '\n')
+    return {'print': O.plan_print(new), 'ids': ids}
+
+
 def do_cmd(b):
     cmd = b.get('cmd')
     name = b.get('name')
@@ -879,6 +951,8 @@ def do_cmd(b):
     if cmd in ('code', 'run'):
         args = [cmd] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args))}
+    if cmd == 'plan':
+        return plan_cmd(b)
     if cmd == 'gates':
         mode = b.get('models') or 'placeholder'
         if mode not in ('placeholder', 'real'):
@@ -1051,7 +1125,7 @@ def list_runs():
                 st = json.loads((d / 'status.json').read_text('utf-8'))
             except Exception:
                 pass
-        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'find' if d.name.startswith('find-') else 'run'
+        kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'find' if d.name.startswith('find-') else 'plan' if d.name.startswith('plan-') else 'run'
         runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'live': alive(d.name) if st.get('state') == 'running' else False, 'dry_run': st.get('dry_run'),
                      'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
@@ -1410,6 +1484,15 @@ class H(BaseHTTPRequestHandler):
                 f = ws_dir() / 'playtest-draft.md'
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(text, 'utf-8')
+                return self._send(200, {'saved': True})
+            if u.path == '/api/plan/save':
+                return self._send(200, plan_save(b))
+            if u.path == '/api/plan/idea':               # 想法草稿：跟意見草稿一樣隨時可以存
+                text = b.get('text')
+                if not isinstance(text, str) or len(text) > 20000:
+                    raise ValueError(T('想法太長了（最多 20000 字）。寫成檔案再匯入，可以更長'))
+                orch().plan_idea().parent.mkdir(exist_ok=True)
+                orch().plan_idea().write_text(text, 'utf-8')
                 return self._send(200, {'saved': True})
             if u.path == '/api/feedback/seen':           # 上次的意見你看過了，不用再列出來
                 st = orch().feedback_latest()

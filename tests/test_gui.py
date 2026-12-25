@@ -404,7 +404,7 @@ try:
     check('讀不懂的檔案：說原因，不能存（不會把原本的內容蓋掉）', r.get('unread') and 'UTF-8' in r['unread'][0] and r['unread'][1:] == [True, True, False] and odd.read_bytes() == '刀口太鈍'.encode('cp950'), r.get('unread'))
     check('很快地連點兩個檔案：顯示的是最後點的那一份（以前會是先點的，存檔就存錯檔案）', r.get('race') == (PJ / 'models' / 'axe' / 'checklist.md').read_text('utf-8'), r.get('race'))
     check('報告裡有編號的清單照原本的號碼顯示', r.get('md') == '<ol start="1"><li>甲</li><li>乙</li></ol>\n<ol start="3"><li>丙</li></ol>\n<ul><li>丁</li></ul>', r.get('md'))
-    check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
+    check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:5] == ['plan', 'models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
           and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
     check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))
     check('S4 左下角的軟體：Blender、Godot、Claude Code、Git 都正常；GUT 正常時不列', r['env'] == ['Blender+', 'Godot+', 'Claude Code+', 'Git+'], r['env'])

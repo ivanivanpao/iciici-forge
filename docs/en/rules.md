@@ -14,6 +14,7 @@
 | Game visual reviewer | Screenshots, checklists, specs of the released models | Nothing |
 | Code reviewer | This round's changes and the task (read-only) | Nothing |
 | Playtest notes organizer | Your notes, the version you just played, the acceptance checks (read-only) | Nothing. It only writes drafts. The coordinator adds them to the acceptance checks after you confirm each one |
+| Task planner | Your idea or plan, the design document and the game folder (read-only) | Nothing. It only writes a draft, which is used after you confirm it |
 | Model finder | What you're looking for, and the results the program got from the sites | Nothing, and it has no tools at all (it can't go online or read files). You decide which one to use, and it still has to pass the checks after importing |
 | Coordinator | Everything | Messages, states, reports and release records in workspace/ |
 
@@ -64,6 +65,13 @@ Models have one more protection. `build_model.py` and `motion.py` run inside Ble
 
 Note: while an AI developer works and while a model is checked, files you change yourself in the app are undone as well. Wait until the round is over (this doesn't apply to saving in the app when several jobs run at once).
 
+### When a plan is followed
+
+- The game developer may only change the files this task lists and the tests it has to include. The file guard blocks other files on the spot. If they are changed some other way, the comparison afterwards finds it and the round doesn't pass.
+- The plan (`plan.json`) and the progress (`workspace/plan-progress.json`) are protected. If the AI changes them, they are restored and the round doesn't pass.
+- Tests of finished tasks are locked. If one is missing, the next task can't start. A later task may only change such a test if it lists it in the plan you confirmed.
+- Only you can keep a version, and you have to play it first.
+
 ## When it stops
 
 This is all written in `orchestrator.py` and never left to an agent.
@@ -84,3 +92,6 @@ This is all written in `orchestrator.py` and never left to an agent.
 | A review of the game has a defect whose `target` is `模型` (model), with high or medium severity | Stops with the state `blocked_on_model` and withdraws that model's release. Mentioning a model in the text, or a low severity, doesn't count. A model name that doesn't exist isn't sent back, the report only points it out |
 | A git command fails while working on the game | Stops with the state `error` and switches back to your own branch |
 | The latest run of a model was a dry run | It can't be released (unless you add `--allow-dry-run`, which is only for testing the workflow) |
+| A task of the plan passed | Stops and waits for you to play it and keep it or send it back. Until then you can't do the next task or assemble |
+| While following a plan, the AI answers “需要人類決定：…” or “Needs human decision: …” | Stops with the state `stalled`, the report says what you need to decide |
+| A task of the plan stopped without passing | You have to write a note or change the plan before trying again (`--again` tries again with nothing changed). A version that didn't pass can't be kept |

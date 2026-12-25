@@ -50,6 +50,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 │   ├── model-styles.md、model-character.md ← 每種風格、角色的做法和審查標準，只附有選到的
 │   ├── dev.md、reviewer-visual.md、reviewer-code.md ← 遊戲整合用
 │   ├── feedback.md             ← 把試玩意見整理成驗收條件
+│   ├── planner.md              ← 把想法或寫好的計畫拆成一個個小任務
 │   └── finder.md               ← 找現成模型時想關鍵字、挑選
 ├── templates/                  ← 新專案的範本：flow.config.json、TASK.md、prompt.md、human-feedback.md、checks/、sounds/、game/（最小的 Godot 遊戲）；en/ 是英文版
 │                                  設定也拿它當預設值，你的設定少了哪項就用這裡的
@@ -65,6 +66,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         ├── engine.json         ← 這個專案用哪一版的 Godot、Blender、GUT 做的，由工具寫，不要改
         ├── flow.config.json    ← 這個遊戲的設定
         ├── prompt.md / TASK.md / human-feedback.md   ← 設計文件／本輪任務／你的意見
+        ├── plan.json           ← （選用）開發計畫：拆好的小任務，你確認過才算數
         ├── checks/
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單
@@ -101,6 +103,8 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
             ├── sound-checks.json ← 每個音檔最近一次檢查的結果
             ├── feedback-<時間>/ ← 試玩意見：status.json（草稿和你的決定）、try/（試跑紀錄）、before/（改之前的驗收標準）、REPORT.md
             ├── find-<時間>/    ← 找模型：status.json（候選）、previews/（預覽圖）、REPORT.md
+            ├── plan-<時間>/    ← 拆任務、匯入計畫：plan.json（整理出來的草稿）、換掉的舊計畫、messages/、REPORT.md
+            ├── plan-progress.json ← 開發計畫做到哪裡、你說過的意見，由工具寫，不要改
             ├── export-<時間>/  ← 匯出的紀錄：export.log、run.log、export-result.json
             ├── queue-<時間>/   ← 模型排隊：status.json、REPORT.md（總表）
             ├── code-approved.json、game-approved.json  ← 最近一次通過的是哪一份程式、接合規格和模型
@@ -382,6 +386,47 @@ func run(t) -> void:
 ```
 
 `t.scene()` 是主場景，`t.frames(n)` 等 n 個物理幀，`t.check(條件, 沒過時的說明)`。一個情境至少要檢查一件事，沒檢查也算沒過。
+
+## 開發計畫（plan.json）
+
+用法見 [usage.md](usage.md#開發計畫把大遊戲拆成小任務一次做一個)。放在專案資料夾，平常用介面改就好；也可以自己寫好再匯入（`plan import plan.json`，不用 AI）。不是一定要有。
+
+```json
+{
+  "title": "第一個能玩的版本",
+  "goal": "一隻螃蟹在沙灘上走路、打跳跳蝦",
+  "questions": [],
+  "stages": [
+    {
+      "title": "走路和打鬥",
+      "question": "橫著走好玩嗎？",
+      "tasks": [
+        {
+          "id": "t1",
+          "title": "螃蟹橫著走",
+          "do": ["左右每秒 4 公尺，前後每秒 2 公尺", "數字放 data/balance.json"],
+          "dont": ["還不要做攻擊和敵人"],
+          "files": ["entities/crab/", "data/balance.json", "main.gd", "main.tscn"],
+          "done": ["按住右 1 秒，往右移動 3.5～4.5 公尺"],
+          "tests": ["test/scenarios/crab_walk.gd"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `title`、`goal` | 計畫名稱、做完會怎樣（`goal` 可以空著） |
+| `questions` | AI 不確定、要問你的。你看過就可以清掉 |
+| `stages` | 段落，照順序做。`question` 是玩完要回答的問題，可以空著 |
+| `id` | 任務的代號，用來對應進度，不要改。沒寫會自動補 |
+| `do`、`dont`、`done` | 要做的事、不做什麼、怎樣算完成，一條一筆，都不能空 |
+| `files` | 可以動的檔案，相對於遊戲資料夾。`systems/crab/` 是整個資料夾，可以用 `*`（例如 `data/*.json`），但不能寫成全部都能動。AI 本來就不能改的（`acceptance/`、`shots.json`…）不能列 |
+| `tests` | 要附的測試：`test/unit/test_名稱.gd` 或 `test/scenarios/名稱.gd`，AI 寫。也可以列你自己寫好的 `acceptance/名稱.gd` |
+
+改了 `do`、`dont`、`files`、`done`、`tests` 就算不同的任務，之前做到一半的不算；只改 `title` 沒關係。進度記在 `workspace/plan-progress.json`，不要手動改。
 
 ## 鏡頭清單（shots.json）
 

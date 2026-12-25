@@ -21,6 +21,7 @@ It is a tool for making games, not a game.
 
 - **Makes models**: the AI writes a Blender script that builds the model. You can also use ready-made models or your own. UV unwrapping, textures, a skeleton and animations are optional steps you tick for each model.
 - **Writes the game**: the AI writes the Godot 4 code. It doesn't have to wait for the models, because plain blocks stand in for them.
+- **Builds big games one small piece at a time**: the game is split into small tasks. The AI does one, and the next starts only after you've played it and said it's fine. Small games don't need this.
 - **Checks automatically**: a program checks sizes, face counts, error messages, tests and screenshots. Then a separate AI looks for problems using only the screenshots. Anything that doesn't pass goes back to be fixed, until it passes or reaches the number of rounds you set.
 - **Turns your playtest notes into checks**: you say “jumps are too low”, and the tool turns it into something it can measure. Once you confirm it, it is checked every time from then on.
 - **Adds sounds**: let the tool make short sound effects, or add your own files with their source and license.

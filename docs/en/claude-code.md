@@ -84,6 +84,7 @@ In `flow.config.json`:
 | `game_visual` | Game visual reviewer |
 | `game_code` | Game code reviewer |
 | `feedback` | Playtest notes organizer |
+| `plan` | Task planner |
 | `find` | Model finder (only thinks of keywords and picks results, so a cheaper model is fine) |
 
 The order is `models.<ID>`, then `model` if that is empty (`null`), then Claude Code's default. For every call, the terminal shows which model the role uses.

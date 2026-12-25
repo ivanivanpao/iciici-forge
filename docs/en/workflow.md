@@ -106,6 +106,27 @@ We also learned one thing the hard way: **an automatic check can't tell that an 
 
 **What a branch is** (this is about your game folder, not this tool's branches on GitHub): a git branch is like a save slot in a game. Your code is saved in your own branch (usually `main`). When the game is being made, the tool opens another slot, `auto/<time>`, and the AI only works there. Your own branch isn't touched. If you're happy, you merge the AI's progress back into it. If not, you just ignore it.
 
+## When you use a plan
+
+For a big game, stage two can be done one small task at a time (optional, see [usage.md](usage.md#the-plan-split-a-big-game-into-small-tasks-one-at-a-time)):
+
+```
+[You] Write your idea, or import a plan → [AI] splits it into small tasks (a draft) → [You] check, fix and confirm it
+  │
+  ▼
+┌→[You] Press “Do this task”
+│    ▼
+│  Stage two, ① ② ③, but the AI gets only this task, may only touch the files it lists, and all earlier tasks' tests run again
+│    ├─ Not passed → stops and says why. [You] write a note or change the task, then press again
+│    ▼ Passed
+│  [You] Play it
+│    ├─ Change or discard → write why, the same task is done again
+│    ▼ Keep
+└──Do the next task if there is one. When all are done, go on to stage three
+```
+
+Why the AI doesn't do everything in one go: only you can tell whether it's fun. If something early on is wrong, everything built on it has to be redone. With one new thing at a time, you notice right away.
+
 ## Terms
 
 - **Coordinator** (orchestrator): the ordinary program (not an AI) that decides who works in each round. Agents don't wake up by themselves, so something has to call them.

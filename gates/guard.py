@@ -12,6 +12,7 @@ AI 開發者每次要用 Edit／Write 這類工具改檔、或用 Bash 執行指
   deny_dirs  ：就算在 allow_dirs 裡，這些資料夾裡的檔案也都不能改（例如驗收情境 acceptance/）
   hint       ：被擋下時告訴 AI 它能改什麼
   commands   ：一字不差就放行的指令（自己檢查用的那一個）
+  scope      ：照開發計畫做時才有，這個任務可以動的檔案（寫法見 in_scope，從 allow_dirs 算起）；不在裡面的也不能改
 
 指令只管 git：允許清單寫的是「git diff 開頭都可以」，但 git diff、git log 加上 --output 就能把內容寫進任何檔案，
 所以有用到 git 的指令，要是單純的 git status／diff／log 才放行。其他指令能不能跑，照 Claude Code 自己的允許清單。
@@ -40,12 +41,25 @@ def inside(p, d):
         return False
 
 
+def in_scope(path, patterns):
+    """path（相對路徑，用 /）符不符合其中一條寫法，不分大小寫。寫法：
+    main.gd 一個檔案；systems/crab 或 systems/crab/ 整個資料夾；data/*.json 那一層的 .json；systems/** 底下全部"""
+    path = path.replace('\\', '/').lower()
+    for p in patterns:
+        p = p.lower().rstrip('/')
+        r = ''.join({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]'}.get(x) or re.escape(x) for x in re.findall(r'\*\*/|\*\*|\*|\?|[^*?]+', p))
+        if re.fullmatch(r + ('' if re.search(r'[*?]', p.rsplit('/', 1)[-1]) else r'(?:/.*)?'), path):
+            return True
+    return False
+
+
 def allowed(path, rules):
     if path in {norm(f) for f in rules.get('deny_files', [])} or any(inside(path, norm(d)) for d in rules.get('deny_dirs', [])):
         return False
     if path in {norm(f) for f in rules.get('allow_files', [])}:
         return True
-    return any(inside(path, norm(d)) for d in rules.get('allow_dirs', []))
+    base = next((norm(d) for d in rules.get('allow_dirs', []) if inside(path, norm(d))), None)
+    return base is not None and (not rules.get('scope') or in_scope(os.path.relpath(path, base), rules['scope']))
 
 
 GIT_WORD = re.compile(r'''(?:^|[\s;&|(/\\"'])git(?:\.exe)?(?=$|[\s"'])''', re.I)     # 指令裡有沒有用到 git（.git/ 這種路徑不算）

@@ -37,6 +37,7 @@ There are two ways to open it. Both do the same things:
 | Page | What you can do |
 |---|---|
 | Overview | See the status of models, code and assembly. The map at the top lights up the path behind each stage that passed. Switch it to 3D at the top right, and released models stand on the map: drag to turn, pinch to zoom, click one to open it. Pictures on the model cards are screenshots from the latest run, or the reference picture if there are none. “Next” says what to do now, which files still have 【】 to fill in and which version you haven't played. Play the game here and decide whether to keep the version |
+| Plan | (Optional) Split a big game into small tasks and do one at a time. The next one starts only after you've played and kept the last, see [below](#the-plan-split-a-big-game-into-small-tasks-one-at-a-time) |
 | ① Models | Add, import and find models, fill in specs, make or check them, view and release them |
 | ② Code | Write what the game needs, start writing code (or a dry run), run only the checks |
 | ③ Assemble | See whether you can assemble and what's missing, assemble (or a dry run), run only the checks with real models, export the game |
@@ -342,6 +343,56 @@ python orchestrator.py feedback apply --pick 1,3             # add no. 1 and no.
 ```
 
 Trying them out only proves that the current version doesn't pass. It doesn't guarantee that the check measures what you meant. Look at whether the measured numbers make sense before you confirm.
+
+### The plan: split a big game into small tasks, one at a time
+
+When a game gets big and the AI does everything in one go, you often find out late that something early on was wrong. The plan splits the game into small tasks: the AI does one, the program checks it, and the next one starts only after you've played it and said it's fine.
+
+**You don't have to use it.** Projects without a plan work as before and follow `TASK.md`, which is enough for a small game.
+
+1. **Make the plan.** Choose one of three ways under “Plan” in the app:
+   - Write down your idea and let the AI split it into tasks (uses AI, 1–2 calls).
+   - Import a `.md` or `.txt` you wrote and let the AI sort it (uses AI, 1–2 calls). The tool's own `plan.json` can be imported as it is, without AI.
+   - Start from an empty one and fill it in yourself (no AI).
+2. **Check it, fix it, confirm it.** Every task needs all five of these:
+
+   | Box | Meaning |
+   |---|---|
+   | What to do | One thing per line |
+   | What not to do | Things the AI might add on its own |
+   | How we know it's done | One per line, ideally with numbers |
+   | Files it may touch | If the AI changes any other file, the program blocks it. Write `systems/crab/` for a whole folder, `main.gd` for one file |
+   | Tests to include | Test files the AI has to write, you only pick the names. Once the task is done they run every time, to catch later tasks breaking it |
+
+   Nothing follows the plan before you press “Confirm plan”. You can still change it afterwards, then confirm again. The AI can't change the plan: changes are undone and that round doesn't pass.
+3. **Press “Do this task”.** The AI gets only this one task. It has to pass the same checks as “Write code”, plus two more: no files changed that the plan doesn't list, and the tests it had to include are there and really contain tests.
+4. **Play it, then decide.** Once it passes, everything stops and waits for you. You have to open the game before you can keep it:
+   - **Good, keep it, this task is done**: only now can the next one start. Its tests are locked from here on and the AI can't change them.
+   - **Mostly fine, change what I wrote**: this version goes into your game, and the same task continues with your notes.
+   - **Discard this version, start over**: your game stays as it was, and the task is redone with your notes.
+   - For the last two, first write what's wrong. Neither starts until you press the button.
+5. **When everything is done**, release the models, assemble and export as usual. You can't assemble while a task is waiting for you to play it.
+
+```
+python orchestrator.py plan draft --idea "a crab fights sand fleas on a beach"   # the AI splits it into tasks (a draft)
+python orchestrator.py plan import my-plan.md --ai          # import your own, sorted by the AI
+python orchestrator.py plan import plan.json                # import the tool's own format, no AI
+python orchestrator.py plan                                 # see the plan, how far it is and what's next
+python orchestrator.py plan confirm                         # confirm the plan, no AI
+python orchestrator.py plan next                            # do the next task (--dry-run for a dry run)
+python orchestrator.py plan next --note "3 metres per second is fast enough"   # when stuck: say what to change and try again
+python orchestrator.py plan stop                            # put the plan on hold; plan resume follows it again
+```
+
+**When it gets stuck, it stops instead of forcing its way.** It stops and says why when the rounds run out, when several rounds make no progress, or when the AI says you need to decide something. Doing it again as it is will most likely end the same way, so first write what to change, or make the task clearer or smaller. To try again with nothing changed, add `--again`. It carries on from where it stopped; add `--fresh` to start over. After a task has been sent back 3 times, it suggests that you stop and think again.
+
+Also good to know:
+- A finished task can't be changed or deleted. To change that feature, add a new task.
+- If a later task really has to change an earlier test, list that file under its “Tests to include” as well. You are told about it before you confirm.
+- Each stage can have a question to answer after playing, such as “Is walking sideways fun?”. You are reminded of it at the last task of the stage, but it never blocks you.
+- While the plan is on hold, “Write code” goes by `TASK.md`. The plan and your progress are kept.
+- When you swap the plan (`--replace`), finished tasks always stay, and a copy of the old plan is kept in `workspace/plan-<time>/`.
+- For the format, see [conventions.md](conventions.md#the-plan-planjson).
 
 ## 5. Stage three: assemble (with released models)
 

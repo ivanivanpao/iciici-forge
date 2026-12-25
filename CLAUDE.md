@@ -18,16 +18,17 @@
 
 | 動作 | 指令 | 問的時候要說 |
 |---|---|---|
-| 會花 AI 額度的實跑 | `model`、`code`、`run`、`feedback`（整理意見）、`find`（找模型，沒加 `--no-ai`） | 做什麼、最多幾輪。每一輪通常叫 2～3 次 AI，`feedback` 一次 1～4 次，`find` 一次 2～4 次；有骨架或動作的模型分兩段，各算各的輪數 |
+| 會花 AI 額度的實跑 | `model`、`code`、`run`、`feedback`（整理意見）、`find`（找模型，沒加 `--no-ai`）、`plan draft`、`plan import --ai`、`plan next` | 做什麼、最多幾輪。每一輪通常叫 2～3 次 AI，`feedback` 一次 1～4 次，`find` 一次 2～4 次，`plan draft` 和 `plan import --ai` 一次 1～2 次，`plan next` 跟 `code` 一樣；有骨架或動作的模型分兩段，各算各的輪數 |
 | 發布、撤回模型 | `release`、`unrelease` | 先請使用者用 `lab` 看過；撤回會讓遊戲不能組合 |
 | 發布音效 | `sound release` | 先請使用者聽過 |
 | 收下或不要這一版遊戲 | `playtest good`、`change`、`reject`、`skip` | 先請使用者用 `play` 玩過；`good`、`change` 會合併進他的分支 |
 | 改驗收標準 | `feedback apply`、`add-check`，或直接改規格、清單、`acceptance/`、`shots.json` | 列出要加或改的每一條，改數字要寫改前、改後 |
+| 開發計畫 | `plan confirm`、`plan stop`、`plan resume`、`--replace`，或直接改 `plan.json` | 有哪些任務、改了什麼；確認之後就照它做 |
 | 遊戲資料夾的 git | commit、合併、切換分支 | 列出有哪些檔案 |
 
 第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
 
-**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`、`import`、`find --no-ai`，還有加上 `--dry-run` 的 `model`、`code`、`run`。
+**不用問，也不花額度**：`status`、`gates`、`lab`、`play`、`sound list`、`sound check`、`feedback try`、`person`、`import`、`find --no-ai`，`plan`、`plan import <plan.json>`（還沒有計畫時），還有加上 `--dry-run` 的 `model`、`code`、`run`、`plan next`。
 
 ## 怎麼下指令
 
@@ -133,6 +134,17 @@
 2. 缺了或不能用：請使用者按介面左下角的軟體名字處理。他要你做的話，**先問要哪一種裝法**，再執行 `update.py software --with blender=<裝法>`：`portable` 免安裝版、`full` 打開官方安裝程式由他自己按、`skip` 先不裝，或程式的完整路徑。不要自己決定要裝，也不要自己去網路上下載安裝。Claude Code 不能用 `--with` 指定，工具不幫忙裝，請使用者照官方說明自己裝終端機用的那個（只有 Claude 桌面 app 不行），裝好後會自己找到：https://code.claude.com/docs/en/setup
 3. `update.py clean` 列出可以清掉的舊版，不用問；`update.py clean "<路徑>"` 會刪除，先問。
 
+### 大遊戲：照開發計畫，一次做一個小任務
+
+不是一定要用，小遊戲照上面的「寫遊戲程式」就好。完整說明在 [docs/usage.md](docs/usage.md) 的「開發計畫」。
+
+1. `plan`：看有沒有計畫、做到哪裡、下一步是什麼。
+2. 沒有計畫時，問使用者要哪一種：請 AI 拆（`plan draft --idea "…"`）、匯入他寫好的（`plan import <檔案> --ai`），或你跟他談好之後，照 [docs/conventions.md](docs/conventions.md) 的「開發計畫」寫成 `plan.json` 格式的檔案再 `plan import <檔案>`（不花額度）。整理他寫好的計畫時，照原本的內容、分段和順序，不要自己加玩法。
+3. 請使用者到介面的「開發計畫」看過、改好。**確認要由他決定**，他說可以才 `plan confirm`。
+4. 問過之後 `plan next`，只做一個任務。通過後請他用 `play` 玩，照他的決定下 `playtest good`（收下，任務完成）、`playtest change --raw --note "原話"`（收下，同一個任務再改）或 `playtest reject --note "原話"`（從頭重做）。**他還沒玩過、沒收下，不要做下一個**，也不要替他按試玩來騙過檢查。
+5. 卡住時先把原因告訴他，問他要怎麼改，再 `plan next --note "他的話"`。不要自己加 `--again` 一直重試。
+6. 計畫的內容、完成標準就是驗收標準，要改先問，改完要再確認一次。`plan stop`（先不照計畫做）、換掉計畫的 `--replace` 也要先問。
+
 ### 組合和匯出
 
 1. 用到的模型和音效都發布、程式也收下之後，問過再跑 `run`。
@@ -149,6 +161,7 @@
 | `code` | `code-<時間>/` |
 | `run` | `<時間>/` |
 | `feedback` | `feedback-<時間>/` |
+| `plan draft`、`plan import` | `plan-<時間>/`（`plan next` 跟 `code` 一樣在 `code-<時間>/`） |
 | `find` | `find-<時間>/` |
 | `export` | `export-<時間>/` |
 

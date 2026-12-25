@@ -50,6 +50,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
 │   ├── model-styles.md, model-character.md ← how to make and review each style and characters; only what was chosen is given
 │   ├── dev.md, reviewer-visual.md, reviewer-code.md ← for the game
 │   ├── feedback.md             ← turns playtest notes into checks
+│   ├── planner.md              ← splits an idea or a plan you wrote into small tasks
 │   └── finder.md               ← thinks of keywords and picks results when searching for models
 ├── templates/                  ← templates for new projects: flow.config.json, TASK.md, prompt.md, human-feedback.md, checks/, sounds/, game/ (a minimal Godot game)
 │                                  en/ has the English versions. Settings missing from your file use the values here
@@ -65,6 +66,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         ├── engine.json         ← which versions of Godot, Blender and GUT this project uses. Written by the tool, don't change it
         ├── flow.config.json    ← settings for this game
         ├── prompt.md / TASK.md / human-feedback.md   ← design document / this round's task / your notes
+        ├── plan.json           ← (optional) the plan: small tasks, only used once you confirm them
         ├── checks/
         │   ├── model-checklist.md   ← checklist shared by all models of this game
         │   ├── visual-checklist.md  ← the game's checklist, which only grows
@@ -101,6 +103,8 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
             ├── sound-checks.json ← the latest check result of each sound file
             ├── feedback-<time>/ ← playtest notes: status.json (the drafts and your decisions), try/ (trial records), before/ (the acceptance checks before the change), REPORT.md
             ├── find-<time>/    ← searching for models: status.json (results), previews/ (pictures), REPORT.md
+            ├── plan-<time>/    ← making or importing a plan: plan.json (the draft), the plan it replaced, messages/, REPORT.md
+            ├── plan-progress.json ← how far the plan is and what you said, written by the tool, don't change it
             ├── export-<time>/  ← exporting: export.log, run.log, export-result.json
             ├── queue-<time>/   ← a model queue: status.json, REPORT.md (summary)
             ├── code-approved.json, game-approved.json  ← which code, contracts and models passed last
@@ -381,6 +385,47 @@ func run(t) -> void:
 ```
 
 `t.scene()` is the main scene, `t.frames(n)` waits n physics frames, and `t.check(condition, what to say if it fails)` checks something. A scenario has to check at least one thing. If it checks nothing, it doesn't pass.
+
+## The plan (plan.json)
+
+How to use it is in [usage.md](usage.md#the-plan-split-a-big-game-into-small-tasks-one-at-a-time). It lives in the project folder and is easiest to change in the app. You can also write it yourself and import it (`plan import plan.json`, no AI). You don't need one.
+
+```json
+{
+  "title": "The first playable version",
+  "goal": "A crab walks along a beach and fights sand fleas",
+  "questions": [],
+  "stages": [
+    {
+      "title": "Walking and fighting",
+      "question": "Is walking sideways fun?",
+      "tasks": [
+        {
+          "id": "t1",
+          "title": "The crab walks sideways",
+          "do": ["4 metres per second sideways, 2 forwards and back", "Keep the numbers in data/balance.json"],
+          "dont": ["No attacks or enemies yet"],
+          "files": ["entities/crab/", "data/balance.json", "main.gd", "main.tscn"],
+          "done": ["Holding right for 1 second moves it 3.5 to 4.5 metres to the right"],
+          "tests": ["test/scenarios/crab_walk.gd"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `title`, `goal` | The plan's name and what you'll have at the end (`goal` may be empty) |
+| `questions` | What the AI wasn't sure about. Clear it once you've read it |
+| `stages` | Done in order. `question` is what to answer after playing, and may be empty |
+| `id` | Links the task to its progress, so don't change it. Filled in for you if it's missing |
+| `do`, `dont`, `done` | What to do, what not to do, how we know it's done. One item each, none may be empty |
+| `files` | Files it may touch, relative to the game folder. `systems/crab/` is a whole folder, and `*` works (such as `data/*.json`), but not for allowing everything. Files the AI can never change (`acceptance/`, `shots.json`…) can't be listed |
+| `tests` | Tests to include: `test/unit/test_name.gd` or `test/scenarios/name.gd`, written by the AI. You can also list an `acceptance/name.gd` you already wrote |
+
+Changing `do`, `dont`, `files`, `done` or `tests` makes it a different task, so half-finished work on it no longer counts. Changing only `title` is fine. Progress is kept in `workspace/plan-progress.json`; don't edit it by hand.
 
 ## Screenshot list (shots.json)
 

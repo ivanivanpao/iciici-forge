@@ -107,6 +107,12 @@ def main():
             return {'ok': False, 'errors': [T('test/unit/ 裡沒有任何測試')]}
         r = run_godot(game, ['-d', '-s', 'addons/gut/gut_cmdln.gd', '-gdir=res://test/unit', '-ginclude_subdirs', '-gexit'],
                       out / 'unit.log', r'All tests passed', **as_new_player(game))
+        script = test = ''
+        for line in r['log'].split('Run Summary')[0].splitlines():         # 說出是哪個檔案的哪個測試沒過，AI 才知道要修哪裡
+            if m := re.match(r'(res://\S+\.gd)\s*$|\* (\w+)', line):
+                script, test = (m[1], '') if m[1] else (script, m[2])
+            elif m := re.match(r'\s*\[Failed\]:\s*(.+)', line):
+                r['errors'].append(f"{script.removeprefix('res://')} {test}：{m[1].strip()}"[:400])
         m = re.search(r'^Scripts\s+(\d+)', r['log'], re.M)       # GUT 載入失敗的測試檔會被跳過，要核對實際跑了幾個檔
         if not m or int(m.group(1)) < len(tests):
             r['errors'].append(T('有 {count} 個測試檔，實際只跑了 {x} 個', count=len(tests), x=m.group(1) if m else 0))
