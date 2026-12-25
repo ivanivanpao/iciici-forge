@@ -415,7 +415,7 @@ function Start-Text {
         if ($lack) { throw $lack }
         Write-Host "`n確認一下，還沒有開始下載：" -ForegroundColor Cyan
         Write-Host "  iciici Forge v$($latest.info.version)，裝在 $Dir，桌面會多一個捷徑"
-        foreach ($s in $survey.soft) { Write-Host "  $($s.name)：$($picked[$s.id].label)$(if ($picked[$s.id].how -eq 'full' -and $s.change) { "。會改到 Windows：$($s.change)" })" }
+        foreach ($s in $survey.soft) { Write-Host "  $($s.name)：$($picked[$s.id].label)$(if ($picked[$s.id].how -eq 'full' -and $s.change) { $(if ($s.id -eq 'claude') { "。" } else { "。會改到 Windows：" }) + $s.change })" }
         Write-Host "  Python、GUT：只給 iciici Forge 用，放在免安裝版的資料夾"
         Write-Host "  共下載約 $(Get-Download $plan $survey $latest) MB"
         if (-not $Yes -and (Read-Host '開始就按 Enter，不要就輸入 n').Trim() -match '^[nN]') { Write-Host '已取消，你的電腦沒有任何改變。'; return 0 }

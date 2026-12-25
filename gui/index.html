@@ -1873,8 +1873,10 @@ function wayList(x) {
   const same = p => p && p.toLowerCase() === String(x.path).toLowerCase(), out = [];
   if (ok) out.push([null, `維持現在這樣（${HOWS[x.how]}）`, '沒有特別的需要', '什麼都不會改']);
   for (const w of o.options) {
-    if (w.how === 'own' && !same(w.path)) out.push([w, `改用電腦上的這一個（不用下載）`, `想用你自己裝的 ${n}`, `${w.help.replace('不用下載。在 ', '改用 ')}`]);
-    if (w.how === 'portable' && !(ok && x.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，不用管理員權限']);
+    const mine = w.how === 'own' && SOFT.old.some(d => w.path.toLowerCase().startsWith(d.name.toLowerCase() + '\\'));      // 之前下載、還沒清掉的免安裝版
+    if (mine && !same(w.path)) out.push([{...w, how: 'portable'}, `換回之前下載的免安裝版（不用下載）`, `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響`, `用還留著的那一份。你原本的 ${n} 還在，不會幫你移除`]);
+    if (w.how === 'own' && !mine && !same(w.path)) out.push([w, `改用電腦上的這一個（不用下載）`, `想用你自己裝的 ${n}`, `${w.help.replace('不用下載。在 ', '改用 ')}`]);
+    if (w.how === 'portable' && !(ok && x.how === 'portable') && !out.some(([o]) => o && o.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，不用管理員權限']);
     if (w.how === 'full' && !(ok && x.how === 'full')) out.push([w, `${ok ? '換成' : ''}完整安裝（下載約 ${w.mb} MB）`, `你自己平常也想打開 ${n} 來用`, w.help]);
     if (w.how === 'pick') out.push([w, `${ok ? '改用電腦上另一個' : '我已經有'} ${n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}（不用下載）`, `你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
   }

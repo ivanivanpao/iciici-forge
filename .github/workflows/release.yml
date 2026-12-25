@@ -57,7 +57,7 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Check -Info release.json -Out "$env:RUNNER_TEMP\have.json"
           $git = (Get-Content "$env:RUNNER_TEMP\have.json" -Raw -Encoding utf8 | ConvertFrom-Json).soft | Where-Object id -eq git
           if ($git.state -ne 'ok') { throw "這台有 Git，但是沒有找到：$($git | ConvertTo-Json -Depth 5)" }
-          $own = @($git.options | Where-Object how -eq own)[0].path
+          $own = @($git.options | Where-Object { $_.how -eq 'own' -and $_.path -like '*\Program Files\*' })[0].path      # 前一步下載的那一份也在清單裡，要挑這台原本的
           $env:FORGE_QUIET = '1'                 # 官方安裝程式不顯示畫面，不然沒有人按
           & .venv\Scripts\python.exe update.py software --with "git=$own" --with blender=full
           if ($LASTEXITCODE) { throw '換不成原本的 Git 或完整安裝的 Blender' }

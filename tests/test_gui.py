@@ -68,6 +68,7 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
     renderSoft(); r.softBad = [$('s-body').innerText, document.querySelectorAll('#s-body .b.p').length, document.querySelectorAll('#s-body table button').length];
     WAYS = [{id: 'blender', options: [{how: 'own', path: 'C:\\\\A\\\\B.exe', help: ''}, {how: 'pick', help: ''}, {how: 'portable', mb: 400, help: ''}, {how: 'full', mb: 300, help: ''}, {how: 'skip', help: ''}]}]; wayOf = 'blender'; wayPick = null; renderSoft();
     r.ways = [[...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent), $('s-go').disabled]; document.querySelectorAll('[name=way]')[2].click(); r.ways.push($('s-go').disabled);
+    WAYS[0].options.unshift({how: 'own', path: 'C:\\\\T\\\\b.exe', help: ''}); SOFT.old = [{name: 'C:\\\\T', id: 'blender', title: 'Blender 9.9', mb: 5, note: '', busy: []}]; renderSoft(); r.ways.push([...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent));
     closeWays(); SOFT = s0; $('dlg-soft').close(); }
   { const e0 = OV.env, g0 = OV.engine; OV.env = {...e0, Blender: '找不到 Blender'}; r.need = [ready('model'), $('q-title').textContent, ready('gates')]; $('dlg-need').close(); OV.env = e0;
     OV.engine = {pending: ['Godot：4.7 → 4.8'], lines: ['Godot：4.7 → 4.8'], keep: '', backups: [{file: 'a.zip', at: '2026-01-02T03:04:05', why: '換版本之前', mb: 3}]};
@@ -409,7 +410,7 @@ try:
     check('「軟體」頁：按左下角的名字就打開，四個都正常就說不用做任何事', '都正常，不用做任何事' in s_[0] and all(n in s_[0] for n in ('Blender 5.3', 'Godot 4.8', 'Claude Code', 'Git')) and '關閉' in s_[1], s_)
     s_ = r.get('softBad') or ['', 0, 0]
     check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
-    check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False], r.get('ways'))
+    check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False, ['維持現在這樣（完整安裝）', '換回之前下載的免安裝版（不用下載）', '改用電腦上另一個 Blender 9.9（不用下載）']], r.get('ways'))
     check('缺 Blender 時做模型：說「這個需要 Blender」；檢查遊戲用不到就不擋', r.get('need') == [False, '這個需要 Blender', True], r.get('need'))
     e_ = r.get('engine') or [None] * 7
     check('舊專案還沒決定換不換版本：先問，不直接開始；自動跳出來的只問一次', e_[0] is False and e_[1] is True and '要不要換成新版' in e_[2] and '4.7 → 4.8' in e_[3] and '回到這個備份' in e_[3] and e_[4] == ['等一下再決定', '先繼續用舊的', '備份並換'] and e_[5:] == [True, False], e_)
