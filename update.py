@@ -342,8 +342,11 @@ def shell(*args, timeout=300, root=ROOT):
     with tempfile.TemporaryDirectory(prefix='forge-') as d:
         out = Path(d) / 'out.json'
         env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}      # 從 PowerShell 7 開始的話，帶著它 Windows 內建的 PowerShell 會找不到自己的指令
-        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', str(Path(root) / 'install.ps1'), *map(str, args), '-Out', str(out)],
-                           capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=timeout, **HIDE)
+        try:
+            r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', str(Path(root) / 'install.ps1'), *map(str, args), '-Out', str(out)],
+                               capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=timeout, **HIDE)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Stop(f'檢查電腦上的軟體時出錯：{e}')
         d = load(out)
         if d is None:
             raise Stop('檢查電腦上的軟體時出錯：' + (r.stdout + r.stderr).decode('utf-8', 'replace').strip()[-800:])
@@ -381,7 +384,10 @@ def room(folder, mb, what=''):
 def checksum(t, name):
     if t.get('sha256'):
         return t['sha256']
-    lines = fetch(t['sha256_url']).decode('utf-8', 'replace').splitlines()
+    try:
+        lines = fetch(t['sha256_url']).decode('utf-8', 'replace').splitlines()
+    except OSError as e:
+        raise Stop(f"查不到 {name} 的 SHA-256，沒有安裝（{e}）。請檢查網路後再試一次")
     want = next((x.split()[0] for x in lines if x.split()[1:] and x.split()[-1].lstrip('*') == name), None)
     if not want:
         raise Stop(f"在 {t['sha256_url']} 找不到 {name} 的 SHA-256，沒有安裝")
@@ -422,8 +428,8 @@ def install_tool(t, say, base=None):
 
 def usable(info, id, root):
     """電腦上版本對的那幾份，不含這套工具自己下載的"""
-    s = next(x for x in search(info, root)['soft'] if x['id'] == id)
-    return [f for f in s['found'] if f['ok'] and f['from'] != 'tools']
+    s, mine = next(x for x in search(info, root)['soft'] if x['id'] == id), [os.path.normcase(x) + os.sep for x in map(str, tools_dirs())]
+    return [f for f in s['found'] if f['ok'] and not os.path.normcase(f['path']).startswith(tuple(mine))]
 
 
 def powershell(command, timeout, **env):
@@ -480,7 +486,12 @@ def take(t, c, info, say, root=ROOT):
     elif how == 'portable':
         if not t.get('url'):
             raise Stop(f"{t['name']} 沒有免安裝版")
-        path, v = tool_path(t) or install_tool(t, say), t['version']
+        path = tool_path(t)
+        if not path or not judge(t, ask_version(path))[0]:       # 檔案在、但是打不開（例如被防毒軟體刪掉一部分）：重新下載一份
+            path = install_tool(t, say)
+        ok, v, why = judge(t, ask_version(path))
+        if not ok:
+            raise Stop(f"{t['name']} 下載好了，但是不能用：{why}（{path}）")
     elif how == 'full':
         if not t.get('full'):
             raise Stop(f"{t['name']} 沒有完整安裝，只有免安裝版")
@@ -558,7 +569,7 @@ def size(folder):
 
 
 def leftovers(root=ROOT, games=None):
-    """這套工具自己下載、現在用不到的舊版：[{'name', 'title', 'mb', 'note', 'busy'}]。games：{'godot 4.8': [還在用它的專案]}，busy 有內容就不能清"""
+    """這套工具自己下載、現在用不到的舊版：[{'name', 'title', 'mb', 'note', 'busy'}]。games：{'godot 4.8': [還在用它的專案], '?': [現在找不到資料夾的專案]}，busy 有內容就不能清"""
     root, games = Path(root), games or {}
     info, use = release(root), [Path(sys.base_prefix)]
     for d in (info, load(root / '.update' / 'new' / 'release.json')):        # 已經準備好、還沒換上去的新版也算在用
@@ -575,10 +586,11 @@ def leftovers(root=ROOT, games=None):
             m = re.fullmatch(r'(python|git|godot|blender|gut)-([\d.]+)', d.name)
             if not m or not d.is_dir() or any(d == p or d in p.parents for p in use):
                 continue
+            away = '、'.join(f'「{g}」' for g in games.get('?', [])) if m[1] in ('godot', 'blender') else ''
             busy = sorted({g for k, r in records()['tools'].items() if d in Path(r['path']).parents for g in games.get(k, [])})
             v = back_to(root)
             out.append({'name': str(d), 'id': m[1], 'title': f'{names.get(m[1], m[1])} {m[2]}', 'mb': max(1, round(size(d) / (1 << 20))), 'busy': busy,
-                        'note': f'現在不能清，{"、".join(f"「{g}」" for g in busy)}還在用它' if busy else f'以後要回到 {v} 時，會再下載一次' if v and d.name in back else '沒有影響，現在用不到'})
+                        'note': f'現在不能清，{"、".join(f"「{g}」" for g in busy)}還在用它' if busy else f'以後要回到 {v} 時，會再下載一次' if v and d.name in back else f'{away}的資料夾現在找不到，不確定它用不用得到' if away else '沒有影響，現在用不到'})
     return out
 
 
@@ -594,8 +606,9 @@ def clean(name, root=ROOT, games=None):
         rmtree(tmp); patient(os.rename, d, tmp)      # 先改名：還有程式在用的話，這一步就會失敗，不會刪到一半
     except OSError:
         raise Stop(f"{x['title']} 還有程式在用，沒有清掉。請關掉它再試一次")
-    with contextlib.suppress(OSError):
-        rmtree(tmp)
+    for p in d.parent.glob('.old-*'):                # 也順便清掉之前沒刪乾淨的
+        with contextlib.suppress(OSError):
+            rmtree(p)
     return x
 
 
@@ -1185,4 +1198,7 @@ if __name__ == '__main__':
         sys.exit(main())
     except (Stop, KeyboardInterrupt) as e:
         say(f'\n沒有完成：{e or "已取消"}')
+        sys.exit(1)
+    except OSError as e:                             # 位置不能寫入、硬碟滿了：說原因就好
+        say(f'\n沒有完成：{e}' + ('\n這個位置不能寫入，或檔案正在用。請換一個位置，或關掉用到它的程式再試一次' if isinstance(e, PermissionError) else ''))
         sys.exit(1)

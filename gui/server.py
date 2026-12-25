@@ -1087,7 +1087,7 @@ def update_work(what, do):
         try:
             do(UPD['log'].append)
         except Exception as e:
-            UPD['error'] = str(e)
+            UPD['error'] = str(e) or repr(e)             # 有的錯誤沒有說明文字，空的會被當成做好了
         UPD['running'] = False
     with LOCK:
         if UPD['running']:
@@ -1150,9 +1150,10 @@ def do_software(b):
             say(f"{t['name']} 弄好了" if c['how'] != 'skip' else f"{t['name']} 先不裝")
         update_work('soft', work)
     elif do == 'clean':
-        if job_running():
+        if job_running() or UPD['running']:
             raise RuntimeError('有工作正在跑，等它結束再清')
         update.clean(str(b.get('name')), ROOT, engine_users())
+        UPD['error'] = ''                    # 之前換裝法失敗的訊息，不要蓋掉這次的結果
     else:
         raise ValueError('不支援的動作')
     return software_info()

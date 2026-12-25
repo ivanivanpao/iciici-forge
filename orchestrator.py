@@ -299,11 +299,14 @@ def engine_env(env):
 
 
 def engine_users():
-    """哪些專案在用哪一版：{'godot 4.8': [專案]}。清舊版的時候，還有專案在用的不能清"""
+    """哪些專案在用哪一版：{'godot 4.8': [專案]}。清舊版的時候，還有專案在用的不能清。'?' 是資料夾現在找不到的（例如隨身碟沒接上），不知道它用哪一版"""
     out = {}
     for n in project_names():
-        with contextlib.suppress(ValueError, OSError):
+        try:
             d = engine_load(project_path(n))
+        except (ValueError, OSError):
+            out.setdefault('?', []).append(n)
+        else:
             for k in ENGINE_BASE:
                 out.setdefault(f'{k} {d[k]}', []).append(n)
     return out
@@ -492,7 +495,7 @@ def cmd_engine(args):
             return 0
         if args.action == 'restore':
             return engine_restore(args.file)
-    except (RuntimeError, ValueError) as e:
+    except (RuntimeError, ValueError, OSError) as e:
         print(f'沒有完成：{e}')
         return 3
     d, diff = engine_load(), engine_diff()

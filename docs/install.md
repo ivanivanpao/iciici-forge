@@ -63,7 +63,7 @@ iciici Forge 叫它做模型、寫遊戲，但是不下載、不安裝它，也�
 | GUT | 9.7.1 | GitHub 的 bitwes/Gut | MIT |
 
 - 網址和核對用的 SHA-256 寫在 `release.json`（Blender 的安裝程式用官網公布的），下載後都會核對，不符就不裝。
-- 免安裝版放在 `%LOCALAPPDATA%\iciici-forge\tools\`，每個版本各一個資料夾，安裝時可以改位置。
+- 免安裝版放在 `%LOCALAPPDATA%\iciici-forge\tools\`，每個版本各一個資料夾，安裝時可以改位置，但不能放在 iciici Forge 自己的資料夾裡。
 - 要匯出 `.exe`，還是要自己在 Godot 下載匯出範本（約 1.4 GB），見 [usage.md](usage.md#匯出成執行檔)。
 
 ### 不開視窗的裝法

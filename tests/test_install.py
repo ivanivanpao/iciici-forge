@@ -98,7 +98,8 @@ def pc_none():
     check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
     (none.d / 'cancel').unlink()
     rc, out = none.window([{'wait': 'choose', 'say': 1}, {'pick': 'git', 'how': 'portable'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, {'wait': 'done|error', 'say': 1}, *shot('9-都裝好了.png'), {'exit': 1}])
-    sw = none.software(); tools = sw.get('tools', {})
+    sw = none.software(); tools = sw.get('tools', {}); g = none.survey()['godot']
+    check('上次下載的免安裝版，不會說成「你原本的」', g['title'] == '已經下載好，可以用' and g['options'][g['default']]['label'].startswith('用已經下載好的'), g)
     check('再執行一次就是補裝：上次選完整安裝的先幫忙選好，專案沒動', 'next=True' in out and tools.get('blender 5.3', {}).get('how') == 'full' and tools.get('git', {}).get('how') == 'portable' and (none.app / 'projects/try/TASK.md').is_file(), (out, sw))
 
 
@@ -111,6 +112,9 @@ def pc_some():
     r = some.survey()
     check('Blender 版本不合：寫出有哪一版、需要哪一版，不會動它', r['blender']['state'] == 'old' and r['blender']['title'] == '你有 4.2.1，但這裡需要 5.3' and '不會動它，兩個版本可以一起放' in r['blender']['lines'] and r['blender']['default'] == -1, r['blender'])
     check('Git、Claude Code 有了：預設用原本的', all(r[i]['state'] == 'ok' and r[i]['options'][r[i]['default']]['how'] == 'own' for i in ('git', 'claude')), (r['git'], r['claude']))
+
+    rc, out = some.window([{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'set': 'tools', 'to': str(some.app / 'tools')}, {'say': 1}, {'exit': 1}])
+    check('免安裝版不能放在 iciici Forge 自己的資料夾裡，先說清楚', 'next=False' in out and '紅字那一欄要改一下' in out, out)
 
     # ---------- 記得上次選的 ----------
     def with_last(last, **tools):

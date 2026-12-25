@@ -63,6 +63,23 @@ try:
     (TMP / 'repo' / '.git').mkdir(parents=True)
     check('用 git 下載的：不更新，說明要用 git pull', 'git pull' in why(U.prepare, TMP / 'repo') and 'git pull' in why(U.install, v1, TMP / 'repo', True))
 
+    # ---------- 免安裝版壞了、完整安裝沒有真的裝 ----------
+    v1i = U.release(app); bl, go = (next(t for t in U.wanted(v1i) if t['id'] == i) for i in ('blender', 'godot'))
+    exe = U.tool_path(go); Path(f'{exe}.txt').write_text('壞了', 'utf-8')
+    U.take(go, {'how': 'portable'}, v1i, lambda s: None, app)
+    check('免安裝版的檔案在、但是打不開：重裝會真的重新下載', soft()['godot']['state'] == 'ok' and soft()['godot']['path'] == str(exe), soft()['godot'])
+    broken = {**go, 'version': '4.8.9', 'url': BASE + '/bad.zip', 'sha256': sha(d := zipped({'godot-in/bin/godot.exe': FAKE_EXE}))}; WEB['/bad.zip'] = d
+    check('下載的打不開：說原因，不記成裝好了', '不能用' in why(U.take, broken, {'how': 'portable'}, v1i, lambda s: None, app) and soft()['godot']['version'] == '4.8', soft()['godot'])
+    U.rmtree(TMP / 'tools' / 'godot-4.8.9')
+    (PC / 'cancel').write_text('')
+    check('選完整安裝、但是關掉了安裝程式：原本的免安裝版還是免安裝版', '沒有裝' in why(U.take, bl, {'how': 'full'}, v1i, lambda s: None, app) and soft()['blender']['how'] == 'portable', soft()['blender'])
+    (PC / 'cancel').unlink()
+    check('安裝程式說好了、但是沒有裝出東西：不會把免安裝版當成剛裝好的', '沒有裝' in why(U.take, bl, {'how': 'full'}, v1i, lambda s: None, app) and soft()['blender']['how'] == 'portable', soft()['blender'])
+    check('查不到核對用的 SHA-256：說原因，不是印出程式錯誤', '查不到' in why(U.checksum, {'sha256_url': BASE + '/none.txt'}, 'x.msi'))
+    lost = TMP / 'tools' / 'godot-4.1'; (lost / 'bin').mkdir(parents=True); (lost.parent / '.old-godot-4.0').mkdir()
+    note = next(x['note'] for x in U.leftovers(app, {'?': ['隨身碟的遊戲']}) if x['name'] == str(lost)); U.clean(str(lost), app)
+    check('有專案的資料夾現在找不到：清舊版前會提醒；之前沒刪乾淨的一起清掉', '「隨身碟的遊戲」' in note and not lost.exists() and not list(lost.parent.glob('.old-*')), note)
+
     # ---------- 找得到裝好的程式 ----------
     env = {'PATH': os.environ['PATH'], 'GODOT': '別的'}
     U.use_installed(env, app)

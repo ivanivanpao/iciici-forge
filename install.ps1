@@ -145,6 +145,11 @@ function Get-Home([string]$Path) {
     return $d
 }
 
+function Test-Mine([string]$Path) {
+    # 是不是 iciici Forge 之前自己下載的免安裝版
+    return [bool]@($toolDirs | Where-Object { $Path.StartsWith("$($_.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase) })
+}
+
 function Get-Soft($t) {
     # 一個軟體的檢查結果和可以怎麼選。介面的更新視窗、「軟體」頁也用這一份
     $found = @(Get-Places $t | ForEach-Object { $r = Get-Verdict $t (Get-VersionText $_.path); @{ path = $_.path; from = $_.from; ok = $r.ok; version = $r.version; why = $r.why } })
@@ -152,7 +157,7 @@ function Get-Soft($t) {
     $need = "$($t.need)$(if ($t.min) { ' 以上' })"
     $lines = @()
     if ($good) {
-        $state = 'ok'; $title = if ($good[0].from -eq 'tools') { '已經下載好，可以用' } else { '已經有，可以用' }
+        $state = 'ok'; $title = if (Test-Mine $good[0].path) { '已經下載好，可以用' } else { '已經有，可以用' }
         $lines = @($good[0].version, (Get-Home $good[0].path))
     } elseif ($found) {
         $bad = @($found | Sort-Object @{ e = { -not $_.version } })[0]
@@ -168,8 +173,8 @@ function Get-Soft($t) {
     }
     $exe = if ($t.exe) { $t.exe } elseif ($t.id -eq 'godot') { 'Godot 執行檔' } else { "$($t.id).exe" }
     $options = @(foreach ($g in $good | Select-Object -First 4) {
-        $label = if ($g.from -eq 'tools') { '用已經下載好的' } else { '用我原本的' }
-        @{ how = 'own'; path = $g.path; mb = 0; disk = 0; label = "$label$(if ($good.Count -gt 1) { " $($g.version)" })"; help = "不用下載。在 $(Get-Home $g.path)" }
+        $label = if (Test-Mine $g.path) { '用已經下載好的' } else { '用我原本的' }
+        @{ how = 'own'; mine = (Test-Mine $g.path); path = $g.path; mb = 0; disk = 0; label = "$label$(if ($good.Count -gt 1) { " $($g.version)" })"; help = "不用下載。在 $(Get-Home $g.path)" }
     })
     $options += @{ how = 'pick'; path = ''; mb = 0; disk = 0; label = "我已經有$(if ($t.need) { " $need" })，自己指定位置$([char]0x2026)"; help = "選出你的 $exe，會先檢查版本" }
     if ($t.full) { $options += @{ how = 'full'; path = ''; mb = $t.full.mb; disk = $t.disk; label = "完整安裝（下載 $($t.full.mb) MB）"; help = $t.full.help } }
@@ -233,6 +238,13 @@ function Test-Target([string]$Path) {
     if (-not (Test-Path -LiteralPath ($Path.Substring(0, 3)))) { return "找不到 $($Path.Substring(0, 2)) 這個磁碟機" }
     if (Test-Path -LiteralPath (Join-Path $Path '.git')) { return '這個資料夾是用 git 下載的，請用 git pull 更新，或換一個位置' }
     if ((Test-Path -LiteralPath $Path) -and -not (Test-Path -LiteralPath (Join-Path $Path 'release.json')) -and @(Get-ChildItem -LiteralPath $Path -Force | Where-Object { $_.Name -ne '.update' })) { return '這個資料夾裡已經有別的東西，請換一個空的' }
+    return ''
+}
+function Test-Tools([string]$Path, [string]$Root) {
+    # 免安裝版能不能放在這裡；可以就是空字串。放在 iciici Forge 的資料夾裡的話，安裝時會被當成別人的東西擋下來
+    if ($Path -notmatch '^[A-Za-z]:\\.' -or $Path -match '[<>|?*"]') { return '要寫完整的位置，例如 D:\forge-tools' }
+    if (-not (Test-Path -LiteralPath ($Path.Substring(0, 3)))) { return "找不到 $($Path.Substring(0, 2)) 這個磁碟機" }
+    if ("$($Path.TrimEnd('\'))\".StartsWith("$($Root.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase)) { return '不能放在 iciici Forge 自己的資料夾裡，請換一個位置' }
     return ''
 }
 function Format-Path([string]$Path) {
@@ -408,11 +420,18 @@ function Start-Text {
                 Write-Host $why -ForegroundColor Yellow
                 $script:Dir = Join-Path $HOME 'iciici-forge'
             }
-            $in = Read-Host "免安裝版的軟體放在 $tools`n直接按 Enter 就放在這裡，或輸入別的完整位置"
-            if ($in.Trim()) { $tools = Format-Path $in }
+            while ($true) {
+                $in = Read-Host "免安裝版的軟體放在 $tools`n直接按 Enter 就放在這裡，或輸入別的完整位置"
+                $to = if ($in.Trim()) { Format-Path $in } else { $tools }
+                $why = Test-Tools $to $Dir
+                if (-not $why) { $tools = $to; break }
+                Write-Host $why -ForegroundColor Yellow
+            }
         }
         $why = Test-Target $Dir
         if ($why) { throw "$why（$Dir）" }
+        $why = Test-Tools $tools $Dir
+        if ($why) { throw "免安裝版的軟體$why（$tools）" }
         $plan = New-Plan $Dir $tools $latest (Get-ChoiceTable $picked)
         $plan.picked = $picked
         $lack = Get-Lack $plan $survey
@@ -600,7 +619,7 @@ function Start-Window {
     # ---- 第 1 頁：看結果、選裝法 ----
     function Update-Choose {
         $miss = @($s.survey.soft | Where-Object { -not $s.picked[$_.id] } | ForEach-Object { $_.name })
-        $whyDir = Test-Target (Format-Path $s.dir); $whyTools = if ((Format-Path $s.tools) -notmatch '^[A-Za-z]:\\.') { '要寫完整的位置' } else { '' }
+        $whyDir = Test-Target (Format-Path $s.dir); $whyTools = Test-Tools (Format-Path $s.tools) (Format-Path $s.dir)
         $s.dirWhy.Text = $whyDir; $s.dirWhy.Visibility = if ($whyDir) { 'Visible' } else { 'Collapsed' }
         $s.toolsWhy.Text = $whyTools; $s.toolsWhy.Visibility = if ($whyTools) { 'Visible' } else { 'Collapsed' }
         $s.next.IsEnabled = -not $miss -and -not $whyDir -and -not $whyTools
@@ -717,16 +736,17 @@ function Start-Window {
                 (Stack @((Text $(if ($yes) { '會' } else { '不會' }) 14.5 $(if ($yes) { $warn } else { $good })), $(if ($effect) { Text $effect 12.5 $dim '0,3,0,0' })))) }
         $was = Read-Json (Join-Path $s.dir 'release.json')
         $items += Row $w @((Text 'iciici Forge' 14.5), (Text "$(if ($was) { '換成' } else { '安裝' }) $($s.survey.version)" 14.5), (Text $s.dir 13 -Mono), (Text '桌面多一個捷徑' 14.5)); $items += Rule
-        $same = @{ own = @(); skip = @() }
+        $same = @{ own = @(); mine = @(); skip = @() }
         foreach ($x in $s.survey.soft) {
             $o = $s.picked[$x.id]; $name = "$($x.name) $($x.version)".Trim()
             if ($o.how -eq 'skip' -and $x.site) { $items += & $line $name $x.what '你之後自己安裝' '這裡不會下載或安裝它' '' $false ''; $items += Rule; continue }
-            if ($o.how -in 'own', 'skip') { $same[$o.how] += $x; continue }
+            if ($o.how -in 'own', 'skip') { $same[$(if ($o.mine) { 'mine' } else { $o.how })] += $x; continue }
             if ($o.how -eq 'full') { $items += & $line $name $x.what '完整安裝' "下載 $($o.mb) MB，接著打開 $($x.name) 的安裝程式，由你自己按" '在它的安裝程式裡選' $true $x.change }
             else { $items += & $line $name $x.what '免安裝版' "下載 $($o.mb) MB，解壓縮就好" '免安裝版的資料夾' $false '' }
             $items += Rule
         }
         if ($same.own) { $items += & $line (Join-Names $same.own) '' '用你原本的' '' '不變' $false ''; $items += Rule }
+        if ($same.mine) { $items += & $line (Join-Names $same.mine) '' '用之前下載好的' '' '不變' $false ''; $items += Rule }
         if ($same.skip) { $items += & $line (Join-Names $same.skip) '' '先不裝' '' '' $false '之後可以在 iciici Forge 裡補裝'; $items += Rule }
         $new = @($s.survey.fixed | Where-Object { -not $_.have })
         if ($new) { $items += & $line (Join-Names $new) 'iciici Forge 自己要用的' "下載 $(($new | Measure-Object mb -Sum).Sum) MB，解壓縮就好" '' '免安裝版的資料夾' $false ''; $items += Rule }
@@ -810,7 +830,7 @@ function Start-Window {
         foreach ($x in $r.soft) {
             if ($x -in $miss -or $x -in $self) { continue }
             $o = $s.picked[$x.id]; $i = $by[$x.id]; $name = "$($i.name) $($i.version)".Trim()
-            if ($o.how -eq 'portable') { $items += & $line $name $i.what '免安裝版，放好了' $good $r.tools "整個 iciici Forge 都不用了，再刪掉左邊的資料夾"; $items += Rule; if (-not $first) { $first = $i.name } }
+            if ($o.how -eq 'portable' -or $o.mine) { $items += & $line $name $i.what $(if ($o.mine) { '免安裝版，之前就放好了' } else { '免安裝版，放好了' }) $good $r.tools "整個 iciici Forge 都不用了，再刪掉左邊的資料夾"; $items += Rule; if (-not $first) { $first = $i.name } }
             elseif ($o.how -eq 'full') { $items += & $line $name $i.what '完整安裝，裝好了' $good (Get-Home $x.path) 'Windows 的「設定 > 應用程式」'; $items += Rule }
             else { $own += $i }
         }
