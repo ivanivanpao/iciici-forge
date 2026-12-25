@@ -197,13 +197,33 @@ def has_placeholder(p):
 def env_state(O):
     """需要的工具找不找得到：{名稱: 問題說明，沒問題是空字串}"""
     bad = O.tool_problems() if O.CFG else [f'找不到 {n}' for n, v in (('Godot', 'GODOT'), ('Blender', 'BLENDER')) if not os.environ.get(v)]
-    try:
-        O.gut_source(); gut = ''
-    except ValueError as e:
-        gut = str(e)
     claude = (O.CFG or {}).get('claude_bin') or 'claude'
-    return {'Godot': next((b for b in bad if 'Godot' in b), ''), 'Blender': next((b for b in bad if 'Blender' in b), ''), 'GUT': gut,
-            'Claude Code': '' if shutil.which(claude) else f'找不到 {claude} 指令：真的跑 AI 需要先安裝 Claude Code（乾跑不需要）'}
+    out = {'Blender': next((b for b in bad if 'Blender' in b), ''), 'Godot': next((b for b in bad if 'Godot' in b), ''),
+           'Claude Code': '' if shutil.which(claude) else f'找不到 {claude} 指令：真的跑 AI 需要先安裝 Claude Code（乾跑不需要）', 'Git': '' if shutil.which('git') else O.NO_GIT}
+    for x in soft_list(run=False):           # 找得到，但版本不合或打不開。專案自己指定了別的，或還在用舊版的，不看這個
+        own = O.CFG and (O.CFG.get(f"{x['id']}_bin") not in (None, '', x['id']) or x['id'] in O.ENGINE_BASE and x['id'] in O.engine_diff())
+        if x['state'] == 'old' and not out.get(x['name']) and not own:
+            out[x['name']] = f"{x['name']} 不能用：{x['why']}（{x['path']}）。到「軟體」換一個"
+    try:
+        O.gut_source()
+    except ValueError as e:                  # GUT 是固定附上的，正常的時候不用列出來
+        out['GUT'] = str(e)
+    return out
+
+
+def soft_list(run=True):
+    """用到的四個軟體的狀態（見 update.software）；工具資料夾沒有 release.json 就是空的"""
+    try:
+        return update.software(run=run)
+    except update.Stop:
+        return []
+
+
+def engine_state(O):
+    """這個專案用哪一版的 Godot、Blender，要不要請使用者決定"""
+    diff, pend = O.engine_diff(), O.engine_pending()
+    old = [O.ENGINE_NAMES[k] + ' ' + a for k, (a, _) in diff.items() if k in O.ENGINE_BASE]
+    return {'pending': O.engine_lines(pend) if pend else [], 'keep': '、'.join(old) if diff and not pend else '', 'lines': O.engine_lines(diff) if diff else [], 'backups': O.engine_backups()}
 
 
 def latest_game_run(ws, kind):
@@ -543,6 +563,7 @@ def overview():
         'models': models, 'uses_models': uses,
         'playtest': playtest_state(O), 'sounds': sounds_state(O),
         'code': code, 'run': run, 'queue': latest_queue(),
+        'engine': engine_state(O),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
         'todo': [f for f in ('prompt.md', 'TASK.md') if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
@@ -844,6 +865,11 @@ def do_cmd(b):
         if mode not in ('placeholder', 'real'):
             raise ValueError('models 只能是 placeholder 或 real')
         return {'started': True, 'id': start_job(['gates', '--models', mode], f'gates --models {mode}')}
+    if cmd == 'engine':                       # 專案要不要跟著換成新版的 Godot、Blender
+        act, f = b.get('action'), str(b.get('file') or '')
+        if act not in ('upgrade', 'keep', 'restore') or f and f not in [x['file'] for x in orch().engine_backups()]:
+            raise ValueError('不支援的動作')
+        return run_quick(['engine', act]) if act == 'keep' else {'started': True, 'id': start_job(['engine', act, *([f] if f else [])], f'engine {act}')}
     if cmd == 'play':
         return {'started': True, 'id': start_job(['play'], 'play')}
     if cmd == 'playtest':
@@ -1047,7 +1073,7 @@ def run_files(run_id):
 
 
 # ---------- 更新工具 ----------
-UPD = {'running': False, 'log': [], 'error': ''}                # 正在下載和準備新版：做到哪、哪裡失敗
+UPD = {'running': False, 'what': '', 'log': [], 'error': ''}    # 正在下載和準備新版（what 是 update），或裝軟體（soft）：做到哪、哪裡失敗
 CLOSE = None                                                   # 關掉介面的函式：獨立視窗和瀏覽器版各自填
 
 
@@ -1055,21 +1081,81 @@ def update_info():
     return {**update.status(), 'job': {**UPD, 'log': UPD['log'][-40:]}}
 
 
-def update_prepare():
-    """在背景下載並準備新版。這段時間拿著工作鎖，不能開始別的工作"""
+def update_work(what, do):
+    """在背景做一件更新或裝軟體的事，一次一件。這段時間拿著工作鎖，不能開始別的工作"""
     def work():
         try:
-            update.prepare(say=UPD['log'].append)
+            do(UPD['log'].append)
         except Exception as e:
             UPD['error'] = str(e)
         UPD['running'] = False
     with LOCK:
         if UPD['running']:
-            return
+            raise RuntimeError('上一件還沒做完，等它結束再試一次')
         if job_running():
-            raise RuntimeError('有工作正在跑，等它結束再更新')
-        UPD.update(running=True, log=[], error='')
+            raise RuntimeError('有工作正在跑，等它結束再試一次')
+        UPD.update(running=True, what=what, log=[], error='')
     threading.Thread(target=work, daemon=True).start()
+
+
+# ---------- 用到的軟體 ----------
+def how_choice(c):
+    if not isinstance(c, dict) or c.get('how') not in update.HOW or c['how'] == 'own' and not (isinstance(c.get('path'), str) and Path(c['path']).is_file()):
+        raise ValueError('裝法不正確')
+    return {'how': c['how'], 'path': c.get('path') or ''}
+
+
+def short_place(path):
+    """顯示用：軟體所在的資料夾，自己的使用者資料夾縮寫成 …"""
+    d = Path(path).parent
+    d = d.parent if d.name == 'cmd' else d
+    home = str(Path.home())
+    return '…' + str(d)[len(home):] if os.path.normcase(str(d)).startswith(os.path.normcase(home + os.sep)) else str(d)
+
+
+def engine_users():
+    try:
+        return orch().engine_users()
+    except Exception:                        # 專案的設定壞了也要能看軟體
+        return {}
+
+
+def software_info():
+    soft = [{**x, 'place': short_place(x['path']) if x['path'] else ''} for x in soft_list()]
+    try:
+        old = update.leftovers(ROOT, engine_users())
+    except (update.Stop, OSError):
+        old = []
+    return {'soft': soft, 'old': old, 'job': {**UPD, 'log': UPD['log'][-40:]}}
+
+
+def do_software(b):
+    do, id = b.get('do'), b.get('id')
+    info = update.release()
+    t = next((t for t in update.wanted(info) if t['id'] == id), None)
+    if do in ('options', 'pick', 'set') and not t and do != 'options':
+        raise ValueError('沒有這個軟體')
+    if do == 'options':                      # 找一遍電腦上有哪些、可以怎麼裝，要幾秒鐘
+        return {'soft': update.search(info)['soft']}
+    if do == 'pick':                         # 開 Windows 的選檔視窗。換新版時照新版要的版本檢查
+        lt = update.newer() if b.get('next') else None
+        return update.pick(id, lt['info'] if lt else info)
+    if do == 'set':
+        c = how_choice(b)
+
+        def work(say):
+            with update.no_jobs(ROOT):
+                update.take(t, c, info, say)
+            update.use_installed()
+            say(f"{t['name']} 弄好了" if c['how'] != 'skip' else f"{t['name']} 先不裝")
+        update_work('soft', work)
+    elif do == 'clean':
+        if job_running():
+            raise RuntimeError('有工作正在跑，等它結束再清')
+        update.clean(str(b.get('name')), ROOT, engine_users())
+    else:
+        raise ValueError('不支援的動作')
+    return software_info()
 
 
 def do_update(b):
@@ -1078,8 +1164,11 @@ def do_update(b):
         update.check()
     elif do == 'auto':
         update.save(update.STATE, {**(update.load(update.STATE) or {}), 'auto': bool(b.get('on'))})
+    elif do == 'preview':                    # 更新前先列出要換什麼、要下載多少。不下載
+        return update.preview()
     elif do == 'prepare':
-        update_prepare()
+        choices = {str(k): how_choice(c) for k, c in (b.get('choices') or {}).items()}
+        update_work('update', lambda say: update.prepare(say=say, choices=choices))
     elif do == 'seen':                       # 更新的結果看過了
         update.RESULT.unlink(missing_ok=True)
     elif do in ('apply', 'rollback'):        # 要換掉正在用的檔案：開另一個視窗做，這邊先回應網頁，再把自己關掉
@@ -1193,6 +1282,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'found': orch().find_latest()})
             if u.path == '/api/update':
                 return self._send(200, update_info())
+            if u.path == '/api/software':
+                return self._send(200, software_info())
             if u.path == '/api/runs':
                 return self._send(200, list_runs())
             if u.path == '/api/run':
@@ -1276,7 +1367,7 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         try:
             shown = self.headers.get('X-Project')        # 網頁上顯示的是哪個專案。別的視窗或指令換過專案時，不能把這一頁的內容存進另一個專案
-            if shown and u.path not in ('/api/project/use', '/api/project/new', '/api/job/stop', '/api/update'):
+            if shown and u.path not in ('/api/project/use', '/api/project/new', '/api/job/stop', '/api/update', '/api/software'):
                 import orchestrator as O
                 if shown != O.current_project():
                     raise ValueError(f'目前專案已經換成 {O.current_project()}，這一頁還是 {shown} 的內容，所以沒有執行。要繼續做 {shown}，請先在上方選單切回來；沒存的內容請先複製起來')
@@ -1305,6 +1396,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, do_cmd(b))
             if u.path == '/api/update':
                 return self._send(200, do_update(b))
+            if u.path == '/api/software':
+                return self._send(200, do_software(b))
             if u.path == '/api/playtest/draft':          # 意見草稿：隨時可以存，不用等工作結束
                 text = b.get('text')
                 if not isinstance(text, str) or len(text) > 20000:
@@ -1384,6 +1477,7 @@ def open_server(first=8765):
 def show_project():
     """啟動時印出目前專案，順便補上專案缺的檔案；在背景看有沒有新版（一天最多一次）"""
     threading.Thread(target=update.auto_check, daemon=True).start()
+    threading.Thread(target=soft_list, daemon=True).start()           # 先問過每個軟體的版本，總覽才看得出版本不合
     try:
         O = orch()                                # 切到目前專案時，會從 templates/ 補上專案缺的檔案
         if not O.current_project():

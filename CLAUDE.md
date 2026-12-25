@@ -121,9 +121,16 @@
 
 ### 更新工具
 
-1. `.venv/Scripts/python.exe update.py check`：看有沒有新版、改了什麼，不用問。說「用 git 下載的」就改用 `git pull`，也要先問。
-2. 使用者說要更新，請他點介面左下角的版本，按「下載新版」再按「換成新版」。他要你做的話：`update.py prepare`（沒有工作在跑才行），再請他關掉介面，執行 `update.py apply`，它會另外開一個視窗，做完才能再打開介面。
+1. `.venv/Scripts/python.exe update.py check`：看有沒有新版、改了什麼、哪些軟體要跟著換，不用問。說「用 git 下載的」就改用 `git pull`，也要先問。
+2. 使用者說要更新，請他點介面左下角的版本，看過清單再按「下載並更新」。他要你做的話：先把要換的軟體唸給他聽，問每一個要怎麼裝，再執行 `update.py prepare --with godot=portable --with blender=full`（沒寫的照上次的裝法；沒有工作在跑才行）。然後請他關掉介面，執行 `update.py apply`，它會另外開一個視窗，做完才能再打開介面。
 3. 新版不好用：`update.py rollback` 回到上一版，先問。專案不會動。
+4. 更新後指令回傳碼 3、說專案還沒決定要不要換版本：把它印的內容告訴使用者，**由他決定**。`engine upgrade` 先備份再換，`engine keep` 繼續用舊的，`engine restore "<備份檔>"` 回到備份。這三個都要先問；`engine` 只看狀態，不用問。
+
+### 缺軟體、換軟體
+
+1. `.venv/Scripts/python.exe update.py software`：看 Blender、Godot、Claude Code、Git 正不正常、在哪裡，不用問。
+2. 缺了或不能用：請使用者按介面左下角的軟體名字處理。他要你做的話，**先問要哪一種裝法**，再執行 `update.py software --with blender=<裝法>`：`portable` 免安裝版、`full` 打開官方安裝程式由他自己按、`skip` 先不裝，或程式的完整路徑。不要自己決定要裝，也不要自己去網路上下載安裝。
+3. `update.py clean` 列出可以清掉的舊版，不用問；`update.py clean "<路徑>"` 會刪除，先問。
 
 ### 組合和匯出
 
@@ -157,7 +164,7 @@
 | `blocked_on_model` | 組合時發現模型有問題，已自動撤回發布 | 缺陷在 `models/<名稱>/reopen.md`。重做模型 → 看過 → 發布 → 再 `run` |
 | `error` | 出錯停止 | 看報告的錯誤訊息；沒登入或額度用完就告訴使用者，不要一直重試 |
 | 「還不能開始」 | 開工條件不符，還沒叫 AI | 照列出的原因逐項處理 |
-| 找不到 Godot、Blender、GUT | 環境變數 `GODOT`、`BLENDER`、`GUT_DIR` 沒設定 | 一鍵安裝的請使用者再執行一次 `install.bat` 修復；自己裝的看 [README 的安裝](README.md#安裝)，剛設定完要重開終端機和 Claude Code |
+| 找不到 Godot、Blender、GUT | 軟體被移除、搬走了，或還沒裝 | 看上面的「缺軟體、換軟體」；GUT 不見了，請使用者再執行一次 `install.bat` 修復；自己裝的看 [README 的安裝](README.md#安裝)，剛設定完要重開終端機和 Claude Code |
 
 把意見交給下一輪的 AI：模型寫在 `models/<名稱>/human-feedback.md`（只改動作就寫在 `## 動作` 標題下），遊戲寫在專案的 `human-feedback.md`。寫看得出來的事實，例如「刀口要跟握柄平行」，不要寫「好看一點」。以後每次都要檢查的規則，問過使用者再用 `add-check "規則" --model <名稱>`（遊戲的規則不加 `--model`）。
 

@@ -90,8 +90,18 @@ header{grid-area:top;display:flex;align-items:center;gap:10px;padding:9px 16px;b
 #nav button.on svg{color:var(--accent)}
 #nav button.work::after{content:"進行中";width:auto;height:auto;margin-left:auto;padding:0 7px;background:var(--accent-soft);color:var(--ok);border-radius:3px;font-size:12px;font-weight:600}
 .side-foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 0 0}
-.side-foot .nav-label{padding:0 10px 6px}
+.side-foot .nav-label{padding:0 10px 6px;display:flex;justify-content:space-between}
 #env{display:flex;flex-direction:column;gap:0}
+#env button{font:inherit;cursor:pointer;width:100%}#env button:hover{background:var(--panel-2)}
+button.link{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;white-space:nowrap}button.link:hover{text-decoration:underline}
+/* 軟體、更新的對話框：一列一個軟體 */
+.soft{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2.6fr) minmax(auto,max-content);gap:2px 18px;border-top:1px solid var(--line);padding:12px 0;align-items:start}
+.soft b{font-size:15.5px;font-weight:600}.soft .help{margin:0;overflow-wrap:anywhere}.soft .row{margin-top:8px}.soft select{width:100%}
+.soft.upd{grid-template-columns:minmax(120px,1fr) minmax(0,1.6fr) minmax(0,1.6fr)}
+.soft.dim{opacity:.45}
+.good{padding:12px 16px;border-radius:4px;background:var(--ok-soft);margin:0 0 14px}.good b,.notice.bad b.t{display:block;font-size:17px;font-weight:600}.good b{color:var(--ok)}.notice.bad b.t{color:var(--bad)}
+.ways{border:1px solid var(--line-strong);border-radius:4px;padding:6px 16px;margin:0 0 14px}.ways label{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}.ways label:first-of-type{border-top:0}.ways small{display:block;font-size:13.5px;color:var(--muted)}.ways small i{font-style:normal;color:var(--text)}
+.foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}.foot span{margin-right:auto;color:var(--muted);font-size:13.5px}
 #env .tag{border:0;background:none;color:var(--text);font-size:13px;padding:3px 10px;gap:10px;justify-content:space-between;flex-direction:row-reverse}
 #env .tag::before{color:var(--ok)}#env .tag.bad{color:var(--bad)}#env .tag.bad::before{color:var(--bad)}
 
@@ -341,6 +351,7 @@ dialog .form{align-items:baseline}
   main{padding:18px 16px 28px}
   .cols,.m-top{grid-template-columns:minmax(0,1fr)}
   .form,dialog .form{grid-template-columns:minmax(0,1fr) !important}.form .note{grid-column:1}
+  .soft,.soft.upd{grid-template-columns:minmax(0,1fr)}
   .proj{border-left:0;padding-left:0}
 }
 @media (max-width:560px){
@@ -374,7 +385,7 @@ if (location.hash === '#app') document.documentElement.classList.add('app');    
   let last = -1, still = 0;
   const close = () => {
     clearInterval(watch); removeEventListener('keydown', key, true); el.classList.add('out');
-    setTimeout(() => { v.pause(); el.remove(); }, 600);
+    setTimeout(() => { v.pause(); el.remove(); if (window.askEngine) askEngine(); }, 600);
   };
   const key = e => { if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) close(); };
   const watch = setInterval(() => { still = v.currentTime === last ? still + 1 : 0; last = v.currentTime; if (still >= 3) close(); }, 1000);      // 3 秒沒有前進就不等了
@@ -421,7 +432,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>設定</button>
     <button data-tab="advanced"><svg class="i" viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M8 10l2 2-2 2M12 14h4"/></svg>進階</button>
   </nav>
-  <div class="side-foot"><div class="nav-label">環境</div><div id="env"></div><button class="b ghost" id="upd-btn" onclick="openUpdate()" style="margin-top:8px" title="看有沒有新版"></button></div>
+  <div class="side-foot"><div class="nav-label"><span>軟體</span><button class="link" onclick="openSoft()">查看 ›</button></div><div id="env"></div><button class="b ghost" id="upd-btn" onclick="openUpdate()" style="margin-top:8px" title="看有沒有新版"></button></div>
 </aside>
 
 <main>
@@ -670,10 +681,25 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     以及 Godot 遊戲資料夾（含 GUT，並執行 git init）。建好後會切換到這個專案。</p>
   <div class="row"><button class="b p" onclick="newProject()">建立</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
-<dialog id="dlg-upd" style="width:min(640px,92vw)">
-  <h2>工具版本</h2>
+<dialog id="dlg-upd" style="width:min(820px,92vw)">
+  <h2 id="u-title">工具版本</h2>
   <div id="u-body"></div>
-  <div class="row"><span id="u-go"></span><button class="b" onclick="this.closest('dialog').close()">關閉</button></div>
+  <div class="foot" id="u-go"></div>
+</dialog>
+<dialog id="dlg-soft" style="width:min(860px,92vw)">
+  <h2>iciici Forge 用到的軟體</h2>
+  <div id="s-body"></div>
+  <div class="foot" id="s-foot"></div>
+</dialog>
+<dialog id="dlg-need" style="width:min(560px,92vw)">
+  <h2 id="q-title"></h2>
+  <p id="q-text"></p>
+  <div class="foot"><button class="b" onclick="this.closest('dialog').close()">先不處理</button><button class="b p" onclick="this.closest('dialog').close(); openSoft()">到「軟體」處理</button></div>
+</dialog>
+<dialog id="dlg-engine" style="width:min(680px,92vw)">
+  <h2 id="e-title"></h2>
+  <div id="e-body"></div>
+  <div class="foot" id="e-foot"></div>
 </dialog>
 <dialog id="zoom" onclick="this.close()"><img id="zoom-img" alt=""></dialog>
 
@@ -845,7 +871,9 @@ function stageCard(st, okText) {
 }
 function nextSteps(o) {
   const s = [];
-  for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' ? 'warn' : 'bad', esc(why)]);
+  for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' || n === 'Git' ? 'warn' : 'bad', `${esc(why)}${n === 'GUT' ? '' : ' <button class="b" onclick="openSoft()">看軟體</button>'}`]);
+  if (o.engine && o.engine.pending.length) s.push(['warn', `工具更新了，這個專案還沒決定要不要跟著換：${o.engine.pending.map(esc).join('；')} <button class="b p" onclick="openEngine()">選要不要換</button>`]);
+  else if (o.engine && o.engine.keep) s.push(['', `這個專案先繼續用舊的 ${esc(o.engine.keep)} <button class="b" onclick="openEngine()">換成新版</button>`]);
   for (const m of o.models.filter(m => m.in_uses)) {
     const make = m.source === 'manual' ? `在 Blender 做好，存成 <code>models/${esc(m.name)}/source.blend</code>，再到「① 模型」按「檢查模型」` : '到「① 模型」按「開始做模型」';
     if (m.todo.length) s.push(['warn', `模型 <b>${esc(m.name)}</b> 的 ${m.todo.join('、')} 還有【】沒填 → 到「① 模型」填寫。程式也要用到接合規格，先填好兩邊才能開始。`]);
@@ -871,7 +899,7 @@ function nextSteps(o) {
   return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : '<p class="muted">沒有待辦事項。</p>';
 }
 function envBadges(e) {
-  return Object.entries(e).map(([n, why]) => `<span class="tag ${why ? 'bad' : 'ok'}" title="${esc(why || '正常')}">${esc(n)}</span> `).join('');
+  return Object.entries(e).map(([n, why]) => `<button class="tag ${why ? 'bad' : 'ok'}" title="${esc(why || '正常')}" onclick="openSoft()">${esc(n)}</button>`).join('');
 }
 // 總覽上方的關卡地圖：模型、程式兩條路各自過關 → 匯到組合（模型只算遊戲用到的）。過關的那條路會亮
 const icon = (d, w = 24) => `<svg class="i" viewBox="0 0 ${w} ${w}" aria-hidden="true">${d}</svg>`;
@@ -964,6 +992,7 @@ async function loadOverview() {
   }
   SHOWN = OV.project;
   $('ov-error').innerHTML = '';
+  askEngine();
   $('ov-flow').innerHTML = flowStrip(OV);
   for (const [tab, on] of [['models', OV.models.some(m => m.run && m.run.live)], ['code', OV.code.run && OV.code.run.live], ['combine', OV.run.run && OV.run.run.live]]) {
     const b = document.querySelector(`#nav [data-tab="${tab}"]`); b.classList.toggle('work', !!on); b.title = on ? '有工作在跑' : '';
@@ -1328,6 +1357,7 @@ async function uploadImport() {
 async function importModel() {
   const main = IMP.filter(f => MODEL_EXT.test(f.name)), v = k => $('i-' + k).value.trim(), mine = $('i-mine').checked;
   const auto = FOUND && FOUND.auto;
+  if (!ready('import')) return;
   if (!auto && main.length !== 1) return alert('請選一個模型檔（.glb、.gltf、.fbx、.obj、.blend）');
   if (!v('name')) return alert('請填代號');
   if (!mine && !(v('source') && v('author') && v('license'))) return alert('別人做的模型，來源、作者、授權三格都要填。自己做的請勾「我自己做的」');
@@ -1589,7 +1619,22 @@ async function okToWrite(verb, what) {
   const see = busy.outside ? '這個工作不是從這個介面開始的，看開始它的地方：最後一段' : '下方輸出最後一段';
   return confirm(`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n${see}已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
+// 按下去之前先看需要的軟體在不在、專案要不要先決定換版本。回傳 false 就不要開始
+const NEEDS = {model: ['Blender', 'Godot'], lab: ['Blender', 'Godot'], person: ['Blender'], import: ['Blender'], code: ['Godot', 'Git'], run: ['Godot', 'Git'], gates: ['Godot', 'Git'], play: ['Godot'], export: ['Godot'], feedback: ['Godot', 'Git']};
+const WHAT = {model: '做模型', lab: '看模型', person: '產生人物', import: '匯入模型', code: '寫遊戲', run: '組合遊戲', gates: '檢查遊戲', play: '試玩', export: '匯出遊戲', feedback: '整理意見', find: '請 AI 找模型'};
+function ready(what, ai) {
+  const need = [...(NEEDS[what] || []), ...(ai ? ['Claude Code'] : [])], miss = need.filter(n => OV && OV.env && OV.env[n]);
+  if (miss.length) {
+    $('q-title').textContent = '這個需要 ' + miss.join('、');
+    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes('不能用')) ? '現在的不能用' : '現在找不到'}。到「軟體」可以補裝，或指出它在哪裡。`;
+    $('dlg-need').showModal(); return false;
+  }
+  if (OV && OV.engine && OV.engine.pending.length && NEEDS[what]) { openEngine(); return false; }
+  return true;
+}
 async function cmd(body) {
+  const ai = ['model', 'code', 'run'].includes(body.cmd) && !body.dry || body.cmd === 'feedback' && (body.action || 'draft') === 'draft' || body.cmd === 'find' && body.ai;
+  if (!ready(body.cmd, ai && !(body.cmd === 'model' && !body.names && ((OV.models.find(m => m.name === body.name) || {}).source === 'manual')))) return;
   try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
   catch (e) { alert(e.message); }
 }
@@ -1779,38 +1824,207 @@ themeLabel();
 function saveIntro(on) { try { localStorage.setItem('gdf-intro', on ? 'on' : 'off'); } catch (e) { alert('這個瀏覽器不能記住設定（可能是無痕模式）'); } }
 try { $('intro-on').checked = localStorage.getItem('gdf-intro') !== 'off'; } catch (e) { $('intro-on').checked = true; }
 
+// ---------- 用到的軟體 ----------
+const HOWS = {own: '你原本就有的', full: '完整安裝', portable: '免安裝版'};
+let SOFT = null, WAYS = null, wayOf = '', wayPick = null, softTimer = 0, softNote = '';      // WAYS：每個軟體可以怎麼選；wayOf：展開的是哪一個；wayPick：選了哪一種
+async function openSoft() {
+  wayOf = ''; softNote = '';
+  if (!$('dlg-soft').open) { $('s-body').innerHTML = '<p class="muted">正在看你的電腦…</p>'; $('s-foot').innerHTML = ''; $('dlg-soft').showModal(); }
+  await loadSoft();
+}
+async function loadSoft() {
+  clearTimeout(softTimer);
+  try { SOFT = await api('/api/software'); } catch (e) { $('s-body').innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; return; }
+  renderSoft();
+  if (SOFT.job.running) softTimer = setTimeout(loadSoft, 1000);
+}
+const softName = x => esc(x.name + (x.need && x.id !== 'git' ? ' ' + x.need : ''));
+const softOk = x => x.state === 'ok';
+function renderSoft() {
+  const bad = SOFT.soft.filter(x => !softOk(x)), job = SOFT.job, mine = job.what === 'soft', open = SOFT.soft.find(x => x.id === wayOf);
+  let h = '';
+  if (job.running) h += `<div class="notice"><b>正在處理</b>，做完之前先不要關掉 iciici Forge。<pre style="max-height:20vh;overflow:auto">${esc(job.log.slice(-8).join('\n'))}</pre></div>`;
+  else if (mine && job.error) h += `<div class="notice bad" style="white-space:pre-wrap"><b class="t">這次沒有完成</b>${esc(job.error)}\n原本的沒有動。</div>`;
+  else if (softNote) h += `<div class="notice">${esc(softNote)}</div>`;
+  if (!job.running) h += bad.length ? `<div class="notice bad"><b class="t">${bad.map(x => (x.state === 'old' ? '' : '找不到 ') + esc(x.name) + (x.state === 'old' ? ' 不能用' : '')).join('、')}</b>${bad.map(x => esc(x.less)).join('<br>')}</div>` :
+    `<div class="good"><b>✓ 都正常，不用做任何事</b>${open ? `下面是你按了 ${esc(open.name)} 的「變更…」才展開的，不想換就按「取消」。` : '看完按「關閉」就好。只有缺軟體、想換位置，或想清出硬碟空間時，才用得到這一頁。'}</div>`;
+  let first = true;
+  for (const x of SOFT.soft) {
+    const ok = softOk(x), on = x.id === wayOf;
+    const text = ok ? `<span class="ok">✓ 正常</span><div class="help">${HOWS[x.how]}${x.version ? ' ' + esc(x.version) : ''}，在 ${esc(x.place)}</div>` :
+      x.state === 'old' ? `<span class="bad">✕ 不能用</span><div class="help">${esc(x.why)}<br>在 ${esc(x.place)}</div>` :
+      x.state === 'lost' ? `<span class="bad">✕ 找不到</span><div class="help">原本在 ${esc(x.place)}<br>可能是被移除，或搬到別的位置了</div>` :
+      `<span class="bad">✕ 還沒有</span><div class="help">${x.skip ? '你之前選了先不裝' : '這台電腦沒有找到'}</div>`;
+    const btn = ok || on || job.running ? '' : `<div class="row"><button class="b ${first ? 'p' : ''}" onclick="openWays('${x.id}')">${x.state === 'lost' ? '重新安裝…' : '安裝…'}</button><button class="b" onclick="pickSoft('${x.id}')">我知道它在哪裡，自己選…</button></div>`;
+    if (!ok) first = false;
+    h += `<div class="soft ${wayOf && !on ? 'dim' : ''}"><div><b>${softName(x)}</b><div class="help">${esc(x.what)}</div></div><div>${text}${btn}</div><div>${job.running ? '' : on ? '<button class="link" onclick="closeWays()">收起來</button>' : ok ? `<button class="link" onclick="openWays('${x.id}')">變更…</button>` : ''}</div></div>`;
+    if (on) h += ways(x);
+  }
+  if (SOFT.old.length && !wayOf) h += `<h3 style="border-top:1px solid var(--line);padding-top:16px">更新後留下來的舊版</h3><p class="help">更新時換了新版的軟體，舊的會先留著，這樣更新後不滿意還能馬上換回去。<br>不清也沒關係，只是多佔一點空間。</p>
+    <table><tr><th>舊版</th><th>佔用</th><th>清掉的話</th><th></th></tr>${SOFT.old.map((x, i) => `<tr><td>${esc(x.title)}<div class="help" style="margin:0">${x.id === 'python' || x.id === 'gut' ? 'iciici Forge 自己用的' : '免安裝版'}</div></td><td>${x.mb} MB</td><td>${esc(x.note)}</td><td>${x.busy.length || job.running ? '' : `<button class="b" onclick="cleanSoft(${i})">清掉</button>`}</td></tr>`).join('')}</table>`;
+  $('s-body').innerHTML = h;
+  $('s-foot').innerHTML = open ? `<span>不管選哪一個，你的遊戲和模型都不會動</span><button class="b" onclick="closeWays()">取消</button><button class="b p" id="s-go" ${wayPick === null ? 'disabled' : ''} onclick="setSoft()">${softOk(open) ? '確定要換' : '確定'}</button>` :
+    `<span>${bad.length ? `按「${bad[0].state === 'lost' ? '重新安裝' : '安裝'}」會先讓你選裝法，確認後才下載` : SOFT.old.length ? '這裡只列 iciici Forge 自己下載的舊版，你自己裝的不會被清掉' : ''}</span><button class="b ${bad.length ? '' : 'p'}" onclick="$('dlg-soft').close()">${job.running ? '關閉（會繼續做）' : bad.length ? '先不處理' : '關閉'}</button>`;
+}
+// 每一種選法：什麼時候會想選、選了會怎樣
+function wayList(x) {
+  const o = WAYS && WAYS.find(w => w.id === x.id), ok = softOk(x), n = x.name;
+  if (!o) return null;
+  const same = p => p && p.toLowerCase() === String(x.path).toLowerCase(), out = [];
+  if (ok) out.push([null, `維持現在這樣（${HOWS[x.how]}）`, '沒有特別的需要', '什麼都不會改']);
+  for (const w of o.options) {
+    if (w.how === 'own' && !same(w.path)) out.push([w, `改用電腦上的這一個（不用下載）`, `想用你自己裝的 ${n}`, `${w.help.replace('不用下載。在 ', '改用 ')}`]);
+    if (w.how === 'portable' && !(ok && x.how === 'portable')) out.push([w, `${ok ? '換成' : ''}免安裝版（下載約 ${w.mb} MB）`, ok ? `想讓 iciici Forge 自己用一份，不受你升級或移除 ${n} 影響` : '只要 iciici Forge 能用就好', ok ? `多下載一份給 iciici Forge 用。你原本的 ${n} 還在，不會幫你移除` : '解壓縮到一個資料夾，不裝進 Windows，不用管理員權限']);
+    if (w.how === 'full' && !(ok && x.how === 'full')) out.push([w, `${ok ? '換成' : ''}完整安裝（下載約 ${w.mb} MB）`, `你自己平常也想打開 ${n} 來用`, w.help]);
+    if (w.how === 'pick') out.push([w, `${ok ? '改用電腦上另一個' : '我已經有'} ${n}${x.need && x.id !== 'git' ? ' ' + x.need : ''}（不用下載）`, `你把 ${n} 搬到別的位置，或另外裝了一份`, w.help]);
+  }
+  return out;
+}
+function ways(x) {
+  const list = wayList(x);
+  if (!list) return '<div class="ways"><p class="muted">正在找電腦上有哪些可以用…</p></div>';
+  return `<div class="ways">${softOk(x) ? `<p>${esc(x.name)} 現在很正常，不換也可以。</p>` : ''}${list.map(([w, t, when, then], i) =>
+    `<label><input type="radio" name="way" ${(w === null ? wayPick === null : wayPick === i) ? 'checked' : ''} onchange="wayPick = ${w === null ? 'null' : i}; $('s-go').disabled = wayPick === null"><span>${esc(t)}<small><i>什麼時候會想選：</i>${esc(when)}</small><small><i>選了會怎樣：</i>${esc(then)}</small></span></label>`).join('')}</div>`;
+}
+async function openWays(id) {
+  wayOf = id; wayPick = null; softNote = ''; renderSoft();
+  try { WAYS = (await api('/api/software', {do: 'options'})).soft; } catch (e) { wayOf = ''; alert(e.message); }
+  if (wayOf === id || !wayOf) renderSoft();
+}
+function closeWays() { wayOf = ''; wayPick = null; renderSoft(); }
+async function pickSoft(id, next) {                  // 開 Windows 的選檔視窗；選到能用的才回傳
+  let r; try { r = await api('/api/software', {do: 'pick', id, next: !!next}); } catch (e) { alert(e.message); return null; }
+  if (!r.path) return null;
+  if (!r.ok) { alert(`這個不能用：${r.why}\n\n${r.path}`); return null; }
+  if (next) return r.path;
+  await applySoft({id, how: 'own', path: r.path});
+}
+async function setSoft() {
+  const x = SOFT.soft.find(s => s.id === wayOf), w = wayList(x)[wayPick][0];
+  if (w.how === 'pick') return pickSoft(x.id);
+  await applySoft({id: x.id, how: w.how, path: w.path});
+}
+async function applySoft(c) {
+  const was = SOFT.soft.find(s => s.id === c.id);
+  try { SOFT = await api('/api/software', {do: 'set', ...c}); } catch (e) { return alert(e.message); }
+  closeWays();
+  while (SOFT.job.running) { await new Promise(r => setTimeout(r, 700)); await loadSoft(); }
+  const now = SOFT.soft.find(s => s.id === c.id);
+  softNote = SOFT.job.error ? '' : was.how === 'portable' && softOk(was) && now.how !== 'portable' ? `${now.name} 換好了。原本的免安裝版還留著，不要的話可以在下面「舊版」清掉。` : `${now.name} 弄好了。`;
+  await loadSoft(); loadOverview();
+}
+async function cleanSoft(i) {
+  const x = SOFT.old[i];
+  if (!confirm(`清掉 ${x.title}？\n\n會空出約 ${x.mb} MB。${x.note}。`)) return;
+  try { SOFT = await api('/api/software', {do: 'clean', name: x.name}); softNote = `清掉 ${x.title} 了，空出約 ${x.mb} MB。`; } catch (e) { return alert(e.message); }
+  renderSoft();
+}
+
+// ---------- 專案要不要跟著換成新版的 Godot、Blender ----------
+let ENGINE_ASKED = '';                                // 這次打開介面已經問過的專案，關掉就不再一直跳出來
+function askEngine() {                               // 啟動動畫還在播、或開著別的對話框時先不問
+  if (OV && OV.engine && OV.engine.pending.length && ENGINE_ASKED !== OV.project && !$('intro') && !document.querySelector('dialog[open]')) { ENGINE_ASKED = OV.project; openEngine(); }
+}
+function openEngine() {
+  const e = OV.engine, ask = e.lines;
+  $('e-title').textContent = ask.length ? `「${OV.project}」要不要換成新版？` : '專案的備份';
+  $('e-body').innerHTML = (ask.length ? `<p>iciici Forge 更新了，用到的東西也換了版本。這個專案是用舊的做的：</p><ul>${ask.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="ways"><label style="display:block;cursor:default"><b>備份並換</b><small>先把整個專案存成一個備份檔，再換成新版，換完自動檢查一次遊戲。不滿意可以回到備份。用新版打開之後，不一定能再用舊版打開，所以才要先備份。</small></label>
+    <label style="display:block;cursor:default"><b>先繼續用舊的</b><small>什麼都不改，用舊版照常做。之後想換，在總覽的「下一步」按「換成新版」。</small></label></div>` : '') +
+    (e.backups.length ? `<h3>現有的備份</h3><table><tr><th>時間</th><th>大小</th><th>什麼時候備份的</th><th></th></tr>${e.backups.map((b, i) => `<tr><td>${esc(b.at.replace('T', ' ').slice(0, 16))}</td><td>${b.mb} MB</td><td>${esc(b.why)}</td><td><button class="b" onclick="restoreEngine(${i})">回到這個備份</button></td></tr>`).join('')}</table><p class="help">備份放在工具資料夾的 projects/_備份/。不要的可以自己刪。</p>` : '');
+  $('e-foot').innerHTML = `<button class="b" onclick="this.closest('dialog').close()">${e.pending.length ? '等一下再決定' : '關閉'}</button>` +
+    (e.pending.length ? '<button class="b" onclick="engine(\'keep\')">先繼續用舊的</button>' : '') + (ask.length ? '<button class="b p" onclick="engine(\'upgrade\')">備份並換</button>' : '');
+  if (!$('dlg-engine').open) $('dlg-engine').showModal();
+}
+async function engine(action, file) {
+  if (action !== 'keep' && unsaved()) return alert('有還沒存的修改，請先存檔。');
+  let r; try { r = await api('/api/cmd', {cmd: 'engine', action, file}); } catch (e) { return alert(e.message); }
+  $('dlg-engine').close();
+  if (r.id) showJob(r.id); else { if (r.rc || /找不到/.test(r.output)) alert(r.output); loadOverview(); }
+}
+function restoreEngine(i) {
+  const b = OV.engine.backups[i];
+  if (confirm(`回到 ${b.at.replace('T', ' ').slice(0, 16)} 的備份？\n\n整個專案（遊戲、模型、設定、紀錄）都會變回那時候的樣子。現在的樣子會先另外備份，所以還可以再換回來。\n請先關掉打開中的 Godot 和 Blender。`)) engine('restore', b.file);
+}
+
 // ---------- 更新工具 ----------
-let UPD = null, updTimer = 0;
+let UPD = null, PRE = null, updPick = {}, updGo = false, updTimer = 0;      // PRE：更新前列出要換什麼；updPick：每個要換的軟體選了哪一種；updGo：準備好就直接換
 async function loadUpdate(body) {
   clearTimeout(updTimer);
   try { UPD = await api('/api/update', body); } catch (e) { if (body) alert(e.message); return; }
-  $('upd-btn').innerHTML = `v${esc(UPD.version)}` + (UPD.newer ? ` <span class="tag warn">有新版 v${esc(UPD.newer.version)}</span>` : '');
+  $('upd-btn').innerHTML = `v${esc(UPD.version)}` + (UPD.newer ? ` <span class="tag warn">有新版 ${esc(UPD.newer.version)}</span>` : '');
   renderUpdate();
   if (UPD.job.running) updTimer = setTimeout(loadUpdate, 1000);
+  else if (updGo) { updGo = false; if (!UPD.job.error && UPD.newer && UPD.ready === UPD.newer.version) applyUpdate('apply', true); }
+}
+async function loadPreview() {
+  PRE = null; updPick = {}; renderUpdate();
+  try { PRE = await api('/api/update', {do: 'preview'}); PRE.change.forEach(x => { if (x.default >= 0) updPick[x.id] = {...x.options[x.default]}; }); } catch (e) { PRE = {error: e.message}; }
+  renderUpdate();
+}
+const NUMS = ['', '一', '兩', '三', '四'];
+function updMissing() { return PRE && PRE.change ? PRE.change.filter(x => !updPick[x.id]).map(x => x.name) : []; }
+function updRow(x) {
+  const p = updPick[x.id], i = p ? x.options.findIndex(o => o.how === p.how && (p.how !== 'own' || o.path === p.path)) : -1, last = HOWS[x.last] ? `你上次選${x.last === 'own' ? '用原本的' : HOWS[x.last]}。` : '';
+  return `<div class="soft upd"><div><b>${esc(x.name)}</b><div class="help">${esc(x.what)}</div></div>
+    <div>${x.was && x.was !== x.need ? `${esc(x.was)} → ${esc(x.need)}` : esc(x.title)}<div class="help">${last}${x.was && x.was !== x.need ? `舊的 ${esc(x.was)} 會留著，兩個版本可以一起放` : esc(x.lines.join('　'))}</div></div>
+    <div><select onchange="pickUpd('${x.id}', this)"><option value="" ${i < 0 && !p ? 'selected' : ''} disabled>請選一種</option>${x.options.map((o, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}${p && i < 0 ? `<option selected>${esc(p.path)}</option>` : ''}</select>
+      <div class="help">${p ? p.how === 'full' && x.id !== 'claude' ? `會打開 ${esc(x.name)} 的安裝程式，由你自己按` : p.how === 'skip' ? esc(x.less) : '' : ''}</div></div></div>`;
+}
+async function pickUpd(id, box) {
+  const x = PRE.change.find(c => c.id === id), o = x.options[+box.value];
+  if (o.how !== 'pick') updPick[id] = {...o};
+  else { const path = await pickSoft(id, true); if (path) updPick[id] = {how: 'own', path, mb: 0}; }
+  renderUpdate();
 }
 function renderUpdate() {
-  const u = UPD, n = u.newer, ready = n && u.ready === n.version && !u.job.running, res = u.result;
-  let h = `<dl class="kv"><dt>現在</dt><dd>v${esc(u.version)}</dd><dt>最新</dt><dd>${u.git ? '這一份是用 git 下載的，請用 <code>git pull</code> 更新' :
-    n ? `<b>v${esc(n.version)}</b>` : u.error ? `<span class="bad">${esc(u.error)}</span>` : u.checked ? '已經是最新版' : '還沒檢查過'}
+  const u = UPD, n = u.newer, busy = u.job.running && u.job.what === 'update', isReady = n && u.ready === n.version && !u.job.running, res = u.result, fail = u.job.what === 'update' && u.job.error;
+  let h = '', foot = '';
+  if (res) h += `<div class="notice ${res.ok ? '' : 'bad'}" style="white-space:pre-wrap">${esc((res.ok ? '' : '更新沒有成功，工具還是原本的版本。\n') + res.text)}${res.kept ? '\n' + esc('你改過的工具檔案另存在 ' + res.kept) : ''}</div>`;
+  $('u-title').textContent = n && !u.git ? '有新版：' + n.version : '工具版本';
+  if (u.git || !n) h += `<dl class="kv"><dt>現在</dt><dd>${esc(u.version)}</dd><dt>最新</dt><dd>${u.git ? '這一份是用 git 下載的，請用 <code>git pull</code> 更新' : u.error ? `<span class="bad">${esc(u.error)}</span>` : u.checked ? '已經是最新版' : '還沒檢查過'}
     ${u.checked && !u.git ? `<span class="muted">（${new Date(u.checked * 1000).toLocaleString()} 檢查）</span>` : ''}</dd></dl>`;
-  if (res) h = `<div class="notice ${res.ok ? '' : 'bad'}" style="white-space:pre-wrap">${esc((res.ok ? '' : '更新沒有成功，工具還是原本的版本。\n') + res.text)}${res.kept ? '\n' + esc('你改過的工具檔案另存在 ' + res.kept) : ''}</div>` + h;
-  if (n) h += `<h3>v${esc(n.version)} 改了什麼</h3><div class="md" style="max-height:34vh;overflow:auto">${md(n.notes || '（沒有寫）')}</div>
-    <p class="help">只換工具自己的檔案，你的專案、模型和設定不會動。先下載並準備好，這時還能看介面，但不能開始工作；準備好之後，按「換成新版」會關掉介面再自動打開。沒換成功會自動改回現在這一版。</p>`;
-  if (u.job.running || u.job.error) h += `<pre style="max-height:20vh;overflow:auto">${esc(u.job.log.join('\n'))}</pre>` + (u.job.error ? `<div class="notice bad" style="white-space:pre-wrap">${esc(u.job.error)}</div>` : '');
+  else {
+    h += `<p class="help">你現在是 ${esc(u.version)}。${busy ? '正在下載和準備，還沒有換。' : isReady ? '新版已經下載好，還沒有換上去。' : '還沒有開始下載。'}不更新也能照常使用，之後想更新，再按左下角的版本號碼就好。</p>
+      <div class="notice" style="background:var(--panel-2);border-color:var(--line)"><b>這版改了什麼</b><div class="md" style="max-height:26vh;overflow:auto">${md(n.notes || '（沒有寫）')}</div></div>`;
+    if (busy || fail) h += `<pre style="max-height:20vh;overflow:auto">${esc(u.job.log.join('\n'))}</pre>` + (fail ? `<div class="notice bad" style="white-space:pre-wrap">${esc(u.job.error)}\n工具還是原本的版本。</div>` : '');
+    if (!busy && !isReady) {
+      if (!PRE) h += '<p class="muted">正在看你的電腦有哪些軟體要跟著換…</p>';
+      else if (PRE.error) h += `<div class="notice bad">${esc(PRE.error)}</div>`;
+      else {
+        const c = PRE.change;
+        h += `<h3>${c.length ? `有${NUMS[c.length]}個軟體要跟著換版本` : '軟體都不用換'}</h3>` + c.map(updRow).join('') +
+          (PRE.fixed.length ? `<div class="soft upd"><div><b>${PRE.fixed.map(f => esc(f.name)).join('、')}</b><div class="help">iciici Forge 自己要用的</div></div><div>${PRE.fixed.map(f => esc((f.was && f.was !== f.version ? f.was + ' → ' : '') + f.version)).join('、')}</div><div>自動一起換（下載 ${PRE.fixed.reduce((a, f) => a + f.mb, 0)} MB）</div></div>` : '') +
+          (PRE.same.length && c.length ? `<div class="soft upd"><div>不用換的</div><div>${PRE.same.map(s => esc(s.name)).join('、')}<div class="help">繼續用現在的</div></div></div>` : '') +
+          `<h3>你做的遊戲</h3><div class="notice">更新時不會動到你的遊戲和模型。${c.some(x => ['godot', 'blender'].includes(x.id)) ? '<br>之後第一次用新版打開舊專案前，會先問你要不要換，換之前幫你備份。' : ''}</div>`;
+      }
+    }
+  }
   if (!u.git) h += `<p><label><input type="checkbox" ${u.auto ? 'checked' : ''} onchange="loadUpdate({do: 'auto', on: this.checked})"> 每天自動看一次有沒有新版（只查，不會自己更新）</label></p>`;
-  $('u-body').innerHTML = h;
-  $('u-go').innerHTML = u.git ? '' : u.job.running ? '<span class="muted">正在準備…</span>' :
-    (ready ? '<button class="b p" onclick="applyUpdate(\'apply\')">換成新版</button> ' : n ? '<button class="b p" onclick="loadUpdate({do: \'prepare\'})">下載新版</button> ' : '') +
-    '<button class="b" onclick="loadUpdate({do: \'check\'})">檢查新版</button>' + (u.back ? ` <button class="b" onclick="applyUpdate('rollback')">回到 v${esc(u.back)}</button>` : '');
+  const close = t => `<button class="b" onclick="$('dlg-upd').close()">${t}</button>`, back = u.back && !u.git && !busy ? `<button class="b" onclick="applyUpdate('rollback')">回到 ${esc(u.back)}</button>` : '';
+  if (u.git) foot = close('關閉');
+  else if (busy) foot = '<span>正在準備，做完會自動關掉介面、換成新版，再打開</span>' + close('關閉');
+  else if (isReady) foot = `<span>會關掉介面，換好再自動打開。不滿意可以回到 ${esc(u.version)}</span>${back}${close('這次先不更新')}<button class="b p" onclick="applyUpdate('apply')">換成新版</button>`;
+  else if (n) {
+    const miss = updMissing(), mb = PRE && PRE.change ? PRE.mb + Object.values(updPick).reduce((a, o) => a + (o.mb || 0), 0) : 0;
+    foot = `<span>${miss.length ? `還有 ${esc(miss.join('、'))} 沒選` : mb ? `共下載約 ${mb} MB。更新後不滿意，可以回到 ${esc(u.version)}` : ''}</span>${back}${close('這次先不更新')}<button class="b p" ${mb && !miss.length && !u.job.running ? '' : 'disabled'} onclick="startUpdate()">下載並更新</button>`;
+  } else foot = `${back}<button class="b" onclick="loadUpdate({do: 'check'}).then(() => UPD.newer && loadPreview())">檢查新版</button>${close('關閉')}`;
+  $('u-body').innerHTML = h; $('u-go').innerHTML = foot;
+}
+function startUpdate() {
+  if (unsaved()) return alert('有還沒存的修改，請先存檔。');
+  updGo = true;
+  loadUpdate({do: 'prepare', choices: Object.fromEntries(Object.entries(updPick).map(([k, o]) => [k, {how: o.how, path: o.path || ''}]))}).then(() => { if (!UPD.job.running) updGo = false; });
 }
 async function openUpdate() {
   await loadUpdate();
   if (UPD && !$('dlg-upd').open) $('dlg-upd').showModal();
   if (UPD && UPD.result) api('/api/update', {do: 'seen'}).catch(() => {});
+  if (UPD && UPD.newer && !UPD.job.running && UPD.ready !== UPD.newer.version) loadPreview();
 }
-async function applyUpdate(what) {
+async function applyUpdate(what, sure) {
   if (unsaved()) return alert('有還沒存的修改，請先存檔。');
-  if (!confirm(what === 'apply' ? `換成 v${UPD.newer.version}？\n\n介面會關掉，另外開一個視窗更新，做完會自動打開。` : `回到 v${UPD.back}？\n\n介面會關掉，做完會自動打開。你的專案不會動。`)) return;
+  if (!sure && !confirm(what === 'apply' ? `換成 ${UPD.newer.version}？\n\n介面會關掉，另外開一個視窗更新，做完會自動打開。` : `回到 ${UPD.back}？\n\n介面會關掉，做完會自動打開。你的專案不會動。`)) return;
   try { await api('/api/update', {do: what, app: document.documentElement.classList.contains('app')}); } catch (e) { return alert(e.message); }
   $('dlg-upd').innerHTML = '<h2>正在更新</h2><p>請看另外開的視窗。做完會自動打開介面，這一頁可以關掉。</p>';
 }

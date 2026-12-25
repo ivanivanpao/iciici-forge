@@ -27,14 +27,19 @@ jobs:
           New-Item -ItemType Directory out | Out-Null
           git -c core.autocrlf=false archive --format=zip --prefix=iciici-forge/ -o "out/iciici-forge-$v.zip" HEAD
           if ($LASTEXITCODE) { throw 'git archive 失敗' }
-          Copy-Item install.bat, install.ps1 out
+          Copy-Item install.bat, install.ps1, release.json out
           "VERSION=$v" >> $env:GITHUB_ENV
           "DIR=$env:RUNNER_TEMP\試裝 forge" >> $env:GITHUB_ENV
-          # 這台已經有 Git，一般人的電腦不一定有：後面幾步都看不到它，才試得到自動裝 Git
+          # 這台已經有 Git，一般人的電腦不一定有：先當成什麼都沒有的電腦，才試得到全部自己下載。使用者資料夾用真的，Claude Code 會裝在那裡
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\nothing\Program Files", "$env:RUNNER_TEMP\nothing\Local" | Out-Null
+          New-Item -ItemType Junction -Path "$env:RUNNER_TEMP\nothing\Home" -Target $env:USERPROFILE | Out-Null
+          Set-Content "$env:RUNNER_TEMP\nothing\pc.json" '{"uninstall": [], "steam": "", "env": {}, "path": []}'
+          "NOTHING=$env:RUNNER_TEMP\nothing" >> $env:GITHUB_ENV
           "NOGIT=$(($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'git.*')) }) -join ';')" >> $env:GITHUB_ENV
-      - name: 照使用者的方式安裝
+      - name: 什麼都沒有的電腦：全部下載免安裝版
         run: |
           $env:PATH = $env:NOGIT
+          $env:FORGE_FAKE_PC = $env:NOTHING
           if (Get-Command git -ErrorAction SilentlyContinue) { throw '還找得到這台原本的 Git，試不到自動安裝' }
           cmd /c "out\install.bat -Zip `"$PWD\out\iciici-forge-$env:VERSION.zip`" -Dir `"$env:DIR`" -Yes < NUL"
           if ($LASTEXITCODE) { throw "安裝失敗（$LASTEXITCODE）" }
@@ -46,11 +51,32 @@ jobs:
           if ($LASTEXITCODE) { throw '有程式跑不起來' }
           & .venv\Scripts\python.exe orchestrator.py new-project try
           if ($LASTEXITCODE) { throw '建不了專案' }
-      - name: 測試安裝、更新和退回
+      - name: 已經有軟體的電腦：找得到、改用原本的、用官方安裝程式裝
+        run: |
+          Set-Location -LiteralPath $env:DIR
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Check -Info release.json -Out "$env:RUNNER_TEMP\have.json"
+          $git = (Get-Content "$env:RUNNER_TEMP\have.json" -Raw -Encoding utf8 | ConvertFrom-Json).soft | Where-Object id -eq git
+          if ($git.state -ne 'ok') { throw "這台有 Git，但是沒有找到：$($git | ConvertTo-Json -Depth 5)" }
+          $own = @($git.options | Where-Object how -eq own)[0].path
+          $env:FORGE_QUIET = '1'                 # 官方安裝程式不顯示畫面，不然沒有人按
+          & .venv\Scripts\python.exe update.py software --with "git=$own" --with blender=full
+          if ($LASTEXITCODE) { throw '換不成原本的 Git 或完整安裝的 Blender' }
+          & .venv\Scripts\python.exe update.py clean
+          & .venv\Scripts\python.exe -c "import json, update as U; d = U.records()['tools']; print(json.dumps(d, indent=1)); s = {x['id']: x for x in U.software()}; assert all(x['state'] == 'ok' for x in s.values()), s; assert (s['blender']['how'], s['git']['how']) == ('full', 'own'), s; import orchestrator, os, subprocess; subprocess.run([os.environ['BLENDER'], '--version'], check=True)"
+          if ($LASTEXITCODE) { throw '換過之後不能用' }
+      - name: 測試安裝視窗、更新、退回、舊專案換版本
         run: |
           $env:PATH = $env:NOGIT
-          & "$env:DIR\.venv\Scripts\python.exe" tests/run_tests.py update projects
+          $env:FORGE_SHOTS = "$PWD\out-shots"
+          & "$env:DIR\.venv\Scripts\python.exe" tests/run_tests.py install update projects engine
           if ($LASTEXITCODE) { throw '測試沒過' }
+      - name: 留下安裝視窗的截圖
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-window
+          path: out-shots
+          if-no-files-found: ignore
       - name: 建立草稿發布
         if: startsWith(github.ref_name, 'v')
         env:
@@ -58,5 +84,5 @@ jobs:
         run: |
           python -c "import re; s = open('CHANGELOG.md', encoding='utf-8').read(); m = re.search(r'(?ms)^## ' + re.escape('$env:VERSION') + r'\b[^\n]*\n(.*?)(?=^## |\Z)', s); assert m and m[1].strip(), 'CHANGELOG.md 沒有這一版的說明'; open('out/notes.md', 'w', encoding='utf-8').write(m[1].strip())"
           if ($LASTEXITCODE) { throw '沒有更新說明' }
-          gh release create "v$env:VERSION" --draft --verify-tag --title "iciici Forge v$env:VERSION" --notes-file out/notes.md "out/iciici-forge-$env:VERSION.zip" out/install.bat out/install.ps1
+          gh release create "v$env:VERSION" --draft --verify-tag --title "iciici Forge v$env:VERSION" --notes-file out/notes.md "out/iciici-forge-$env:VERSION.zip" out/install.bat out/install.ps1 out/release.json
           if ($LASTEXITCODE) { throw '建立草稿失敗' }

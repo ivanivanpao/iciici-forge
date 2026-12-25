@@ -4,10 +4,12 @@ iciici Forge 的安裝和更新（只用 Python 標準函式庫）
 
 平常不用自己執行：第一次安裝雙擊 install.bat，之後在介面左下角的版本按「更新」。也可以用指令：
 
-  .venv/Scripts/python.exe update.py check       看有沒有新版
-  .venv/Scripts/python.exe update.py prepare     下載並準備好新版（這時還沒有換掉任何東西）
+  .venv/Scripts/python.exe update.py check       看有沒有新版、哪些軟體要跟著換
+  .venv/Scripts/python.exe update.py prepare     下載並準備好新版（這時還沒有換掉任何東西）。要換的軟體可以指定裝法：--with blender=portable
   .venv/Scripts/python.exe update.py apply       換成準備好的新版（先關掉介面；會另外開一個視窗做）
   .venv/Scripts/python.exe update.py rollback    回到上一版
+  .venv/Scripts/python.exe update.py software    看 Blender、Godot、Git、Claude Code 在哪裡、正不正常。加 --with blender=portable 就是換裝法
+  .venv/Scripts/python.exe update.py clean       列出更新後留下來、用不到的舊版軟體。加上名稱才會清掉
 
 怎麼保證不弄壞你的東西：
   - 只換工具自己的檔案。projects/（你的專案、模型、設定）、.git、.claude 一律不碰，新版裡就算有同名的也會拒絕（見 OFF）
@@ -16,8 +18,12 @@ iciici Forge 的安裝和更新（只用 Python 標準函式庫）
   - 新套件裝在新的 .venv 裡，全部準備好才換過去；舊的 .venv 留著，退回時直接搬回來
   - 有工作在跑就不更新（跟其他工作用同一個工作鎖）
 
-需要的程式（Python、Git、Godot、Blender、GUT）寫在 release.json，裝在 %LOCALAPPDATA%/iciici-forge/tools/<名稱>-<版本>/，不改系統設定。
-每個版本各放一個資料夾，所以退回舊版時，舊版要用的程式還在。
+用到的軟體寫在 release.json：
+  - Python 和 GUT 固定附上，放在免安裝版的資料夾
+  - Blender、Godot、Git、Claude Code 由使用者選：own 用原本的、full 官方安裝程式、portable 免安裝版、skip 先不裝
+選了什麼、每個軟體在哪裡，記在 %LOCALAPPDATA%/iciici-forge/software.json，不改環境變數。
+免安裝版放在 %LOCALAPPDATA%/iciici-forge/tools/<名稱>-<版本>/（位置可以換）。每個版本各放一個資料夾，所以退回舊版時，舊版要用的還在。
+怎麼找電腦上原本就有的軟體寫在 install.ps1，安裝視窗和這裡用同一套。
 """
 import argparse, contextlib, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path, PurePosixPath
@@ -26,6 +32,7 @@ ROOT = Path(__file__).resolve().parent
 WIN = os.name == 'nt'
 DATA = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'iciici-forge'      # 跟 gui/app.py 同一個
 STATE = DATA / 'update.json'            # 上次檢查的結果、要不要自動檢查。不放在工具資料夾：AI 工作時那裡的檔案一變就會被當成偷改
+SOFT = Path(os.environ.get('FORGE_SOFTWARE') or DATA / 'software.json')       # 每個軟體在哪裡、當初選哪一種裝法
 RESULT = DATA / 'update-result.json'    # 更新完的結果，介面重新打開時顯示一次
 OFF = {'projects', '.venv', '.update', '.git', '.claude'}         # 更新絕對不碰的資料夾（.venv 另外處理）
 CHECK_EVERY = 24 * 3600
@@ -38,6 +45,12 @@ class Stop(Exception):
 
 def say(text):
     print(text, flush=True)
+
+
+def mark(*a):
+    """告訴安裝視窗做到哪裡（@do、@ok、@no 某個軟體，@lock、@unlock 現在能不能取消）。不是從安裝視窗執行的就不印"""
+    if os.environ.get('FORGE_WINDOW'):
+        print('@' + ' '.join(a), flush=True)
 
 
 def load(p, default=None):
@@ -129,8 +142,8 @@ def download(url, dst, want, name, mb, say):
                 shown = 0
                 while p.poll() is None:
                     time.sleep(0.3)
-                    done = dst.stat().st_size / 1e6 if dst.exists() else 0
-                    if done >= shown + max(5, mb / 10):
+                    done = dst.stat().st_size / (1 << 20) if dst.exists() else 0
+                    if done >= shown + (1 if os.environ.get('FORGE_WINDOW') else max(5, mb / 10)):
                         shown = done; say(f'  {name}：{done:.0f}／約 {mb} MB')
                 if p.returncode:
                     raise OSError(p.stderr.read().decode('utf-8', 'replace').strip() or f'curl 回傳碼 {p.returncode}')
@@ -155,69 +168,234 @@ def long(p):
     return '\\\\?\\' + p if WIN and not p.startswith('\\\\') else p
 
 
-# ---------- 需要的程式 ----------
+# ---------- 用到的軟體 ----------
+HIDE = {'creationflags': subprocess.CREATE_NO_WINDOW} if WIN else {}
+HOW = {'own': '用原本的', 'full': '完整安裝', 'portable': '免安裝版', 'skip': '先不裝'}
+
+
+def bundled(info):
+    """固定附上的：Python、GUT"""
+    return [t for t in info['tools'] if not t.get('need')]
+
+
+def wanted(info):
+    """由使用者選裝法的：Blender、Godot、Claude Code、Git"""
+    ts = [t for t in info['tools'] if t.get('need')] + [info[k] for k in ('claude',) if info.get(k)]
+    order = ('blender', 'godot', 'claude', 'git')
+    return sorted(ts, key=lambda t: order.index(t['id']) if t['id'] in order else 9)
+
+
+def records():
+    d = load(SOFT) or {}
+    return {'dirs': d.get('dirs') or [], 'tools': d.get('tools') or {}, 'last': d.get('last') or {}}
+
+
+def key(t):
+    """Blender、Godot 每個需要的版本各記一筆：退回舊版、或舊遊戲要繼續用舊的 Godot 時，才知道舊的在哪裡"""
+    return f"{t['id']} {t['need']}" if t.get('env') and t.get('need') else t['id']
+
+
+def remember(t, how, path='', version=''):
+    d = records()
+    d['last'][t['id']] = how
+    d['tools'].pop(key(t), None)
+    if how != 'skip':
+        d['tools'][key(t)] = {'how': how, 'path': str(path), 'version': version}
+    save(SOFT, d)
+
+
+def tools_dirs():
+    """免安裝版放在哪裡。換過位置的話，以前的也要找，裡面可能還有正在用的"""
+    one = os.environ.get('FORGE_TOOLS')
+    return [Path(one)] if one else [*map(Path, records()['dirs'])] or [DATA / 'tools']
+
+
 def tools_dir():
-    return Path(os.environ.get('FORGE_TOOLS') or DATA / 'tools')
+    return tools_dirs()[0]
+
+
+def set_tools_dir(path):
+    d = records()
+    old = [str(x) for x in tools_dirs() if x.exists()]
+    d['dirs'] = [str(path)] + [x for x in dict.fromkeys(d['dirs'] + old) if os.path.normcase(x) != os.path.normcase(str(path))]
+    save(SOFT, d)
 
 
 def tool_path(t):
-    """這套工具自己裝的那一份；沒裝就是 None"""
-    d = tools_dir() / f"{t['id']}-{t['version']}"
-    f = d / t['file']
-    return (d if t.get('folder') else f) if f.is_file() else None
+    """這套工具自己下載的那一份；沒有就是 None"""
+    for base in tools_dirs() if t.get('file') else ():
+        d = base / f"{t['id']}-{t['version']}"
+        f = d / t['file']
+        if f.is_file():
+            return d if t.get('folder') else f
+    return None
+
+
+def ask_version(path):
+    """執行一次，問它是哪一版。回傳它印出來的字，跑不起來就是空字串"""
+    try:
+        r = subprocess.run([str(path), '--version'], capture_output=True, timeout=60, stdin=subprocess.DEVNULL, **HIDE)
+        return r.stdout.decode('utf-8', 'replace').strip() if not r.returncode else ''
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ''
+
+
+def judge(t, text):
+    """它印出來的版本合不合用：(能不能用, 版本, 不能用的原因)。install.ps1 的 Get-Verdict 是同一套規則，要改就兩邊一起改"""
+    m = re.search(t['ver'], text, re.M)
+    if not m:
+        return False, '', '打開後沒有回報版本，這裡沒辦法用'
+    v = m[1]
+    if '.mono.' in text:
+        return False, v, f"是寫 C# 用的 .NET 版，這裡要用一般版的 {t['need']}"
+    if t.get('accept') and not re.search(t['accept'], text, re.M) or t.get('min') and [int(x) for x in re.findall(r'\d+', v)[:2]] < [int(x) for x in t['min'].split('.')]:
+        return False, v, f"是 {v}，但這裡需要 {t['need']}{'' if t.get('accept') else ' 以上'}"
+    return True, v, ''
 
 
 def own_copy(t):
-    """使用者自己裝好、版本也對的那一份，不用再下載；沒有就是 None。環境變數有設定但版本不對，也是 None"""
-    if t['id'] == 'git':
-        return shutil.which('git')
-    v = t.get('env') and os.environ.get(t['env'])
-    if not v:
-        return None
+    """使用者自己裝好、版本也對的 GUT（環境變數 GUT_DIR），不用再下載；沒有就是 None"""
+    v = t.get('folder') and os.environ.get(t['env'])
     try:
-        if t.get('folder'):
-            text = (Path(v) / t['file']).read_text('utf-8')
-        else:
-            r = subprocess.run([shutil.which(v) or v, '--version'], capture_output=True, timeout=60, stdin=subprocess.DEVNULL, **({'creationflags': subprocess.CREATE_NO_WINDOW} if WIN else {}))
-            text = r.stdout.decode('utf-8', 'replace').strip()
-    except (OSError, ValueError, subprocess.SubprocessError):
+        return v if v and re.search(t['accept'], (Path(v) / t['file']).read_text('utf-8'), re.M) else None
+    except (OSError, ValueError):
         return None
-    return v if re.search(t['accept'], text, re.M) else None
+
+
+def which(t, env=os.environ):
+    p = env.get('PATH')
+    v = env.get(t['env']) if t.get('env') else t['id']
+    f = v and (shutil.which(v, path=p) or (v if Path(v).is_file() else None)) or t.get('env') and shutil.which(t['id'], path=p)
+    if not f and t['id'] == 'claude' and WIN:            # 官方安裝程式放的位置，剛裝好時還不在 PATH 裡
+        f = Path.home() / '.local' / 'bin' / 'claude.exe'
+        f = f if f.is_file() else None
+    return f and str(f)
+
+
+def found(t, env=os.environ):
+    """現在會用哪一份：(裝法, 路徑)。lost：記得它在那裡，但檔案不見了；none：沒有。不執行任何程式，所以很快"""
+    r = records()['tools'].get(key(t))
+    if r and Path(r['path']).is_file():
+        return r['how'], r['path']
+    p = tool_path(t)
+    if p:
+        return 'portable', str(p)
+    f = which(t, env)
+    return ('own', f) if f else ('lost', r['path']) if r else ('none', '')
 
 
 def use_installed(env=os.environ, root=ROOT):
-    """讓工具找得到安裝程式裝的 Godot、Blender、GUT、Git、Claude Code。協調器和介面一啟動就呼叫，只影響自己和自己開的程式，不改系統設定。
-    安裝程式只在「使用者沒有版本對的那一份」時才裝，所以裝了就優先用；想指定別的，在 flow.config.json 填 godot_bin、blender_bin"""
+    """讓工具找得到記下來的 Godot、Blender、GUT、Git、Claude Code。協調器和介面一啟動就呼叫，只影響自己和自己開的程式，不改系統設定。
+    想指定別的，到介面的「軟體」換，或在專案的 flow.config.json 填 godot_bin、blender_bin"""
     try:
-        tools = release(root)['tools']
-    except (Stop, KeyError):
+        info = release(root)
+    except Stop:
         return
-    for t in tools:
+    for t in bundled(info):
         p = tool_path(t)
         if p and t.get('env'):
             env[t['env']] = str(p)
-        elif p and t['id'] == 'git' and not shutil.which('git', path=env.get('PATH')):
-            env['PATH'] = str(p.parent) + os.pathsep + env.get('PATH', '')
-            env.setdefault('CLAUDE_CODE_GIT_BASH_PATH', str(p.parent.parent / 'bin' / 'bash.exe'))         # Claude Code 執行指令用
-    home = Path.home() / '.local' / 'bin'            # Claude Code 官方安裝程式放的位置，剛裝好時還不在 PATH 裡
-    if WIN and not shutil.which('claude', path=env.get('PATH')) and (home / 'claude.exe').is_file():
-        env['PATH'] = env.get('PATH', '') + os.pathsep + str(home)
+    for t in wanted(info):
+        how, p = found(t, env)
+        if how in ('lost', 'none'):
+            continue
+        if t.get('env'):
+            env[t['env']] = p
+        elif os.path.normcase(shutil.which(t['id'], path=env.get('PATH')) or '') != os.path.normcase(p):
+            env['PATH'] = str(Path(p).parent) + os.pathsep + env.get('PATH', '')
+            bash = Path(p).parent.parent / 'bin' / 'bash.exe'
+            if t['id'] == 'git' and bash.is_file():
+                env['CLAUDE_CODE_GIT_BASH_PATH'] = str(bash)         # Claude Code 執行指令用
 
 
-def install_tool(t, say):
-    dst = tools_dir() / f"{t['id']}-{t['version']}"
+SAID = {}                               # 問過版本的程式 {(路徑, 修改時間, 大小): 它印出來的字}：檔案沒變就不用再執行一次
+
+
+def said(path, run=True):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ''
+    k = (str(path), st.st_mtime_ns, st.st_size)
+    if k not in SAID and run:
+        SAID[k] = ask_version(path)
+    return SAID.get(k)
+
+
+def software(root=ROOT, run=True, info=None):
+    """每個軟體現在正不正常。state：ok 正常、lost 不見了、old 版本不合、none 沒有。run 為 False 時不執行程式，還沒問過版本的先當成正常"""
+    out = []
+    for t in wanted(info or release(root)):
+        how, path = found(t)
+        state, v, why = how, '', ''
+        if path and how != 'lost':
+            text = said(path, run)
+            ok, v, why = judge(t, text) if text is not None else (True, '', '')
+            state = 'ok' if ok else 'old'
+        out.append({k: t.get(k, '') for k in ('id', 'name', 'need', 'what', 'less')} | {'how': how, 'path': path, 'state': state, 'version': v, 'why': why, 'skip': records()['last'].get(t['id']) == 'skip'})
+    return out
+
+
+def shell(*args, timeout=300, root=ROOT):
+    """執行 install.ps1 的某個功能，結果從檔案拿"""
+    with tempfile.TemporaryDirectory(prefix='forge-') as d:
+        out = Path(d) / 'out.json'
+        env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}      # 從 PowerShell 7 開始的話，帶著它 Windows 內建的 PowerShell 會找不到自己的指令
+        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', str(Path(root) / 'install.ps1'), *map(str, args), '-Out', str(out)],
+                           capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=timeout, **HIDE)
+        d = load(out)
+        if d is None:
+            raise Stop('檢查電腦上的軟體時出錯：' + (r.stdout + r.stderr).decode('utf-8', 'replace').strip()[-800:])
+        if d.get('error'):
+            raise Stop('檢查電腦上的軟體時出錯：' + d['error'])
+        return d
+
+
+def with_info(info, *args, **kw):
+    with tempfile.TemporaryDirectory(prefix='forge-') as d:
+        save(Path(d) / 'release.json', info)
+        return shell(*args, '-Info', Path(d) / 'release.json', **kw)
+
+
+def search(info, root=ROOT):
+    """找電腦上的軟體，列出每一個可以怎麼選：{'soft': [...], 'fixed': [...]}。內容見 install.ps1 的 Get-Survey"""
+    return with_info(info, '-Check', root=root)
+
+
+def pick(id, info, root=ROOT):
+    """開 Windows 的選檔視窗，請使用者指出程式在哪裡。回傳 {'path', 'version', 'ok', 'why'}；按取消的話 path 是空的"""
+    return with_info(info, '-Pick', id, root=root, timeout=3600)
+
+
+def room(folder, mb, what=''):
+    """硬碟空間夠不夠"""
+    p = Path(folder)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    free = shutil.disk_usage(p).free / (1 << 20)
+    if free < mb:
+        raise Stop(f'{p.anchor or p} 的空間不夠{what}：大約需要 {mb / 1024:.1f} GB，剩下 {free / 1024:.1f} GB')
+
+
+def checksum(t, name):
+    if t.get('sha256'):
+        return t['sha256']
+    lines = fetch(t['sha256_url']).decode('utf-8', 'replace').splitlines()
+    want = next((x.split()[0] for x in lines if x.split()[1:] and x.split()[-1].lstrip('*') == name), None)
+    if not want:
+        raise Stop(f"在 {t['sha256_url']} 找不到 {name} 的 SHA-256，沒有安裝")
+    return want
+
+
+def install_tool(t, say, base=None):
+    """下載免安裝版，解壓縮到自己的資料夾"""
+    dst = Path(base or tools_dir()) / f"{t['id']}-{t['version']}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix='.new-', dir=dst.parent))           # 在同一顆硬碟準備好再改名：有這個資料夾就代表是完整的
     try:
         name = t['url'].rsplit('/', 1)[1]
-        want = t.get('sha256')
-        if not want:
-            lines = fetch(t['sha256_url']).decode('utf-8', 'replace').splitlines()
-            want = next((x.split()[0] for x in lines if x.split()[1:] and x.split()[-1].lstrip('*') == name), None)
-            if not want:
-                raise Stop(f"在 {t['sha256_url']} 找不到 {name} 的 SHA-256，沒有安裝")
         f, out = tmp / name, tmp / 'x'
-        download(t['url'], f, want, f"{t['name']} {t['version']}", t['mb'], say)
+        download(t['url'], f, checksum(t, name), f"{t['name']} {t['version']}", t['mb'], say)
         say(f"  解壓縮 {t['name']}")
         if name.endswith('.7z.exe'):
             r = subprocess.run([str(f), '-y', f'-o{out}'], capture_output=True, stdin=subprocess.DEVNULL, timeout=900)
@@ -238,23 +416,197 @@ def install_tool(t, say):
     finally:
         with contextlib.suppress(OSError):
             rmtree(tmp)
+    return tool_path(t) or dst / t['file']
 
 
-def install_tools(info, say):
-    miss = [t for t in info['tools'] if not tool_path(t) and not own_copy(t)]
-    for t in info['tools']:
-        if t not in miss:
-            say(f"已經有 {t['name']}：{tool_path(t) or own_copy(t)}")
-    if not miss:
-        return
+def usable(info, id, root):
+    """電腦上版本對的那幾份，不含這套工具自己下載的"""
+    s = next(x for x in search(info, root)['soft'] if x['id'] == id)
+    return [f for f in s['found'] if f['ok'] and f['from'] != 'tools']
+
+
+def powershell(command, timeout, **env):
+    """用 Windows 內建的 PowerShell 執行一行指令。要傳進去的值放在環境變數，不拼進指令裡"""
+    e = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'} | env
+    return subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], stdin=subprocess.DEVNULL, capture_output=True, env=e, timeout=timeout, **HIDE)
+
+
+def install_full(t, info, say, root=ROOT):
+    """下載官方的安裝程式、核對內容，再打開它由使用者自己按。回傳 (路徑, 版本)"""
+    full, name = t['full'], f"{t['name']} {t['version']}".strip()
+    before = usable(info, t['id'], root)
+    if t['id'] == 'claude':
+        say('安裝 Claude Code（用 Anthropic 官方的安裝程式，它不會顯示進度，要等幾分鐘）')
+        mark('lock')
+        try:
+            r = powershell('Invoke-RestMethod -UseBasicParsing $env:FORGE_URL | Invoke-Expression', 1800, FORGE_URL=full['url'])
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Stop(f'Claude Code 沒有裝成功：{e}')
+        finally:
+            mark('unlock')
+        now = usable(info, 'claude', root)
+        if not now:
+            raise Stop('Claude Code 沒有裝成功：' + (r.stdout + r.stderr).decode('utf-8', 'replace').strip()[-300:])
+        return now[0]['path'], now[0]['version']
+    room(tempfile.gettempdir(), full['mb'] * 2 + t['disk'])
+    tmp = Path(tempfile.mkdtemp(prefix='iciici-forge-'))
+    try:
+        f = tmp / full['url'].rsplit('/', 1)[1]
+        download(full['url'], f, checksum(full, f.name), f'{name} 的安裝程式', full['mb'], say)
+        say(f'打開 {name} 的安裝程式，請照它的畫面按。Windows 問要不要允許時按「是」')
+        mark('lock')
+        # Start-Process 跟雙擊檔案一樣，需要管理員權限時 Windows 會問。FORGE_QUIET：在 GitHub 上試裝時用，不顯示畫面
+        quiet = bool(os.environ.get('FORGE_QUIET'))
+        run = ("$p = Start-Process msiexec -ArgumentList ('/i \"' + $env:FORGE_RUN + '\"" + (' /qn /norestart' if quiet else '') + "') -PassThru") if f.suffix == '.msi' else \
+              '$p = Start-Process -FilePath $env:FORGE_RUN -PassThru' + (" -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'" if quiet else '')
+        try:
+            r = powershell("$ErrorActionPreference = 'Stop'; " + run + '; $null = $p.Handle; $p.WaitForExit(); exit $p.ExitCode', 4 * 3600, FORGE_RUN=str(f))
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Stop(f'{name} 的安裝程式打不開：{e}')
+        finally:
+            mark('unlock')
+        now = usable(info, t['id'], root)
+        new = [x for x in now if x not in before]
+        if not new and (r.returncode or not now):        # 本來就有、又重裝一次的，裝完看起來沒有不同，但回傳碼是 0
+            raise Stop(f"沒有裝：{t['name']} 的安裝程式被關掉了，或是沒有裝完")
+        best = (new or now)[0]
+        return best['path'], best['version']
+    finally:
+        with contextlib.suppress(OSError):
+            rmtree(tmp)
+
+
+def take(t, c, info, say, root=ROOT):
+    """照使用者選的裝法做一個軟體。c：{'how', 'path'}。做完、確認能用才記下來，失敗的話原本的不變"""
+    how, path, v = c['how'], c.get('path') or '', ''
+    if how == 'skip':
+        return remember(t, 'skip')
+    if how == 'own':
+        ok, v, why = judge(t, ask_version(path))
+        if not ok:
+            raise Stop(f"{t['name']}（{path}）不能用：{why}")
+        r = records()['tools'].get(key(t))
+        how = r['how'] if r and os.path.normcase(r['path']) == os.path.normcase(path) else 'portable' if tool_path(t) and os.path.normcase(str(tool_path(t))) == os.path.normcase(path) else 'own'
+    elif how == 'portable':
+        if not t.get('url'):
+            raise Stop(f"{t['name']} 沒有免安裝版")
+        path, v = tool_path(t) or install_tool(t, say), t['version']
+    elif how == 'full':
+        if not t.get('full'):
+            raise Stop(f"{t['name']} 沒有完整安裝，只有免安裝版")
+        path, v = install_full(t, info, say, root)
+    else:
+        raise Stop(f'看不懂的裝法：{how}')
+    remember(t, how, path, v)
+
+
+def choose(t, choices, state):
+    """這個軟體要怎麼做：使用者有選就照選的；沒選又能用就不動；不能用就照上次的裝法。都不行就是 None，要請使用者選"""
+    if t['id'] in choices:
+        return choices[t['id']]
+    if state == 'ok':
+        return {'how': 'keep'}
+    last = records()['last'].get(t['id'])
+    return {'how': last} if last in ('portable', 'full', 'skip') else None
+
+
+def install_tools(info, say, choices=None, strict=True, root=ROOT):
+    """準備好這一版要用的軟體。strict（更新時）：有一個不行就整個停下；第一次安裝時不停，回傳每個軟體的結果"""
     if not WIN and not os.environ.get('FORGE_TOOLS'):
         raise Stop('自動安裝只支援 Windows')
-    base = tools_dir(); base.mkdir(parents=True, exist_ok=True)
-    need, free = sum(t['mb'] for t in miss) * 5, shutil.disk_usage(base).free / 1e6            # 壓縮檔＋解開後的大小，粗估
-    if free < need:
-        raise Stop(f'{base} 所在的硬碟空間不夠：大約需要 {need / 1000:.1f} GB，剩下 {free / 1000:.1f} GB')
-    for t in miss:
+    now = {x['id']: x for x in software(root, info=info)}
+    todo = [(t, choose(t, choices or {}, now[t['id']]['state'])) for t in wanted(info)]
+    ask = [t for t, c in todo if not c]
+    if ask:
+        raise Stop('請先選要怎麼裝：' + '、'.join(f"{t['name']} {t.get('need') or ''}".strip() for t in ask) + '。用指令更新的話，加上 ' + ' '.join(f"--with {t['id']}=portable" for t in ask) + '（full 完整安裝、portable 免安裝版、skip 先不裝，或寫程式的完整路徑）')
+    fixed = [t for t in bundled(info) if not tool_path(t) and not own_copy(t)]
+    room(tools_dir(), sum(t['mb'] + t['disk'] for t in [*fixed, *(t for t, c in todo if c['how'] == 'portable' and not tool_path(t))]))
+    for t in fixed:
         install_tool(t, say)
+    out = []
+    for t, c in todo:
+        r = {'id': t['id'], 'name': t['name'], 'how': c['how'], 'ok': True, 'why': ''}
+        if c['how'] != 'keep':
+            mark('do', t['id'])
+            try:
+                take(t, c, info, say, root)
+            except Stop as e:
+                if strict:
+                    raise
+                r.update(ok=False, why=str(e)); say(str(e)); mark('no', t['id'])
+                d = records(); d['last'][t['id']] = c['how']; save(SOFT, d)
+            else:
+                mark('ok', t['id'])
+        how, path = found(t)
+        out.append({**r, 'how': r['how'] if not r['ok'] or r['how'] == 'skip' else how, 'path': '' if how in ('lost', 'none') else path})
+    return out
+
+
+def refill(root, say):
+    """回到上一版之前：那一版要用的東西如果清掉了，先下載回來。失敗就不退"""
+    old = Path(root) / '.update' / 'old'
+    with zipfile.ZipFile(old / 'files.zip') as z:
+        info = json.loads(z.read('release.json'))
+    try:                                             # 舊的 .venv 認得的是原本那個位置的 Python
+        home = Path(re.search(r'^home\s*=\s*(.+?)\s*$', (old / '.venv' / 'pyvenv.cfg').read_text('utf-8', 'replace'), re.M)[1])
+    except (OSError, TypeError):
+        home = None
+    for t in bundled(info):
+        if t['id'] == 'python' and home and home.name == f"python-{t['version']}":
+            if not (home / t['file']).is_file():
+                install_tool(t, say, home.parent)
+        elif not tool_path(t) and not own_copy(t):
+            install_tool(t, say)
+    for t in wanted(info):
+        r = records()['tools'].get(key(t))
+        if r and r['how'] == 'portable' and not Path(r['path']).is_file():
+            install_tool(t, say, Path(r['path']).parents[len(PurePosixPath(t['file']).parts)] if Path(r['path']).name == PurePosixPath(t['file']).name else None)
+
+
+def size(folder):
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(folder) for f in fs)
+
+
+def leftovers(root=ROOT, games=None):
+    """這套工具自己下載、現在用不到的舊版：[{'name', 'title', 'mb', 'note', 'busy'}]。games：{'godot 4.8': [還在用它的專案]}，busy 有內容就不能清"""
+    root, games = Path(root), games or {}
+    info, use = release(root), [Path(sys.base_prefix)]
+    for d in (info, load(root / '.update' / 'new' / 'release.json')):        # 已經準備好、還沒換上去的新版也算在用
+        if isinstance(d, dict) and d.get('tools'):
+            use += [Path(p) for t in bundled(d) for p in [tool_path(t)] if p]
+            use += [Path(p) for t in wanted(d) for how, p in [found(t)] if p]
+    back = {}
+    with contextlib.suppress(OSError, KeyError, ValueError, zipfile.BadZipFile):
+        with zipfile.ZipFile(root / '.update' / 'old' / 'files.zip') as z:
+            back = {f"{t['id']}-{t['version']}" for t in json.loads(z.read('release.json'))['tools']}
+    names, out = {t['id']: t['name'] for t in info['tools']}, []
+    for base in tools_dirs():
+        for d in sorted(base.iterdir()) if base.is_dir() else ():
+            m = re.fullmatch(r'(python|git|godot|blender|gut)-([\d.]+)', d.name)
+            if not m or not d.is_dir() or any(d == p or d in p.parents for p in use):
+                continue
+            busy = sorted({g for k, r in records()['tools'].items() if d in Path(r['path']).parents for g in games.get(k, [])})
+            v = back_to(root)
+            out.append({'name': str(d), 'id': m[1], 'title': f'{names.get(m[1], m[1])} {m[2]}', 'mb': max(1, round(size(d) / (1 << 20))), 'busy': busy,
+                        'note': f'現在不能清，{"、".join(f"「{g}」" for g in busy)}還在用它' if busy else f'以後要回到 {v} 時，會再下載一次' if v and d.name in back else '沒有影響，現在用不到'})
+    return out
+
+
+def clean(name, root=ROOT, games=None):
+    """清掉一個舊版。只清得掉 leftovers 列出來的"""
+    x = next((x for x in leftovers(root, games) if x['name'] == name), None)
+    if not x:
+        raise Stop(f'{name} 不在可以清的清單裡，沒有動它')
+    if x['busy']:
+        raise Stop(x['note'])
+    d = Path(name); tmp = d.with_name('.old-' + d.name)
+    try:
+        rmtree(tmp); patient(os.rename, d, tmp)      # 先改名：還有程式在用的話，這一步就會失敗，不會刪到一半
+    except OSError:
+        raise Stop(f"{x['title']} 還有程式在用，沒有清掉。請關掉它再試一次")
+    with contextlib.suppress(OSError):
+        rmtree(tmp)
+    return x
 
 
 # ---------- 工具自己的檔案 ----------
@@ -368,15 +720,15 @@ def venv_fits(root, new, info):
         return False
 
 
-def make_ready(root, say):
-    """新版的檔案已經在 .update/new：把它需要的程式和套件都準備好。到這裡為止，現在這一版完全沒有動"""
+def make_ready(root, say, choices=None, strict=True):
+    """新版的檔案已經在 .update/new：把它需要的軟體和套件都準備好。到這裡為止，現在這一版完全沒有動。回傳每個軟體的結果"""
     new = Path(root) / '.update' / 'new'
     info = release(new)
-    install_tools(info, say)
+    done = install_tools(info, say, choices, strict, new)
     if not venv_fits(root, new, info):
         make_venv(new, info, say)
     save(Path(root) / '.update' / 'ready.json', {'version': info['version']})
-    return info['version']
+    return done
 
 
 def swap(root, say):
@@ -545,10 +897,14 @@ def check(root=ROOT):
     try:
         r = json.loads(fetch(url))
         a = next((a for a in r['assets'] if re.fullmatch(r'iciici-forge-[\d.]+\.zip', a['name'])), None)
-        if not a or not number(r['tag_name']):
+        b = next((a for a in r['assets'] if a['name'] == 'release.json'), None)
+        if not a or not b or not number(r['tag_name']):
             raise ValueError('最新的發布裡沒有安裝檔')
+        need = fetch(b['browser_download_url'])          # 新版要用哪些軟體：下載之前就要能列給使用者看
+        if f'sha256:{hashlib.sha256(need).hexdigest()}' != b.get('digest'):
+            raise ValueError('release.json 的內容跟 GitHub 記錄的不一樣')
         d.update(latest={'version': '.'.join(map(str, number(r['tag_name']))), 'notes': str(r.get('body') or '')[:20000], 'page': r.get('html_url'), 'url': a['browser_download_url'],
-                         'size': a['size'], 'sha256': str(a.get('digest') or '').removeprefix('sha256:')}, error='')
+                         'size': a['size'], 'sha256': str(a.get('digest') or '').removeprefix('sha256:'), 'info': json.loads(need)}, error='')
     except (OSError, ValueError, KeyError, TypeError) as e:
         d['error'] = '還沒有發布過任何版本' if '404' in str(e) else f'查不到新版（{e}）'
     d = {**(load(STATE) or {}), **d, 'checked': time.time()}      # 查完才讀舊的紀錄：連線可能要半分鐘，這段時間你可能關掉了「每天自動看一次」
@@ -579,9 +935,31 @@ def back_to(root=ROOT):
     return v if v and v != release(root)['version'] else ''
 
 
+def changes(info, root=ROOT):
+    """換成 info 這一版，哪些軟體要跟著換：[(軟體, 現在的狀態)]"""
+    now = {x['id']: x for x in software(root, info=info)}
+    return [(t, now[t['id']]) for t in wanted(info) if now[t['id']]['state'] != 'ok']
+
+
+def preview(root=ROOT):
+    """更新之前列給使用者看：哪些軟體要換、可以怎麼選、要下載多少。不下載、不改任何東西"""
+    lt = newer(root)
+    if not lt:
+        raise Stop('已經是最新版')
+    info, last = lt['info'], records()['last']
+    was = {t['id']: t.get('need') or t['version'] for t in [*bundled(release(root)), *wanted(release(root))]}
+    need = {t['id'] for t, _ in changes(info, root)}
+    soft = search(info, root)['soft'] if need else []
+    fixed = [t for t in bundled(info) if not tool_path(t) and not own_copy(t)]
+    return {'version': lt['version'], 'mb': max(1, round(lt['size'] / (1 << 20))) + sum(t['mb'] for t in fixed), 'change': [{**x, 'was': was.get(x['id'], ''), 'last': last.get(x['id'], '')} for x in soft if x['id'] in need],
+            'same': [{'name': t['name'], 'how': found(t)[0]} for t in wanted(info) if t['id'] not in need], 'fixed': [{'name': t['name'], 'was': was.get(t['id'], ''), 'version': t['version'], 'mb': t['mb']} for t in fixed]}
+
+
 def status():
     """給介面顯示"""
     d, res = load(STATE) or {}, load(RESULT)
+    if d.get('latest'):
+        d['latest'] = {k: v for k, v in d['latest'].items() if k != 'info'}
     return {'version': release()['version'], 'git': is_git(), 'auto': d.get('auto', True), 'checked': d.get('checked'), 'error': d.get('error', ''), 'latest': d.get('latest'),
             'newer': None if is_git() else newer(d=d), 'ready': (load(ROOT / '.update' / 'ready.json') or {}).get('version'), 'back': '' if is_git() else back_to(),
             'result': res if res and res.get('root') == str(ROOT) else None}
@@ -590,8 +968,8 @@ def status():
 GIT_NOTE = '這一份是用 git 下載的，請用 git pull 更新，再執行 .venv/Scripts/python.exe -m pip install -r requirements.txt'
 
 
-def prepare(root=ROOT, say=say):
-    """下載新版並準備好，不動現在這一版。回傳準備好的版本"""
+def prepare(root=ROOT, say=say, choices=None):
+    """下載新版並準備好，不動現在這一版。choices：要換的軟體選了哪種裝法 {名稱: {'how', 'path'}}。回傳準備好的版本"""
     if is_git(root):
         raise Stop(GIT_NOTE)
     d = check(root)
@@ -607,13 +985,14 @@ def prepare(root=ROOT, say=say):
         (up / 'ready.json').unlink(missing_ok=True); rmtree(up / 'new'); up.mkdir(exist_ok=True)
         f = up / 'download.zip'; f.unlink(missing_ok=True)
         try:
-            download(lt['url'], f, lt['sha256'], f"iciici Forge v{lt['version']}", max(1, round(lt['size'] / 1e6)), say)
+            download(lt['url'], f, lt['sha256'], f"iciici Forge v{lt['version']}", max(1, round(lt['size'] / (1 << 20))), say)
             unpack(f, up / 'new')
         finally:
             f.unlink(missing_ok=True)
         if release(up / 'new')['version'] != lt['version']:
             raise Stop(f"下載的內容寫的是 v{release(up / 'new')['version']}，跟發布的 v{lt['version']} 不一樣，沒有更新")
-        v = make_ready(root, say)
+        make_ready(root, say, choices)
+        v = lt['version']
     say(f'v{v} 準備好了，還沒有換上去')
     return v
 
@@ -662,6 +1041,7 @@ def change(action, root, then=''):
                 if not back_to(root):
                     raise Stop('沒有上一版可以回去')
                 with no_jobs(root):
+                    refill(root, say)
                     kept = keep_changed(root, installed(root)['files'], {}, say)
                     patient(os.replace, up / 'old' / 'undo.json', up / 'journal.json')         # 從這裡開始，中斷了下次打開會照它繼續改完，不會留下新舊混在一起的檔案
                     v = restore(root); rmtree(up / 'old')
@@ -690,14 +1070,24 @@ def selftest():
 
 
 # ---------- 第一次安裝（由 install.ps1 呼叫）----------
-def install(src, root, yes):
-    root = Path(root)
+def install(src, root, yes=False, plan=None):
+    """plan：安裝視窗裡選好的 {'tools': 免安裝版放哪裡, 'choices': {名稱: {'how', 'path'}}, 'result': 結果寫到哪裡}。
+    yes：沒選的軟體，電腦上有能用的就用，沒有就用免安裝版（沒有免安裝版的用官方安裝程式）"""
+    root, plan = Path(root), plan or {}
     if is_git(root):
         raise Stop(f'{root} 是用 git 下載的。{GIT_NOTE}')
     if root.exists() and any(x.name != '.update' for x in root.iterdir()) and not (root / 'release.json').is_file():
         raise Stop(f'{root} 裡面已經有別的東西。請換一個空的資料夾')
     root.mkdir(parents=True, exist_ok=True)
-    first = not (root / 'release.json').is_file()
+    first, info, choices = not (root / 'release.json').is_file(), release(src), dict(plan.get('choices') or {})
+    if plan.get('tools') and not os.environ.get('FORGE_TOOLS'):
+        set_tools_dir(plan['tools'])
+    if yes:
+        need = {t['id'] for t, x in changes(info, src) if not choose(t, choices, x['state'])}
+        for x in search(info, src)['soft'] if need else ():
+            own = next((o for o in x['options'] if o['how'] == 'own'), None)
+            if x['id'] in need:
+                choices[x['id']] = own or {'how': 'portable' if any(o['how'] == 'portable' for o in x['options']) else 'full'}
     with Only(root):
         wait_idle(root, 600, say)
         if (root / '.update' / 'journal.json').exists():
@@ -705,57 +1095,92 @@ def install(src, root, yes):
         with no_jobs(root):
             new = root / '.update' / 'new'
             rmtree(new); shutil.copytree(src, new)
-            make_ready(root, say)
+            done = make_ready(root, say, choices, strict=False)
+            mark('lock')                             # 換檔案的途中不能取消
             swap(root, say)
-    py = str(venv_python(root))
+    py, link, bad = str(venv_python(root)), True, ''
     if WIN:
         def ask(*cmd):                               # 這兩件事失敗或卡住都不影響安裝
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 r = subprocess.run([py, *cmd], cwd=root, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
                 return r.stdout.decode('utf-8', 'replace').strip() if not r.returncode else None
-        say('已在桌面建立「iciici Forge」捷徑' if ask(str(root / 'gui' / 'app.py'), '--shortcut') else '桌面捷徑沒有建成功，可以改成雙擊工具資料夾裡的 gui.bat')
-        use_installed(root=root)
-        claude(yes)
-        bad = ask('-c', "import sys; sys.path.insert(0, 'gui'); import app; print(app.missing() or '')")
+        link = bool(ask(str(root / 'gui' / 'app.py'), '--shortcut'))
+        say('已在桌面建立「iciici Forge」捷徑' if link else '桌面捷徑沒有建成功，可以改成雙擊工具資料夾裡的 gui.bat')
+        bad = ask('-c', "import sys; sys.path.insert(0, 'gui'); import app; print(app.missing() or '')") or ''
         if bad:
             say(f'獨立視窗現在還不能用：{bad}\n在那之前可以雙擊 gui.bat 用瀏覽器開')
-    say(f"\n{'安裝' if first else '更新'}完成：iciici Forge v{release(root)['version']}\n位置：{root}\n你的專案會放在：{root / 'projects'}")
+    v = release(root)['version']
+    if plan.get('result'):
+        save(plan['result'], {'version': v, 'root': str(root), 'first': first, 'soft': done, 'link': link, 'window': bad, 'tools': str(tools_dir())})
+    say(f"\n{'安裝' if first else '更新'}完成：iciici Forge v{v}\n位置：{root}\n你的專案會放在：{root / 'projects'}")
 
 
-def claude(yes):
-    """沒有 Claude Code 就用官方的安裝程式裝。登入一定要本人在瀏覽器做"""
-    fresh = not shutil.which('claude')
-    if fresh:
-        say('安裝 Claude Code（用 Anthropic 官方的安裝程式，過程中不會顯示進度）')
-        env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}      # 從 PowerShell 7 開始裝的話，帶著它 Windows 內建的 PowerShell 會找不到自己的指令
-        with contextlib.suppress(OSError, subprocess.SubprocessError):         # 裝不了或卡住都不影響其他部分
-            subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], stdin=subprocess.DEVNULL, env=env, timeout=1800)
-        use_installed()
-        if not shutil.which('claude'):
-            return say('Claude Code 沒有裝成功。請照 https://code.claude.com/docs/en/setup 安裝，其他部分不受影響')
-    if fresh and not yes and input('現在要登入 Claude 嗎？會開一個新視窗，照畫面用瀏覽器登入，完成後關掉那個視窗就好。\n要就按 Enter，之後再說就輸入 n：').strip().lower() != 'n':
-        subprocess.Popen([shutil.which('claude')], cwd=Path.home(), creationflags=subprocess.CREATE_NEW_CONSOLE)
+def choices_from(items):
+    """--with blender=portable → {'blender': {'how': 'portable'}}；等號後面寫路徑就是用原本的"""
+    out = {}
+    for x in items or ():
+        id, _, how = x.partition('=')
+        if not how:
+            raise Stop(f'--with 要寫成 blender=portable 這樣，收到 {x}')
+        out[id] = {'how': how} if how in ('full', 'portable', 'skip') else {'how': 'own', 'path': how}
+    return out
+
+
+def games(root):
+    """哪些專案還在用舊的 Godot、Blender。工具壞了讀不到就當成沒有"""
+    with contextlib.suppress(Exception):
+        sys.path[:0] = [str(root)]; sys.dont_write_bytecode = True
+        import orchestrator as O
+        return O.engine_users()
+    return {}
 
 
 def main():
     ap = argparse.ArgumentParser(description='iciici Forge 的安裝和更新')
-    ap.add_argument('action', choices=['check', 'prepare', 'apply', 'rollback', 'repair', 'selftest', 'install'])
+    ap.add_argument('action', choices=['check', 'prepare', 'apply', 'rollback', 'repair', 'selftest', 'install', 'software', 'clean'])
+    ap.add_argument('name', nargs='?', help='clean 用：要清掉哪一個（software 印出來的完整路徑）')
     ap.add_argument('--root', default=str(ROOT))
     ap.add_argument('--then', default='', choices=['', 'app', 'browser'], help='做完之後打開哪一種介面')
+    ap.add_argument('--with', dest='choices', action='append', metavar='軟體=裝法', help='prepare、software 用：blender=portable（免安裝版）、full（完整安裝）、skip（先不裝），或程式的完整路徑')
     ap.add_argument('--from', dest='src', help='install 用：解壓縮好的新版')
-    ap.add_argument('--yes', action='store_true', help='install 用：不要停下來問')
+    ap.add_argument('--plan', help='install 用：安裝視窗選好的內容')
+    ap.add_argument('--yes', action='store_true', help='install 用：沒有的軟體直接用免安裝版，不要停下來問')
     a = ap.parse_args()
     if a.action == 'selftest':
         return selftest()
     if a.action == 'install':
-        return install(a.src, a.root, a.yes)
+        return install(a.src, a.root, a.yes, load(a.plan) if a.plan else None)
+    if a.action == 'software':
+        info = release(a.root)
+        for id, c in choices_from(a.choices).items():
+            t = next((t for t in wanted(info) if t['id'] == id), None)
+            if not t:
+                raise Stop(f'沒有 {id} 這個軟體')
+            with no_jobs(a.root):
+                take(t, c, info, say, a.root)
+        for x in software(a.root):
+            say(f"{x['name']}：" + {'ok': f"正常，{HOW.get(x['how'], '')}，{x['version']}，在 {x['path']}", 'lost': f"找不到了，原本在 {x['path']}", 'old': f"{x['path']} {x['why']}", 'none': '沒有'}[x['state']])
+        return
+    if a.action == 'clean':
+        if a.name:
+            x = clean(a.name, a.root, games(a.root))
+            return say(f"已清掉 {x['title']}（{x['mb']} MB）")
+        for x in leftovers(a.root, games(a.root)):
+            say(f"{x['title']}：{x['mb']} MB，{x['note']}\n  {x['name']}")
+        return
     if is_git(a.root):
         raise Stop(GIT_NOTE)
     if a.action == 'check':
         d = check(a.root); lt = newer(a.root, d)
-        return say(d['error'] or (f"有新版 v{lt['version']}（現在是 v{release(a.root)['version']}）\n\n{lt['notes']}" if lt else f"v{release(a.root)['version']} 已經是最新版"))
+        if d['error'] or not lt:
+            return say(d['error'] or f"v{release(a.root)['version']} 已經是最新版")
+        ch = changes(lt['info'], a.root)
+        last = records()['last']
+        say(f"有新版 v{lt['version']}（現在是 v{release(a.root)['version']}）\n\n{lt['notes']}\n")
+        say('要跟著換的軟體：' + '、'.join(f"{t['name']} {t.get('need') or ''}（{'上次選' + HOW[last[t['id']]] if t['id'] in last else '要選裝法'}）" for t, _ in ch) if ch else '軟體都不用換')
+        return
     if a.action == 'prepare':
-        return prepare(Path(a.root))
+        return prepare(Path(a.root), choices=choices_from(a.choices))
     if sys.prefix != sys.base_prefix:                # 從 .venv 裡執行的：換到外面的 Python 去做
         launch(a.action, a.then)
         return say('會另外開一個視窗來做。做完之前不要打開介面')

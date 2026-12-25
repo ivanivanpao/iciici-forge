@@ -18,4 +18,4 @@ if errorlevel 1 (
 )
 :run
 rem Keep the next line as ONE line: an update may replace this file while it is running.
-"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%F%" %* && (echo. & pause & exit /b 0) || (echo. & pause & exit /b 1)
+"%PS%" -NoProfile -ExecutionPolicy Bypass -STA -File "%F%" %* && exit /b 0 || (echo. & pause & exit /b 1)

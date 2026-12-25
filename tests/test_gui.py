@@ -61,6 +61,18 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   tab('spec.md').click(); tab('checklist.md').click(); await new Promise(s => setTimeout(s, 1500)); r.race = ed(); slow = false;
   SHOWN = 'other'; await loadOverview(); r.moved = [$('ov-error').textContent, $('ov-body').hidden]; SHOWN = ''; await loadOverview();
   r.md = md('1. 甲\\n2. 乙\\n\\n3. 丙\\n\\n- 丁');
+  // 「軟體」頁：狀態照實寫；展開後預設不換；缺了會擋下來並帶到這一頁
+  document.querySelector('#env button').click(); await wait(() => SOFT && $('dlg-soft').open && $('s-foot').innerText); r.soft = [$('s-body').innerText, $('s-foot').innerText];
+  { const s0 = SOFT, one = (id, name, state, more) => ({id, name, state, need: '9.9', what: '做事', less: '不能做事', how: 'full', path: 'C:\\\\a\\\\b.exe', place: 'C:\\\\a', version: '9.9.1', why: '你有 1.0', ...more});
+    SOFT = {soft: [one('blender', 'Blender', 'ok'), one('godot', 'Godot', 'lost'), one('git', 'Git', 'none')], old: [{name: 'x', id: 'godot', title: 'Godot 1.0', mb: 5, note: '現在不能清，「搬木箱」這個遊戲還在用它', busy: ['搬木箱']}], job: {running: false, log: [], error: ''}};
+    renderSoft(); r.softBad = [$('s-body').innerText, document.querySelectorAll('#s-body .b.p').length, document.querySelectorAll('#s-body table button').length];
+    WAYS = [{id: 'blender', options: [{how: 'own', path: 'C:\\\\A\\\\B.exe', help: ''}, {how: 'pick', help: ''}, {how: 'portable', mb: 400, help: ''}, {how: 'full', mb: 300, help: ''}, {how: 'skip', help: ''}]}]; wayOf = 'blender'; wayPick = null; renderSoft();
+    r.ways = [[...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent), $('s-go').disabled]; document.querySelectorAll('[name=way]')[2].click(); r.ways.push($('s-go').disabled);
+    closeWays(); SOFT = s0; $('dlg-soft').close(); }
+  { const e0 = OV.env, g0 = OV.engine; OV.env = {...e0, Blender: '找不到 Blender'}; r.need = [ready('model'), $('q-title').textContent, ready('gates')]; $('dlg-need').close(); OV.env = e0;
+    OV.engine = {pending: ['Godot：4.7 → 4.8'], lines: ['Godot：4.7 → 4.8'], keep: '', backups: [{file: 'a.zip', at: '2026-01-02T03:04:05', why: '換版本之前', mb: 3}]};
+    r.engine = [ready('gates'), $('dlg-engine').open, $('e-title').textContent, $('e-body').innerText, [...document.querySelectorAll('#e-foot button')].map(b => b.innerText)]; $('dlg-engine').close();
+    ENGINE_ASKED = ''; askEngine(); r.engine.push($('dlg-engine').open); $('dlg-engine').close(); askEngine(); r.engine.push($('dlg-engine').open); OV.engine = g0; }
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
@@ -392,7 +404,15 @@ try:
     check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
           and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
     check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))
-    check('S4 環境檢查：Godot、Blender、GUT、Claude Code 都正常', r['env'] == ['Godot+', 'Blender+', 'GUT+', 'Claude Code+'], r['env'])
+    check('S4 左下角的軟體：Blender、Godot、Claude Code、Git 都正常；GUT 正常時不列', r['env'] == ['Blender+', 'Godot+', 'Claude Code+', 'Git+'], r['env'])
+    s_ = r.get('soft') or ['', '']
+    check('「軟體」頁：按左下角的名字就打開，四個都正常就說不用做任何事', '都正常，不用做任何事' in s_[0] and all(n in s_[0] for n in ('Blender 5.3', 'Godot 4.8', 'Claude Code', 'Git')) and '關閉' in s_[1], s_)
+    s_ = r.get('softBad') or ['', 0, 0]
+    check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
+    check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False], r.get('ways'))
+    check('缺 Blender 時做模型：說「這個需要 Blender」；檢查遊戲用不到就不擋', r.get('need') == [False, '這個需要 Blender', True], r.get('need'))
+    e_ = r.get('engine') or [None] * 7
+    check('舊專案還沒決定換不換版本：先問，不直接開始；自動跳出來的只問一次', e_[0] is False and e_[1] is True and '要不要換成新版' in e_[2] and '4.7 → 4.8' in e_[3] and '回到這個備份' in e_[3] and e_[4] == ['等一下再決定', '先繼續用舊的', '備份並換'] and e_[5:] == [True, False], e_)
     check('S4 自己做的模型：只顯示 source.blend 的檔名，沒有輪數，按鈕是「檢查模型」', 'source.blend' in r['manualHead'] and '檢查模型' in r['manualHead'] and '最多' not in r['manualHead'].split('自己看')[0]
           and not any('build_model' in f or '.blend' in f for f in r['manualFiles']) and '開始做模型' in r['boxHead'], (r['manualHead'], r['manualFiles']))
     check('S4 排隊：照勾選的順序，看得到第幾個', r['order'] == ['refcar', 'box'] and '第 1 個' in r['pick'] and '第 2 個' in r['pick'], (r['order'], r['pick']))

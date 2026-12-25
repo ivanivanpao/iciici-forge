@@ -1,49 +1,105 @@
 # 安裝、更新和發布新版
 
-<!-- 發布狀態：第一版發布後，刪掉下面這一段 -->
-> **還沒有正式發布**，下面的下載連結目前不能用。現在想用，請照 [README 的「自己安裝」](../README.md#自己安裝)。
+> 從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載。那一頁如果還沒有任何版本，表示第一版還沒發布，請先照 [README 的「自己安裝」](../README.md#自己安裝)。
 
 ## 一鍵安裝
 
-需要 64 位元的 Windows 10（1809 以後）或 Windows 11，和大約 4 GB 的硬碟空間。不需要系統管理員權限。
+需要 64 位元的 Windows 10（1809 以後）或 Windows 11。硬碟空間看要裝什麼，全部都要裝的話大約 3 GB。
 
 1. 到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它。
    Windows 可能會說「已保護您的電腦」，因為這個檔案沒有付費的簽章：按「其他資訊」→「仍要執行」。不放心的話，先用記事本打開看內容。
-2. 直接按 Enter 裝在 `使用者資料夾\iciici-forge`，或輸入別的完整路徑。建議不要放在 OneDrive 裡，同步會拖慢速度，也可能鎖住檔案。
-3. 等它下載（最多約 1 GB）。最後會問要不要登入 Claude，照畫面用瀏覽器登入。
-4. 雙擊桌面的「iciici Forge」。
+2. 會開一個黑色視窗和一個安裝視窗。黑色的先留著，裝完會自己關掉。
+3. 安裝視窗照這四步走。**按「開始」之前，你的電腦不會有任何改變**：
 
-中途失敗或關掉都可以直接再執行一次，已經裝好的程式不會重新下載。
+   | 步驟 | 你會看到什麼 |
+   |---|---|
+   | 檢查 | 這台電腦已經有哪些需要的軟體、版本合不合用 |
+   | 選擇 | 每個軟體要怎麼處理。沒選完不能往下，不會替你決定 |
+   | 確認 | 會裝什麼、裝在哪裡、下載多少、會改到電腦的什麼地方、以後怎麼移除 |
+   | 安裝 | 進度。完成後告訴你每個軟體在哪裡 |
 
-### 裝了什麼、放在哪裡
+4. 雙擊桌面的「iciici Forge」。第一次用要登入 Claude，完成頁有按鈕可以按。
+
+中途失敗或關掉都可以再執行一次 `install.bat`，已經裝好的不會重新下載。iciici Forge 建議不要裝在 OneDrive 裡，同步會拖慢速度，也可能鎖住檔案。
+
+### 每個軟體可以怎麼選
+
+| 選項 | 會怎樣 | 適合 |
+|---|---|---|
+| 用你原本的 | 只記住它在哪裡，不下載、不改它 | 已經有合用的版本 |
+| 免安裝版 | 下載解壓縮到自己的資料夾，只有 iciici Forge 會用到，不用管理員權限 | 只想讓 iciici Forge 能用 |
+| 完整安裝 | 打開官方的安裝程式，由你自己按，跟你自己去官網下載安裝一樣 | 平常也想自己打開來用 |
+| 我已經有，自己選 | 你指出程式在哪裡，檢查版本合用才收 | 放在特別的位置，沒有自動找到 |
+| 先不裝 | 之後可以在介面的「軟體」補裝 | 還用不到 |
+
+| 軟體 | 需要的版本 | 免安裝版 | 完整安裝 | 沒有的話 |
+|---|---|---|---|---|
+| Blender | 5.3 | 下載 406 MB | 下載 366 MB，要管理員權限 | 不能做模型、匯入模型 |
+| Godot（一般版，不是 .NET 版） | 4.8 | 下載 67 MB | 官方沒有出 | 幾乎都不能用，只能建立專案、寫規格 |
+| Claude Code | 不限 | 官方沒有出 | 約 330 MB，不用管理員權限 | 要 AI 做的工作都不能用 |
+| Git | 2.28 以上 | 下載 66 MB | 下載 72 MB，可能要管理員權限 | 不能寫遊戲、組合遊戲。可以建立專案、做模型 |
+
+- 自動找的地方：你之前選過的位置、環境變數 `GODOT`、`BLENDER`、`PATH`、Windows 的「已安裝的應用程式」、`Program Files`、Steam、winget。
+- 你原本的版本不合用時，**不會動它**，兩個版本可以一起放。
+- 另外固定會放一份 Python 3.10.11（16 MB）和 GUT 9.7.1（1 MB），只給 iciici Forge 自己用。
+- 不會設定環境變數，也不會改 `PATH`。選了什麼、軟體在哪裡，記在 `%LOCALAPPDATA%\iciici-forge\software.json`。
+
+### 從哪裡下載
 
 | 程式 | 版本 | 從哪裡下載 | 授權 |
 |---|---|---|---|
 | Python | 3.10.11 | nuget.org（Python 官方的套件） | PSF |
-| Git（Portable） | 2.56.1.2 | GitHub 的 git-for-windows | GPL-2.0 |
-| Godot 標準版 | 4.8 | GitHub 的 godotengine | MIT |
+| Git | 2.56.1.2 | GitHub 的 git-for-windows | GPL-2.0 |
+| Godot | 4.8 | GitHub 的 godotengine | MIT |
 | Blender | 5.3.1 | download.blender.org | GPL-3.0 |
 | GUT | 9.7.1 | GitHub 的 bitwes/Gut | MIT |
 | Claude Code | 最新版 | Anthropic 官方的安裝程式 | Anthropic 的商業條款 |
 
-- 前五個的版本、網址和核對用的 SHA-256 寫在 `release.json`，下載後都會核對，不符就不裝。Claude Code 是執行它自己的安裝程式，之後也由它自己更新。
-- 前五個放在 `%LOCALAPPDATA%\iciici-forge\tools\`，每個版本各一個資料夾。**不改系統設定，也不影響你原本裝的版本**：只有這個工具找得到它們。
-- 你的電腦已經有的就不重裝：Git 和 Claude Code 只要指令找得到；Godot、Blender、GUT 要環境變數 `GODOT`、`BLENDER`、`GUT_DIR` 有設定，而且版本符合。
-- 想用別的 Godot 或 Blender，在專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`（最優先）。
+- 前五個的網址和核對用的 SHA-256 寫在 `release.json`（Blender 的安裝程式用官網公布的），下載後都會核對，不符就不裝。Claude Code 是執行它自己的安裝程式，之後也由它自己更新。
+- 免安裝版放在 `%LOCALAPPDATA%\iciici-forge\tools\`，每個版本各一個資料夾，安裝時可以改位置。
 - 要匯出 `.exe`，還是要自己在 Godot 下載匯出範本（約 1.4 GB），見 [usage.md](usage.md#匯出成執行檔)。
+
+### 不開視窗的裝法
+
+安裝視窗打不開時，會自動改成在黑色視窗裡用文字問一樣的問題。也可以自己指定，在 `install.bat` 所在的資料夾執行：
+
+```
+.\install.bat -Text                    # 用文字問
+.\install.bat -Yes                     # 不問：有合用的用原本的，沒有的用免安裝版（Claude Code 用官方安裝程式）
+.\install.bat -Dir "D:\iciici-forge"   # 裝在別的位置，要寫完整路徑
+```
 
 ### 移除
 
 1. 先把 `iciici-forge\projects\` 裡的遊戲搬到別的地方。**它在工具資料夾裡，會跟著一起刪掉。**
-2. 刪掉 `iciici-forge` 資料夾、桌面捷徑，和 `%LOCALAPPDATA%\iciici-forge`（下載的程式和視窗設定）。
-3. Claude Code 是獨立的程式，要移除請看[它的說明](https://code.claude.com/docs/en/setup#uninstall-claude-code)。
+2. 刪掉 `iciici-forge` 資料夾、桌面捷徑，和 `%LOCALAPPDATA%\iciici-forge`（免安裝版的軟體和視窗設定）。
+3. 選了完整安裝的 Blender、Git，在 Windows 的「設定 > 應用程式」移除。Claude Code 看[它的說明](https://code.claude.com/docs/en/setup#uninstall-claude-code)。
+
+## 「軟體」頁：看狀態、補裝、換位置
+
+介面左下角列出四個軟體，綠色是正常，紅色是找不到或不能用。按「查看」或軟體的名字打開。平常不用理它，下面這些情況才需要：
+
+| 想做的事 | 怎麼做 |
+|---|---|
+| 之前選了「先不裝」，或軟體被移除、搬走了 | 按「安裝…」或「重新安裝…」選裝法；知道它在哪裡就按「自己選…」 |
+| 想換一種裝法，或改用電腦上另一個 | 按「變更…」。每個選項都會寫什麼時候會想選、選了會怎樣。原本的不會被移除 |
+| 想空出硬碟 | 「更新後留下來的舊版」按「清掉」。只列 iciici Forge 自己下載的；還有遊戲在用的不能清 |
+
+- 按了需要某個軟體的工作、但是缺它的時候，會說「這個需要 …」，並帶你到這一頁。
+- 只有某個專案要用別的 Godot 或 Blender，在那個專案的 `flow.config.json` 填 `godot_bin`、`blender_bin`，優先用它。
+- 用指令：`update.py software` 看狀態，`update.py software --with blender=portable` 換裝法（`full`、`skip` 或程式的完整路徑），`update.py clean` 列出舊版，`update.py clean "<路徑>"` 清掉。前面都要加 `.venv/Scripts/python.exe`。
+- 用 `git clone` 下載的也有這一頁。用環境變數指定的 Godot、Blender 會算成你原本就有的。
 
 ## 更新
 
-介面左下角會顯示版本，有新版時旁邊會出現「有新版」。點它：
+介面左下角會顯示版本，有新版時旁邊會出現「有新版」。點它會先列出：這版改了什麼、哪些軟體要跟著換版本（從哪一版到哪一版、你上次怎麼裝的）、總共下載多少。**這時還沒有下載任何東西**，不想更新就按「這次先不更新」。
 
-1. **下載新版**：下載、核對、裝好新版需要的程式和套件。這時現在這一版完全沒有動，介面還能看，但不能開始工作。
-2. **換成新版**：介面會關掉，另外開一個視窗換檔案、試跑，做完自動打開。
+按「下載並更新」之後：
+
+1. 下載、核對、裝好新版需要的軟體。這時現在這一版完全沒有動，介面還能看，但不能開始工作。
+2. 介面關掉，另外開一個視窗換檔案、試跑，做完自動打開。
+
+軟體的裝法會先幫你選成跟上次一樣，可以改。上次選完整安裝的，會再打開官方的安裝程式給你按。
 
 | 你擔心的 | 工具怎麼做 |
 |---|---|
@@ -51,13 +107,28 @@
 | 我改過工具的檔案 | 會換成新版，你的那一份另存在 `.update/kept/<版本>-<時間>/`，並告訴你有哪些。AI 角色指令請改放專案的 `agents.local/`，就不會被換掉 |
 | 新版跑不起來 | 換完先試跑，沒過就自動改回原本的版本，並顯示原因 |
 | 換到一半斷電 | 下次打開介面時先改回原本的版本。如果連捷徑都打不開，再執行一次 `install.bat` 就會修好，專案不會動 |
-| 新版不好用 | 「工具版本」裡按「回到 v…」。只留前一版，所以只能退一次；專案保持現在的內容 |
-| 新版要用新的 Godot | 一起裝好，舊的留著，退回舊版時照樣能用。不要的舊版可以自己從 `%LOCALAPPDATA%\iciici-forge\tools\` 刪掉 |
+| 新版不好用 | 「工具版本」裡按「回到 …」。只留前一版，所以只能退一次；專案保持現在的內容 |
+| 新版要用新的 Godot、Blender | 一起裝好，舊的留著，退回舊版時照樣能用。不要的可以在「軟體」頁清掉；清掉之後又要退回，會再下載一次 |
+| 舊遊戲用新的 Godot 打開會不會壞 | 不會自己換，見下一節 |
 
 - 有工作在跑就不能更新，更新時也不能開始工作。
 - 每天最多自動查一次，只向 GitHub 問最新版是哪一版，不會送出你的資料，也不會自己更新。可以在「工具版本」關掉。
-- 也可以用指令：`.venv/Scripts/python.exe update.py check`、`prepare`、`apply`、`rollback`。`apply` 和 `rollback` 要先關掉介面。
+- 也可以用指令：`.venv/Scripts/python.exe update.py check`、`prepare`、`apply`、`rollback`。軟體要換版本時，`prepare --with godot=portable` 指定裝法，沒寫就照上次的。`apply` 和 `rollback` 要先關掉介面。
 - **用 `git clone` 下載的**不走這一套，請用 `git pull`，再執行 `.venv/Scripts/python.exe -m pip install -r requirements.txt`。
+
+### 舊專案要不要跟著換
+
+用新版的 Godot 或 Blender 存過的檔案，舊版不一定打得開。所以更新之後第一次打開舊專案，會先問：
+
+| 選擇 | 會怎樣 |
+|---|---|
+| 備份並換 | 先把整個專案存成一個壓縮檔，再換成新版（遊戲裡的 GUT 和工具提供的檔案一起換），換完自動檢查一次遊戲 |
+| 先繼續用舊的 | 什麼都不改，用舊版照常做。之後想換，在總覽的「下一步」按「換成新版」 |
+
+- 還沒決定之前，不能做模型、寫遊戲、試玩，避免不小心用新版打開。
+- 換了不滿意：在同一個對話框按「回到這個備份」。現在的樣子也會先備份，所以還能再換回來。
+- 備份在工具資料夾的 `projects/_備份/`，不會自動刪除，不要的自己刪。
+- 用指令：`orchestrator.py engine`（看狀態）、`engine upgrade`、`engine keep`、`engine restore "<備份檔>"`。
 
 ### 為什麼用 GitHub Releases
 
@@ -72,7 +143,7 @@
 
 ## 發布新版（給維護的人）
 
-1. 改 `release.json` 的 `version`（三個數字，例如 `0.2.0`）。需要的程式換版本時，一起改它的網址和 SHA-256。
+1. 改 `release.json` 的 `version`（三個數字，例如 `0.2.0`）。需要的軟體換版本時，一起改它的 `version`、`need`、`accept`、網址、SHA-256、大小（`mb`、`disk`），有完整安裝的連 `full` 也要改。
 2. 在 `CHANGELOG.md` 最上面加一節 `## 0.2.0`，寫使用者看得懂的說明，介面會照樣顯示。
 3. 在 `godot` 分支提交、測試過，合併進 `main` 之後，在 `main` 打標籤並推上去：
 
@@ -81,7 +152,7 @@
    git push origin main v0.2.0
    ```
 
-4. GitHub 會在一台全新的 Windows 上照使用者的方式安裝、跑安裝和更新的測試（`.github/workflows/release.yml`），都過了才建立**草稿**。
+4. GitHub 會在一台全新的 Windows 上試裝兩種狀況（什麼都沒有、已經有 Git 並用官方安裝程式裝 Blender），再跑安裝、更新和換版本的測試（`.github/workflows/release.yml`），都過了才建立**草稿**。安裝視窗的截圖在那次執行的 Artifacts 裡。
 5. 到 GitHub 的 Releases 頁看過草稿，按 **Publish release**。按下去之後，使用者才看得到新版。
 
 - 只想試裝、不發布：推一個 `try-` 開頭的標籤，例如 `try-1`。

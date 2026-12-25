@@ -1,0 +1,227 @@
+"""安裝程式（install.ps1、install.bat）的測試：找電腦上的軟體、安裝視窗、文字問答、官方安裝程式、取消。
+每一種狀況都是一台「假的電腦」（一個資料夾），不連網，不碰這台電腦真的軟體。會跳出安裝視窗，不用理它。幾台假電腦同時測，約一分半
+設環境變數 FORGE_SHOTS=資料夾 就會把安裝視窗的截圖存到那裡"""
+from concurrent.futures import ThreadPoolExecutor
+from release_kit import *
+SHOTS = os.environ.get('FORGE_SHOTS')
+PS = [str(SYS / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']
+
+
+class Pc:
+    """一台假的電腦"""
+    def __init__(self, name, **more):
+        self.d = TMP / name
+        for x in ('Program Files', 'Local', 'Home', 'Temp'):
+            (self.d / x).mkdir(parents=True)
+        self.pc = {'uninstall': [], 'steam': '', 'env': {}, 'path': []}
+        self.env = {**os.environ, 'FORGE_FAKE_PC': str(self.d), 'USERPROFILE': str(self.d / 'Home'), 'LOCALAPPDATA': str(self.d / 'Local'), 'TEMP': str(self.d / 'Temp'), 'TMP': str(self.d / 'Temp'), 'FORGE_TOOLS': '', 'FORGE_SOFTWARE': '', **more}
+        for k in [k for k, v in self.env.items() if v == '']:
+            self.env.pop(k)
+        # 官方安裝程式會裝出來的東西
+        put_exe(self.d / 'payload/blender-setup/Program Files/Blender Foundation/Blender 5.3/blender.exe', 'blender', '5.3.1')
+        put_exe(self.d / 'payload/git-setup/Program Files/Git/cmd/git.exe', 'git', '2.56.1')
+        put_exe(self.d / 'payload/claude/Home/.local/bin/claude.exe', 'claude', '2.1.300')
+
+    def have(self, id, ver, where, text=None):
+        return put_exe(self.d / where, id, ver, text)
+
+    def run(self, *a, input=None, script=None, timeout=300):
+        (self.d / 'pc.json').write_text(json.dumps(self.pc), 'utf-8')
+        kw = {'input': input.encode()} if input else {'stdin': subprocess.DEVNULL}
+        r = subprocess.run([*PS, str(script or V1 / 'install.ps1'), *map(str, a)], capture_output=True, env=self.env, timeout=timeout, **kw)
+        return r.returncode, (r.stdout + r.stderr).decode('utf-8', 'replace')
+
+    def survey(self, info=None):
+        f = self.d / 'info.json'; f.write_text(json.dumps(info or INFO), 'utf-8')
+        rc, out = self.run('-Check', '-Info', f, '-Out', self.d / 'out.json')
+        d = json.loads((self.d / 'out.json').read_text('utf-8'))
+        assert 'soft' in d, (d, out)
+        return {x['id']: x for x in d['soft']} | {'fixed': d['fixed'], 'tools': d['tools']}
+
+    def window(self, steps, timeout=300, kit=None):
+        """開真的安裝視窗，照 steps 自己按"""
+        f = self.d / 'steps.json'; f.write_text(json.dumps(steps), 'utf-8')
+        d, z = kit or (V1, ZIP)
+        return self.run('-Zip', z, '-Drive', f, script=d / 'install.ps1', timeout=timeout)
+
+    def left(self):
+        """沒清掉的暫存檔"""
+        return [*(self.d / 'Temp').glob('iciici-forge-*'), *(self.d / 'Local').rglob('.new-*')]
+
+    def software(self):
+        f = self.d / 'Local' / 'iciici-forge' / 'software.json'
+        return json.loads(f.read_text('utf-8')) if f.is_file() else {}
+
+    @property
+    def app(self):
+        return self.d / 'Home' / 'iciici-forge'
+
+
+def how(x):
+    return [o['how'] for o in x['options']]
+
+
+def shot(name):
+    return [{'shot': str(Path(SHOTS) / name)}] if SHOTS else []
+
+
+def user_env():
+    """Windows 裡這個使用者的環境變數，只拿來比對前後有沒有變，不印出來"""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
+        return [winreg.EnumValue(k, i) for i in range(winreg.QueryInfoKey(k)[1])]
+
+
+def pc_none():
+    """什麼都沒有的電腦：官方安裝程式被關掉、之後補裝"""
+    none = Pc('none'); r = none.survey()
+    check('全部都沒有：四個都要選，不替使用者決定', all(r[i]['state'] == 'none' and r[i]['default'] == -1 for i in ('blender', 'godot', 'claude', 'git')), r)
+    check('可以怎麼選照官方有出的：Godot 沒有完整安裝，Claude Code 沒有免安裝版', how(r['blender']) == how(r['git']) == ['pick', 'full', 'portable', 'skip'] and how(r['godot']) == ['pick', 'portable', 'skip'] and how(r['claude']) == ['pick', 'full', 'skip'], [how(r[i]) for i in ('blender', 'godot', 'claude', 'git')])
+    check('GUT 和 Python 固定附上，不讓人選', [x['id'] for x in r['fixed']] == ['python', 'gut'] and not any(x['have'] for x in r['fixed']), r['fixed'])
+
+    # ---------- 官方安裝程式被關掉、補裝 ----------
+    (none.d / 'cancel').write_text('')
+    rc, out = none.window([{'wait': 'choose', 'say': 1}, *shot('6-全部都沒有.png'), {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('7-全部都沒有-確認.png'), {'click': '開始'},
+                           {'wait': 'done|error', 'say': 1}, *shot('8-有一個沒裝成.png'), {'exit': 1}])
+    sw = none.software(); tools = sw.get('tools', {})
+    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'claude': 'full', 'git': 'skip'}, (out, sw))
+    check('Claude Code 用官方的安裝程式裝好', tools.get('claude', {}).get('how') == 'full', (sw, out))
+    r = subprocess.run([str(none.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=none.app, capture_output=True, env=none.env)
+    check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
+    (none.d / 'cancel').unlink()
+    rc, out = none.window([{'wait': 'choose', 'say': 1}, {'pick': 'git', 'how': 'portable'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, {'wait': 'done|error', 'say': 1}, *shot('9-都裝好了.png'), {'exit': 1}])
+    sw = none.software(); tools = sw.get('tools', {})
+    check('再執行一次就是補裝：上次選完整安裝的先幫忙選好，專案沒動', 'next=True' in out and tools.get('blender 5.3', {}).get('how') == 'full' and tools.get('git', {}).get('how') == 'portable' and (none.app / 'projects/try/TASK.md').is_file(), (out, sw))
+
+
+def pc_some():
+    """有一部分、版本不合的電腦"""
+    some = Pc('some')
+    some.have('blender', '4.2.1', 'Program Files/Blender Foundation/Blender 4.2/blender.exe')
+    some.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe'); some.have('claude', '2.1.300', 'Home/.local/bin/claude.exe')
+    r = some.survey()
+    check('Blender 版本不合：寫出有哪一版、需要哪一版，不會動它', r['blender']['state'] == 'old' and r['blender']['title'] == '你有 4.2.1，但這裡需要 5.3' and '不會動它，兩個版本可以一起放' in r['blender']['lines'] and r['blender']['default'] == -1, r['blender'])
+    check('Git、Claude Code 有了：預設用原本的', all(r[i]['state'] == 'ok' and r[i]['options'][r[i]['default']]['how'] == 'own' for i in ('git', 'claude')), (r['git'], r['claude']))
+
+    # ---------- 記得上次選的 ----------
+    def with_last(last, **tools):
+        f = some.d / 'Local' / 'iciici-forge' / 'software.json'; f.parent.mkdir(exist_ok=True); f.write_text(json.dumps({'last': last, 'tools': tools}), 'utf-8')
+        r = some.survey()['blender']
+        return r['options'][r['default']]['how'] if r['default'] >= 0 else ''
+    got = [with_last({'blender': h}) for h in ('full', 'portable', 'skip', 'own')]
+    check('照上次的裝法先選好；上次用原本的、現在版本不合：請使用者選', got == ['full', 'portable', 'skip', ''], got)
+    mine = some.have('blender', '5.3.1', 'X/blender.exe')
+    check('記下來的位置還能用就繼續用', with_last({'blender': 'full'}, **{'blender 5.3': {'how': 'full', 'path': str(mine), 'version': '5.3.1'}}) == 'own')
+    (some.d / 'Local' / 'iciici-forge' / 'software.json').unlink(); shutil.rmtree(some.d / 'X')
+
+    # ---------- 安裝視窗：版本不合、只有一部分 ----------
+    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
+                           {'say': 1}, {'scroll': 1}, *shot('1-往下捲.png'), {'click': '下一步'}, {'wait': 'confirm', 'say': 1}, *shot('3-確認.png'), {'click': '取消'}])
+    check('沒選完不能按下一步，寫出還差哪個', '按不到「下一步」' in out and '還有 Blender、Godot 沒選' in out, out)
+    check('選完就能到確認頁', 'DRIVE confirm' in out and '確認後才會開始下載' in out, out)
+    check('按「開始」之前取消：什麼都沒裝，暫存的也刪了', rc == 0 and not some.app.exists() and not some.software() and not (some.d / 'Local' / 'iciici-forge' / 'tools').exists() and not some.left(), (rc, out))
+
+    rc, out = some.window([{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'pick': 'blender', 'how': 'full'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, *shot('4-正在安裝.png'), {'wait': 'done|error', 'say': 1}, *shot('5-完成.png'), {'exit': 1}])
+    sw = some.software(); tools = sw.get('tools', {})
+    check('安裝：iciici Forge 裝好、檔案都在', rc == 0 and 'DRIVE done' in out and (some.app / '.venv/Scripts/python.exe').is_file() and photo(some.app) == photo(V1), out)
+    check('完整安裝的 Blender：打開官方安裝程式，裝好後記住在哪裡', tools.get('blender 5.3', {}).get('how') == 'full' and 'Blender Foundation' in tools['blender 5.3']['path'] and sw['last']['blender'] == 'full', sw)
+    check('免安裝版的 Godot 放在自己的資料夾', tools.get('godot 4.8', {}).get('how') == 'portable' and Path(tools['godot 4.8']['path']).is_file(), sw)
+    check('原本就有的 Git、Claude Code：只記住位置，沒有另外下載', all(tools.get(k, {}).get('how') == 'own' for k in ('git', 'claude')) and not list((some.d / 'Local/iciici-forge/tools').glob('git-*')), sw)
+    check('4.2 的 Blender 沒有動；暫存檔都清掉了', (some.d / 'Program Files/Blender Foundation/Blender 4.2/blender.exe').is_file() and not some.left() and not list((some.d / 'Local/iciici-forge/tools').glob('.*')), out)
+    code = "import orchestrator as O, os, shutil; print(os.environ['GODOT'], os.environ['BLENDER'], shutil.which('git'), shutil.which('claude'), O.gut_source(), sep='|')"
+    r = subprocess.run([str(some.app / '.venv/Scripts/python.exe'), '-c', code], cwd=some.app, capture_output=True, env=some.env)
+    got = r.stdout.decode('utf-8', 'replace').strip().split('|')
+    check('裝好的工具用的就是選的那幾份', [x.lower() for x in got[:4]] == [tools.get(k, {}).get('path', '').lower() for k in ('godot 4.8', 'blender 5.3', 'git', 'claude')], (got, r.stderr[-800:], sw))
+
+
+def pc_odd():
+    """裝在奇怪位置的電腦；不開視窗的裝法；install.bat"""
+    odd = Pc('odd')
+    odd.pc['uninstall'] = [{'name': 'Blender', 'location': str(odd.d / 'D/我的 Blender')}, {'name': 'Git', 'location': str(odd.d / 'D/Git')}]
+    odd.have('blender', '5.3.0', 'D/我的 Blender/blender.exe'); odd.have('blender', '5.3.2', 'Lib/steamapps/common/Blender/blender.exe'); odd.have('git', '2.20.1', 'D/Git/cmd/git.exe')
+    (odd.d / 'Steam/steamapps').mkdir(parents=True); odd.pc['steam'] = str(odd.d / 'Steam')
+    (odd.d / 'Steam/steamapps/libraryfolders.vdf').write_text('"libraryfolders"\n{\n "0"\n {\n  "path"  "%s"\n }\n}\n' % str(odd.d / 'Lib').replace('\\', '\\\\'), 'utf-8')
+    odd.have('godot', '4.8', 'Local/Microsoft/WinGet/Packages/GodotEngine.GodotEngine.Mono_x/Godot_v4.8-stable_mono_win64_console.exe', '4.8.stable.mono.official.6b1d9928d')
+    odd.have('claude', '2.1.300', 'npm/claude.exe'); odd.pc['path'] = [str(odd.d / 'npm')]
+    r = odd.survey()
+    check('裝在別的位置、Steam 別的硬碟的都找得到；好幾個都能用就用最新的，其他可以換', [o['path'].replace('\\', '/').split('odd/')[1] for o in r['blender']['options'] if o['how'] == 'own'] == ['Lib/steamapps/common/Blender/blender.exe', 'D/我的 Blender/blender.exe'] and r['blender']['default'] == 0, r['blender'])
+    check('寫 C# 用的 .NET 版 Godot 不能用，說得出原因', r['godot']['state'] == 'old' and '.NET' in r['godot']['title'], r['godot'])
+    check('太舊的 Git 不能用', r['git']['state'] == 'old' and '2.28 以上' in r['git']['title'], r['git'])
+    check('PATH 裡的 Claude Code 找得到', r['claude']['state'] == 'ok', r['claude'])
+    odd.pc['env'] = {'GODOT': str(odd.have('godot', '4.8.1', 'E/godot.exe'))}
+    (odd.d / 'D/我的 Blender/blender.exe').write_bytes(b'x'); (odd.d / 'Lib/steamapps/common/Blender/blender.exe').unlink()
+    r = odd.survey()
+    check('原本設好的環境變數會讀，不用重設', r['godot']['state'] == 'ok' and r['godot']['found'][0]['from'] == 'env', r['godot'])
+    check('檔案在、但是打不開：不當成可以用', r['blender']['state'] == 'old' and '打不開' in r['blender']['title'], r['blender'])
+
+    # ---------- 不開視窗 ----------
+    text = Pc('text'); text.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe')
+    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n4\n2\n2\n\n\n\nn\n')
+    check('文字問答：問一樣的問題，輸入錯的會再問，最後不要就什麼都不裝', 'Blender：' in out and '請輸入上面的數字' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
+    d = tree('bat', '0.1.0'); (d / 'release.json').write_text(json.dumps(INFO), 'utf-8')
+    (text.d / 'pc.json').write_text(json.dumps(text.pc), 'utf-8')
+    r = subprocess.run(['cmd', '/c', r'.\install.bat', '-Zip', str(ZIP), '-Dir', str(text.d / '裝 這裡'), '-Yes'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, env=text.env, timeout=300)
+    out = r.stdout.decode('utf-8', 'replace'); hows = {k: v['how'] for k, v in text.software().get('tools', {}).items()}
+    check('install.bat -Yes：不停下來問，有的用原本的，沒有的用免安裝版', r.returncode == 0 and (text.d / '裝 這裡/.venv').is_dir() and hows == {'blender 5.3': 'portable', 'godot 4.8': 'portable', 'claude': 'full', 'git': 'own'}, (out[-2500:], hows))
+    (TMP / 'busy').mkdir(); (TMP / 'busy' / 'a.txt').write_text('我的', 'utf-8')
+    rc, out = text.run('-Yes', '-Zip', ZIP, '-Dir', TMP / 'busy')
+    check('資料夾裡有別的東西：不裝，裡面的東西沒動', rc == 1 and '已經有別的東西' in out and os.listdir(TMP / 'busy') == ['a.txt'], out)
+
+    # ---------- install.bat ----------
+    b = (REAL / 'install.bat').read_bytes()
+    check('install.bat 只有英文、install.ps1 有 BOM（不然舊的 PowerShell 會把中文讀成亂碼）', b.isascii() and (REAL / 'install.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
+    d = TMP / 'ps7bat'; d.mkdir(); shutil.copy(REAL / 'install.bat', d)       # 從 PowerShell 7 開啟時會帶著它的 PSModulePath，內建的 PowerShell 就找不到 Get-FileHash
+    (d / 'install.ps1').write_text("$ErrorActionPreference = 'Stop'\nif ((Get-FileHash -LiteralPath $PSCommandPath).Hash.Length -eq 64) { 'HASH-OK' }\n", 'ascii')
+    m = d / 'ps7' / 'Microsoft.PowerShell.Utility'; m.mkdir(parents=True)      # 假的 PowerShell 7 模組：內建的 PowerShell 先找到它，但載入不了
+    (m / 'Microsoft.PowerShell.Utility.psd1').write_text("@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '7.0'; CompatiblePSEditions = @('Core'); CmdletsToExport = @('Get-FileHash') }\n", 'ascii')
+    env7 = {**{k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}, 'PSModulePath': str(m.parent)}      # Windows 的變數名稱不分大小寫，要先拿掉原本的，不然會傳進兩個
+    r = subprocess.run(['cmd', '/c', r'.\install.bat'], cwd=d, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=env7)      # .\：有的環境設了不從目前資料夾找程式
+    check('install.bat 從 PowerShell 7 開啟也能用', b'HASH-OK' in r.stdout, (r.stdout + r.stderr).decode('utf-8', 'replace')[-600:])
+
+
+def kit(name, info):
+    """release.json 換過內容的安裝檔 (資料夾, 壓縮檔)"""
+    d = tree(name, '0.1.0'); (d / 'release.json').write_text(json.dumps(info), 'utf-8')
+    z = TMP / f'{name}.zip'; z.write_bytes(pack(d))
+    return d, z
+
+
+def pc_fail():
+    """下載失敗、取消到一半"""
+    # ---------- 下載失敗、取消到一半 ----------
+    go = [{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}]
+    lost = Pc('lost'); gone = json.loads(json.dumps(INFO)); next(t for t in gone['tools'] if t['id'] == 'godot')['url'] = BASE + '/gone.zip'
+    rc, out = lost.window([*go, {'wait': 'done|error', 'say': 1}, {'exit': 1}], kit=kit('gone', gone))
+    check('某個軟體下載不到：說是哪一個，其他照裝', 'Godot 還沒有' in out and lost.app.joinpath('.venv').is_dir(), out)
+    half = Pc('half'); bad = json.loads(json.dumps(INFO)); next(t for t in bad['tools'] if t['id'] == 'python')['sha256'] = '0' * 64
+    rc, out = half.window([*go, {'wait': 'done|error', 'say': 1}, *shot('10-沒有裝完.png'), {'exit': 1}], kit=kit('bad', bad))
+    check('裝到一半停掉：說原因，做到一半的刪掉', 'DRIVE error' in out and not half.app.exists() and not list((half.d / 'Local').rglob('.new-*')), out)
+    rc, out = half.window([*go, {'wait': 'work'}, {'wait': 'work'}, {'wait': 'work', 'say': 1}, {'exit': 1}])
+    left = half.left()
+    check('途中關掉視窗：沒有留下半個安裝和暫存檔', 'DRIVE work' in out and not half.app.exists() and not left, (out, left))
+
+
+def safe(f):
+    try:
+        f()
+    except Exception:
+        import traceback
+        check(f'{f.__doc__}：測試本身沒有出錯', False, traceback.format_exc()[-2500:])
+
+
+try:
+    before = user_env()
+    V1 = tree('v1', '0.1.0')
+    zip_py = python_zip(); WEB['/python.zip'] = zip_py
+    INFO = release_info('0.1.0', python={'url': BASE + '/python.zip', 'sha256': sha(zip_py), 'inside': 'tools', 'file': 'python.exe'})
+    (V1 / 'release.json').write_text(json.dumps(INFO), 'utf-8')
+    ZIP = TMP / 'iciici-forge-0.1.0.zip'; ZIP.write_bytes(pack(V1))
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(1 if SHOTS else 3) as ex:              # 截圖是截螢幕，兩個視窗疊在一起會截到別人
+        list(ex.map(safe, (pc_some, pc_none, pc_odd, pc_fail)))
+    check('裝了這麼多次，使用者的環境變數跟一開始完全一樣', user_env() == before, '有變，內容不印出來')
+except Exception:
+    import traceback
+    check('測試本身沒有出錯', False, traceback.format_exc()[-2500:])
+finish()

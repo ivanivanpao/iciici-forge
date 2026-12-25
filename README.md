@@ -6,9 +6,8 @@
 
 它是做遊戲的工具，不是遊戲。
 
-<!-- 發布狀態：第一版發布後，刪掉這個 NOTE，並照「一鍵安裝」裡的註解修改 -->
 > [!NOTE]
-> **還沒有正式發布。** 一鍵安裝還在測試，下載連結目前不能用。現在想用，請照[自己安裝](#自己安裝)的步驟。
+> 目前是 0.1 版。一鍵安裝從 [Releases](https://github.com/ivanivanpao/iciici-forge/releases) 下載；那一頁如果還沒有任何版本，請先照[自己安裝](#自己安裝)的步驟。
 
 ![總覽：模型、程式、組合三邊的進度，已發布的模型會立在地圖上](docs/images/readme/overview-3d.jpg)
 
@@ -86,17 +85,16 @@ flowchart TD
 
 - 64 位元的 Windows 10（1809 以後）或 Windows 11
 - Claude 的付費方案，用來執行 Claude Code。做模型和寫程式都會用到方案的額度
-- 大約 4 GB 的硬碟空間，要匯出 `.exe` 再多約 1.4 GB
+- 最多大約 3 GB 的硬碟空間（看你的電腦已經有哪些軟體），要匯出 `.exe` 再多約 1.4 GB
 
 ### 一鍵安裝
 
-<!-- 發布狀態：第一版發布後，刪掉下面這一行「還不能用」 -->
-**還不能用，等第一版發布。** 發布後的做法：
+1. 到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它。
+2. 安裝視窗會先檢查你的電腦已經有哪些軟體，再讓你選每一個要怎麼處理：用你原本的、下載免安裝版、用官方安裝程式裝，或先不裝。
+3. 確認頁會列出要裝什麼、裝在哪裡、下載多少。按「開始」才會動手。
+4. 裝好後雙擊桌面的「iciici Forge」。
 
-1. 到 [Releases](https://github.com/ivanivanpao/iciici-forge/releases/latest) 下載 `install.bat`，雙擊它，照畫面做。
-2. 裝好後雙擊桌面的「iciici Forge」。
-
-它會裝好 Python、Git、Godot、Blender、GUT 和 Claude Code，不需要系統管理員權限，也不影響你原本裝的版本。裝在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。
+用到的軟體是 Blender、Godot、Claude Code 和 Git。你原本裝的不會被改掉或移除，也不會設定環境變數。每個選項的差別、裝在哪裡、怎麼移除，見 [docs/install.md](docs/install.md)。
 
 ### 自己安裝
 
@@ -141,9 +139,9 @@ Godot 要選檔名有 `_console` 的那一個，不然工具讀不到它的輸�
 ### 更新
 
 - **用 git 下載的**：執行 `git pull`，再執行一次 `.venv/Scripts/python.exe -m pip install -r requirements.txt`。
-- **一鍵安裝的**：介面左下角出現「有新版」時點它。
+- **一鍵安裝的**：介面左下角出現「有新版」時點它，會先列出要換什麼、要下載多少，再由你決定。
 
-兩種都不會動到你的遊戲和模型。退回上一版等細節在 [docs/install.md](docs/install.md#更新)。
+兩種都不會動到你的遊戲和模型。之後 Godot 或 Blender 換了版本，打開舊專案前會先問你要不要跟著換，換之前會備份。退回上一版等細節在 [docs/install.md](docs/install.md#更新)。
 
 ## 開始用
 
@@ -151,7 +149,7 @@ Godot 要選檔名有 `_console` 的那一個，不然工具讀不到它的輸�
 
 <img align="right" width="300" src="docs/images/readme/new-model.jpg" alt="新增模型的畫面：選誰來做、風格和要多做哪些步驟">
 
-1. 看左下角的「環境」，都是綠色就可以開始。紅色的把滑鼠移上去，會說缺什麼。
+1. 看左下角的「軟體」，都是綠色就可以開始。紅色的按下去，可以補裝或指出它在哪裡。
 2. 按上方「＋ 新增專案」。一個遊戲一個專案。
 3. 到「① 模型」，選「新增模型」「匯入模型」或「找現成的模型」，把規格裡【】的地方填好。
 4. 按「開始做模型」（現成的和自己做的是「檢查模型」）。通過後用檢視器轉著看，滿意就按「發布」。
@@ -200,7 +198,7 @@ Godot 要選檔名有 `_console` 的那一個，不然工具讀不到它的輸�
 |---|---|
 | 介面和每個指令怎麼用 | [docs/usage.md](docs/usage.md) |
 | 為什麼這樣設計、完整流程圖、名詞 | [docs/workflow.md](docs/workflow.md) |
-| 安裝、更新、退回舊版、移除 | [docs/install.md](docs/install.md) |
+| 安裝、更新、補裝軟體、退回舊版、移除 | [docs/install.md](docs/install.md) |
 | 資料夾、規格檔和風格怎麼寫 | [docs/conventions.md](docs/conventions.md) |
 | 做角色 | [docs/characters.md](docs/characters.md) |
 | AI 能看什麼、能改什麼、什麼時候會停 | [docs/rules.md](docs/rules.md) |
@@ -245,4 +243,4 @@ Godot 要選檔名有 `_console` 的那一個，不然工具讀不到它的輸�
 | [pywebview](https://github.com/r0x0r/pywebview) 6.2.1 | 開獨立視窗 | BSD 3-Clause |
 | [pythonnet](https://github.com/pythonnet/pythonnet) 3.1.0 | 讓 Python 使用 Windows 的視窗功能 | MIT |
 
-一鍵安裝還會下載 Python 和 Git，來源和授權見 [docs/install.md](docs/install.md#裝了什麼放在哪裡)。最後兩個套件會一起裝進 clr_loader（MIT）、cffi（MIT-0）、pycparser（BSD 3-Clause）、bottle（MIT）、proxy_tools（MIT）、typing_extensions（PSF 2.0）。
+一鍵安裝還會下載 Python，也可以下載 Git，來源和授權見 [docs/install.md](docs/install.md#從哪裡下載)。最後兩個套件會一起裝進 clr_loader（MIT）、cffi（MIT-0）、pycparser（BSD 3-Clause）、bottle（MIT）、proxy_tools（MIT）、typing_extensions（PSF 2.0）。

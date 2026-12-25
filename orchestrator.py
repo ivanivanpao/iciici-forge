@@ -36,6 +36,9 @@ iciici Forge，遊戲開發自動流程：協調器（只用 Python 標準函式
   export                                  匯出成 Windows 執行檔（要先通過 run），並開一次確認開得起來
   gates [--models placeholder|real]       只跑遊戲的客觀關卡（不呼叫 AI，不改你的遊戲資料夾）
   add-check "一句話" [--model 名稱]       把一條規則加進驗收清單（遊戲用或某模型專屬）
+  engine                                  這個專案用哪一版的 Godot、Blender，要不要換
+  engine upgrade / engine keep            先備份再換成新版，換完跑一次檢查 / 先繼續用舊的
+  engine restore [備份檔]                 整個專案回到備份時的樣子（不寫就用最近的一份；現在的樣子會先另外備份）
 
 共同設計：agent 之間不直接對話，只透過檔案；先過客觀關卡再給審查者看；審查者「挑錯」；
 視覺審查者在隔離資料夾裡只看得到截圖與清單；停不停由這支程式的規則決定。
@@ -62,6 +65,7 @@ LOCK_FILE = PROJECTS / '.lock'                      # 工作鎖：誰正在跑�
 JOBS_DIR = PROJECTS / '.jobs'                       # 同時跑多個工作時：每個工作一個登記檔（見 ParallelJob）
 WORK_DIR = PROJECTS / '.work'                       # 同時跑多個工作時：每個工作自己的副本，AI 只改這裡
 BASE_DIR = PROTECT_DIR / 'base'                     # 同時跑多個工作時：所有工作共用的保護快照（見 base_check）
+BACKUPS = PROJECTS / '_備份'                         # 換 Godot、Blender 版本之前，專案的備份（見 engine_upgrade）
 GUT_VERSION = '9.7.1'                               # GUT（Godot 的單元測試套件）的版本；換版本要重跑 tests/
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')   # 專案名稱、遊戲資料夾名稱：英數字、底線、連字號
 # 專案裡你自己的檔案（相對於專案資料夾）：建立專案時從 templates/ 的同名範本複製；工具以後新增範本，缺的會自動補上
@@ -188,6 +192,324 @@ def set_project(name):
     RELEASED = MODELS / '_released'
     RELEASED.mkdir(parents=True, exist_ok=True)
     WS = p / 'workspace'
+    engine_note()
+
+
+# ---------- 這個專案用哪一版的 Godot、Blender、GUT ----------
+# 工具更新後可能改用新版的 Godot。遊戲用新版打開過，就不一定能再用舊版打開，所以每個專案記住自己用的是哪一版（engine.json）：
+# 跟工具現在用的不一樣時，會打開專案的指令先停下來，請使用者選「備份並換」或「先繼續用舊的」。
+ENGINE_BASE = {'godot': '4.8', 'blender': '5.3'}     # 還沒有 engine.json 的專案：開始記錄之前，工具只用過這兩版
+ENGINE_NAMES = {'godot': 'Godot', 'blender': 'Blender', 'gut': 'GUT', 'files': '遊戲裡由工具提供的檔案'}
+ENGINE_FILES = ('core/models.gd', 'core/model_slot.gd', 'core/test_driver.gd', 'core/sounds.gd')      # 建立專案時從範本放進遊戲的；沒被改過才會跟著換
+ENGINE_CMDS = ('model', 'lab', 'code', 'run', 'gates', 'play', 'export', 'person', 'import', 'feedback')     # 會用 Godot 或 Blender 打開專案的
+
+
+def engine_file(p=None):
+    return (p or P) / 'engine.json'
+
+
+def engine_now():
+    """工具這一版用的版本"""
+    try:
+        need = {t['id']: t.get('need') for t in update.release(ROOT)['tools']}
+    except (update.Stop, KeyError, TypeError):
+        need = {}
+    return {**{k: need.get(k) or v for k, v in ENGINE_BASE.items()}, 'gut': GUT_VERSION}
+
+
+def engine_load(p=None):
+    """專案的紀錄；沒有或壞掉的欄位用最早的版本"""
+    try:
+        d = json.loads(read(engine_file(p), '{}'))
+    except ValueError:
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {**d, **{k: d.get(k) or v for k, v in ENGINE_BASE.items()}, 'files': d.get('files') or {}, 'backups': d.get('backups') or []}
+
+
+def engine_save(d):
+    write_json(engine_file(), d)
+
+
+def engine_text(f):
+    return hashlib.sha256(read(f).encode()).hexdigest() if Path(f).is_file() else ''
+
+
+def engine_note():
+    """切換到專案時：還沒有紀錄就建立；遊戲裡由工具提供的檔案跟現在的範本一樣，就記下來，以後才知道使用者有沒有改過"""
+    d, new = engine_load(), not engine_file().is_file()
+    if 'gut' not in d:
+        m = re.search(r'^version="([^"]+)"', read(HOME / 'addons' / 'gut' / 'plugin.cfg'), re.M)
+        d['gut'] = m[1] if m else GUT_VERSION
+        new = True
+    for f in ENGINE_FILES:
+        h = engine_text(HOME / f)
+        if h and d['files'].get(f) != h and h == engine_text(TEMPLATES / 'game' / f):
+            d['files'][f], new = h, True
+    if new:
+        with contextlib.suppress(OSError):           # 隨身碟寫不進去也要能打開專案
+            engine_save(d)
+
+
+def engine_stale():
+    """遊戲裡由工具提供、跟範本不一樣的檔案：(可以直接換的, 使用者改過的)"""
+    d, old, mine = engine_load(), [], []
+    for f in ENGINE_FILES:
+        h = engine_text(HOME / f)
+        if h and h != engine_text(TEMPLATES / 'game' / f):
+            (old if h == d['files'].get(f) or f == 'core/models.gd' and h in OLD_MODELS_GD else mine).append(f)
+    return old, mine
+
+
+def engine_diff():
+    """跟工具現在用的哪裡不一樣：{'godot': ('4.8', '4.9'), …}。自己在設定指定了 godot_bin、blender_bin 的不管"""
+    d, now = engine_load(), engine_now()
+    out = {k: (d[k], now[k]) for k in now if d.get(k) and d[k] != now[k] and not CFG.get(f'{k}_bin')}
+    if [f for f in engine_stale()[0] if d['files'].get(f)]:
+        out['files'] = ('舊的', '新的')
+    return out
+
+
+def engine_target():
+    """現在要換成什麼。使用者選了「先繼續用舊的」就記住這個，工具再更新、又不一樣時才會再問"""
+    return {**engine_now(), 'files': hashlib.sha256(''.join(engine_text(TEMPLATES / 'game' / f) for f in ENGINE_FILES).encode()).hexdigest()}
+
+
+def engine_pending():
+    """還沒決定要不要換的：有內容就要先問使用者"""
+    diff = engine_diff()
+    return diff if diff and engine_load().get('keep') != engine_target() else {}
+
+
+def engine_lines(diff):
+    return [f'{ENGINE_NAMES[k]}：{a} → {b}' if k != 'files' else f"{ENGINE_NAMES[k]}：換成新的（{'、'.join(engine_stale()[0])}）" for k, (a, b) in diff.items()]
+
+
+def engine_env(env):
+    """專案還在用舊版的 Godot、Blender：換成舊版的位置。舊版不在了就拿掉，讓 tool_problems 說清楚，不能用新版打開"""
+    for k, (old, _) in engine_diff().items():
+        if k in ENGINE_BASE:
+            r = update.records()['tools'].get(f'{k} {old}')
+            env.pop(k.upper(), None)
+            if k == 'blender':
+                env.pop('BLENDER_PY', None)
+            if r and Path(r['path']).is_file():
+                env[k.upper()] = r['path']
+    return env
+
+
+def engine_users():
+    """哪些專案在用哪一版：{'godot 4.8': [專案]}。清舊版的時候，還有專案在用的不能清"""
+    out = {}
+    for n in project_names():
+        with contextlib.suppress(ValueError, OSError):
+            d = engine_load(project_path(n))
+            for k in ENGINE_BASE:
+                out.setdefault(f'{k} {d[k]}', []).append(n)
+    return out
+
+
+ZIP_SKIP = {'.godot', '__pycache__'}      # Godot、Python 會自己重新產生的
+
+
+def engine_backup(why):
+    """把整個專案（包括 .git 和執行紀錄）包成一個 .zip，放在 projects/_備份/。回傳檔案的位置"""
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    while (f := BACKUPS / f'{PNAME}-{datetime.datetime.now():%Y%m%d-%H%M%S}.zip').exists():      # 同一秒已經有一份了
+        time.sleep(0.2)
+    parts = {'project': P, **({} if inside(HOME, P) else {'game': HOME})}
+    files = []
+    for top, base in parts.items():
+        for d, dirs, names in os.walk(base):
+            dirs[:] = [x for x in dirs if x not in ZIP_SKIP]
+            files += [(Path(d) / n, f'{top}/{(Path(d) / n).relative_to(base).as_posix()}') for n in names]
+            files += [(Path(d) / x, f'{top}/{(Path(d) / x).relative_to(base).as_posix()}/') for x in dirs if not any((Path(d) / x).iterdir())]
+    need = sum(a.stat().st_size for a, b in files if not b.endswith('/'))
+    if shutil.disk_usage(BACKUPS).free < need + (200 << 20):
+        raise RuntimeError(f'硬碟空間不夠做備份：大約需要 {need / (1 << 30) + .2:.1f} GB。沒有換，專案沒有動')
+    log(f'備份整個專案（{len(files)} 個檔案，約 {max(1, need >> 20)} MB）…')
+    tmp = f.with_suffix('.part')
+    try:
+        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=1, strict_timestamps=False) as z:
+            z.writestr('backup.json', json.dumps({'name': PNAME, 'why': why, 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'engine': engine_load(), 'parts': list(parts)}, ensure_ascii=False))
+            for a, b in files:
+                if b.endswith('/'):
+                    z.writestr(b, '')
+                else:
+                    patient(lambda: z.write(a, b))
+        with zipfile.ZipFile(tmp) as z:
+            if z.testzip() or len(z.namelist()) != len(files) + 1:
+                raise RuntimeError('備份檔檢查沒過。沒有換，專案沒有動')
+        os.replace(tmp, f)
+    except OSError as e:
+        raise RuntimeError(f'備份沒有做成功（{e}）。沒有換，專案沒有動')
+    finally:
+        tmp.unlink(missing_ok=True)
+    log(f'備份好了：{rel(f)}（{max(1, f.stat().st_size >> 20)} MB）')
+    return f
+
+
+def engine_backups():
+    """這個專案現有的備份，新的在前面：[{'file', 'at', 'why', 'mb'}]"""
+    out = []
+    for f in sorted(BACKUPS.glob(f'{PNAME}-*.zip'), reverse=True):
+        if re.fullmatch(re.escape(PNAME) + r'-\d{8}-\d{6}', f.stem):
+            with contextlib.suppress(OSError, KeyError, ValueError, zipfile.BadZipFile):
+                with zipfile.ZipFile(f) as z:
+                    d = json.loads(z.read('backup.json'))
+                out.append({'file': f.name, 'at': d['at'], 'why': d['why'], 'mb': max(1, f.stat().st_size >> 20)})
+    return out
+
+
+def engine_upgrade():
+    """備份，再把遊戲裡的 GUT 和由工具提供的檔案換成這一版的。Godot、Blender 本身不用動檔案，之後改用新版打開就好"""
+    diff = engine_diff()
+    if not diff:
+        log('這個專案已經是現在的版本，不用換')
+        return 0
+    if shutil.which('git') and (HOME / '.git').exists():
+        git_home()
+    gut = gut_source() if 'gut' in diff else None
+    backup = engine_backup('換版本之前：' + '、'.join(f'{ENGINE_NAMES[k]} {a}' if k != 'files' else ENGINE_NAMES[k] for k, (a, _) in diff.items()))
+    old, mine = engine_stale()
+    dst, spare, paths = HOME / 'addons' / 'gut', HOME / 'addons' / '.gut-old', []
+    touched = [HOME / f for f in old] + (walk_files(dst) + [dst / f.relative_to(gut) for f in walk_files(gut)] if gut else [])
+    d, was = engine_load(), {f: (HOME / f).read_bytes() for f in old}
+    try:
+        with own_write(*touched):
+            if gut:
+                update.rmtree(spare)
+                if dst.exists():
+                    patient(lambda: os.rename(dst, spare))
+                shutil.copytree(gut, dst); paths.append('addons/gut')
+            for f in old:
+                shutil.copyfile(TEMPLATES / 'game' / f, HOME / f); paths.append(f)
+    except BaseException:
+        if spare.exists():
+            update.rmtree(dst); os.rename(spare, dst)
+        for f, b in was.items():
+            (HOME / f).write_bytes(b)
+        raise
+    update.rmtree(spare)
+    d.update(engine_now()); d.pop('keep', None)
+    d['files'].update({f: engine_text(HOME / f) for f in old})
+    engine_save(d)
+    if paths and shutil.which('git') and git('rev-parse', '-q', '--verify', 'HEAD', cwd=HOME)[0] == 0:
+        git('add', '-A', '--', *paths, cwd=HOME)
+        if git('diff', '--cached', '--quiet', '--', *paths, cwd=HOME)[0]:
+            rc, out = git('commit', '-m', '跟著工具換版本：' + '、'.join(ENGINE_NAMES[k] for k in diff if k in ('gut', 'files')), '--', *paths, cwd=HOME)
+            if rc:
+                log('換好了，但沒有存進 git，請自己 commit：' + tail(out, 300))
+    for x in engine_lines(diff) if not old else [f'{ENGINE_NAMES[k]}：{a} → {b}' for k, (a, b) in diff.items() if k != 'files']:
+        log('已換 ' + x)
+    if old:
+        log('已換成新的：' + '、'.join(old))
+    if mine:
+        log('你改過、沒有換的檔案：' + '、'.join(mine) + '。請自己跟工具的 templates/game/ 對照')
+    log(f'想回到換之前：engine restore，或在介面按「回到備份」（{backup.name}）')
+    return 0
+
+
+def engine_restore(name=None):
+    """整個專案回到備份時的樣子。現在的樣子先另外備份，所以還可以再換回來"""
+    have = [b['file'] for b in engine_backups()]
+    name = Path(name).name if name else (have or [''])[0]
+    if name not in have:
+        raise RuntimeError(f"找不到備份 {name}。現有的：{'、'.join(have) or '沒有'}")
+    with zipfile.ZipFile(BACKUPS / name) as z:
+        info = json.loads(z.read('backup.json'))
+        bases = {'project': P, 'game': HOME}
+        if any(n != 'backup.json' and (n.split('/')[0] not in info['parts'] or '..' in n.split('/') or ':' in n) for n in z.namelist()):
+            raise RuntimeError('這個備份檔的內容不對，沒有動專案')
+        new = {t: bases[t].with_name(f'.{bases[t].name}-還原') for t in info['parts']}
+        for d in new.values():
+            update.rmtree(d); d.mkdir()
+        try:
+            for i in z.infolist():
+                top, _, r = i.filename.partition('/')
+                if r:
+                    f = Path(update.long(new[top] / r))
+                    if i.is_dir():
+                        f.mkdir(parents=True, exist_ok=True); continue
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(i) as a, open(f, 'wb') as b:
+                        shutil.copyfileobj(a, b)
+                    t = time.mktime((*i.date_time, 0, 0, -1)); os.utime(f, (t, t))
+            engine_backup('還原之前')
+            done = []                                # [(原本的位置, 現在放在哪裡)]：中途失敗要全部搬回去
+            try:
+                for t, src in new.items():
+                    old = bases[t].with_name(f'.{bases[t].name}-換下')
+                    update.rmtree(old); old.mkdir()
+                    for a, b in ((bases[t], old), (src, bases[t])):        # 搬裡面的東西，不搬資料夾本身：介面和終端機可能正開著它
+                        for x in list(a.iterdir()):
+                            patient(lambda: os.rename(x, b / x.name)); done.append((x, b / x.name))
+            except OSError as e:
+                for a, b in reversed(done):
+                    patient(lambda: os.rename(b, a))
+                raise RuntimeError(f'有檔案正在用，沒有還原，專案跟原本一樣（{e}）。請關掉 Godot、Blender 和打開中的檔案再試一次')
+            for t in new:
+                update.rmtree(bases[t].with_name(f'.{bases[t].name}-換下'))
+        finally:
+            for d in new.values():
+                update.rmtree(d)
+    with lock_mutex():
+        base_done()
+    set_project(PNAME)
+    log(f"已經回到 {info['at'].replace('T', ' ')} 的備份")
+    if engine_pending():
+        log('這個專案又是舊版了：要繼續用舊的就執行 engine keep')
+    return 0
+
+
+def cmd_engine(args):
+    """engine：看這個專案用哪一版、要不要換"""
+    try:
+        if args.action == 'upgrade':
+            rc = engine_upgrade()
+            if rc:
+                return rc
+            bad = tool_problems(('GODOT',))
+            if bad:
+                print('換好了，但還不能檢查：\n' + '\n'.join(bad))
+                return 0
+            log('用新版跑一次遊戲檢查…')
+            ns = argparse.Namespace(models='placeholder')
+            try:
+                rc = cmd_gates(ns)
+            except SystemExit as e:
+                print(e.code); rc = 1
+            print('遊戲檢查通過，可以繼續做了' if rc == 0 else '遊戲檢查沒過（換版本之前就沒過的話，跟換版本無關）。可以執行 code 讓 AI 改，或用 engine restore 回到換之前')
+            return 0
+        if args.action == 'keep':
+            diff = engine_diff()
+            if diff:
+                engine_save({**engine_load(), 'keep': engine_target()})
+            log('先繼續用舊的：' + '、'.join(f'{ENGINE_NAMES[k]} {a}' for k, (a, _) in diff.items() if k != 'files') if diff else '這個專案已經是現在的版本')
+            bad = tool_problems()
+            if bad:
+                print('\n'.join(bad))
+            return 0
+        if args.action == 'restore':
+            return engine_restore(args.file)
+    except (RuntimeError, ValueError) as e:
+        print(f'沒有完成：{e}')
+        return 3
+    d, diff = engine_load(), engine_diff()
+    print('、'.join(f'{ENGINE_NAMES[k]} {d[k]}' for k in engine_now()))
+    if diff:
+        print('工具現在用的不一樣：\n' + '\n'.join('  ' + x for x in engine_lines(diff)))
+        print('你選了先繼續用舊的' if not engine_pending() else '還沒決定要不要換：engine upgrade（先備份再換）、engine keep（先繼續用舊的）')
+    for b in engine_backups():
+        print(f"備份 {b['file']}（{b['mb']} MB，{b['why']}）")
+    return 0
+
+
+def engine_ask():
+    """還沒決定要不要換版本時，要給使用者看的說明；沒有就是空字串"""
+    diff = engine_pending()
+    return diff and (f'工具更新了，專案 {PNAME} 要不要跟著換，請先決定：\n' + '\n'.join('  ' + x for x in engine_lines(diff)) +
+                     '\n用新版打開之後，不一定能再用舊版打開。\n  engine upgrade：先備份整個專案，再換，換完自動檢查一次\n  engine keep：先繼續用舊的') or ''
 
 
 def gut_source():
@@ -195,7 +517,7 @@ def gut_source():
     src = os.environ.get('GUT_DIR')
     m = re.search(r'^version="([^"]+)"', read(Path(src) / 'plugin.cfg'), re.M) if src else None
     if not m:
-        raise ValueError(f'找不到 GUT（{src or "沒有設定環境變數 GUT_DIR"}）。請下載 GUT {GUT_VERSION}，把 GUT_DIR 指向裡面的 addons/gut 資料夾，做法見 README')
+        raise ValueError(f'找不到 GUT（{src or "沒有設定環境變數 GUT_DIR"}）。用安裝程式裝的請再執行一次 install.bat；自己裝的請下載 GUT {GUT_VERSION}，把 GUT_DIR 指向裡面的 addons/gut 資料夾，做法見 README')
     if m[1] != GUT_VERSION:
         raise ValueError(f'GUT 的版本是 {m[1]}，這套工具要用 {GUT_VERSION}（GUT_DIR 指向 {src}）')
     return Path(src)
@@ -246,6 +568,7 @@ def new_project(name, game='game', path=None):
         c = json.loads(cfg_file.read_text('utf-8'))
         c['project_dir'], c['shots_spec'] = game, f'{game}/shots.json'      # 遊戲資料夾用你取的名字
         cfg_file.write_text(json.dumps(c, ensure_ascii=False, indent=2) + '\n', 'utf-8')
+        write_json(p / 'engine.json', {**engine_now(), 'files': {f: engine_text(TEMPLATES / 'game' / f) for f in ENGINE_FILES if (TEMPLATES / 'game' / f).is_file()}})
         (p / 'models' / '_released').mkdir(parents=True)
         g = p / game
         shutil.copytree(TEMPLATES / 'game', g, ignore=shutil.ignore_patterns('.godot', 'build'))
@@ -289,8 +612,15 @@ def sh(cmd, cwd, timeout=900, env=None, keep=False):
     try:
         r = run_tree(cmd, timeout, cwd=cwd, shell=isinstance(cmd, str), text=True, encoding='utf-8', errors='replace', env=env, keep=keep, **NO_CONSOLE)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
+    except FileNotFoundError:
+        if isinstance(cmd, str) or not Path(cwd).is_dir():
+            raise
+        return 127, NO_GIT if cmd[0] == 'git' else f'找不到指令 {cmd[0]}'
     except subprocess.TimeoutExpired:
         return 124, f'逾時（{timeout} 秒）'
+
+
+NO_GIT = '找不到 Git。寫遊戲、組合遊戲要用它留存檔點，AI 改壞了才退得回來：到介面左下角的「軟體」補裝，或執行 update.py software --with git=portable'
 
 
 def git(*args, cwd=None):
@@ -319,7 +649,7 @@ def tail(s, n=3000):
 
 def tool_env():
     """給關卡和 AI 開發者用的環境變數：設定檔有填 godot_bin、blender_bin 就用設定的，沒填就沿用系統的 GODOT、BLENDER"""
-    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    env = engine_env(dict(os.environ, PYTHONIOENCODING='utf-8'))
     if CFG.get('godot_bin'):
         env['GODOT'] = CFG['godot_bin']
     if CFG.get('blender_bin'):
@@ -343,8 +673,10 @@ def tool_problems(need=('GODOT', 'BLENDER')):
         if var == 'BLENDER' and env.get('BLENDER_PY'):
             continue
         exe = env.get(var)
-        if not (exe and (Path(exe).is_file() or shutil.which(exe))) and not (not exe and shutil.which(label.lower())):
-            bad.append(f'找不到 {label}（{exe or "沒有設定"}）：請設定環境變數 {var}，或在 flow.config.json 填 {key}')
+        if not (exe and (Path(exe).is_file() or shutil.which(exe))) and not (not exe and shutil.which(label.lower()) and label.lower() not in engine_diff()):
+            old = engine_diff().get(label.lower())
+            bad.append(f'找不到 {label} {old[0]}（這個專案還在用舊的）：執行 engine upgrade 換成 {old[1]}，或把舊的裝回來，在 flow.config.json 填 {key}' if old else
+                       f'找不到 {label}（{exe or "沒有設定"}）：到介面左下角的「軟體」補裝或指出它在哪裡，或在 flow.config.json 填 {key}')
     return bad
 
 
@@ -367,7 +699,7 @@ def inside(p, base):
 def walk_files(base, exclude=()):
     """列出 base 底下所有檔案（略過 SKIP_DIRS，以及 exclude 裡的檔案或資料夾）"""
     base = Path(base)
-    exclude = {Path(e).resolve() for e in exclude} | {p.resolve() for p in (PROTECT_DIR, LOCK_FILE, LOCK_MUTEX, JOBS_DIR, WORK_DIR)}   # 保護快照、工作鎖、工作副本是工具自己在用的，不算要保護的檔案
+    exclude = {Path(e).resolve() for e in exclude} | {p.resolve() for p in (PROTECT_DIR, LOCK_FILE, LOCK_MUTEX, JOBS_DIR, WORK_DIR, BACKUPS)}   # 保護快照、工作鎖、工作副本是工具自己在用的，不算要保護的檔案；備份很大，每一輪都比對會很慢
     if not base.is_dir():
         return []
     out = []
@@ -1103,6 +1435,19 @@ def agent_model(slot):
     return (CFG.get('models') or {}).get(slot) or CFG.get('model')
 
 
+def no_bash():
+    """Windows 上沒有 Git 附的 Bash：Claude Code 會改用 PowerShell 執行指令"""
+    return os.name == 'nt' and not (shutil.which('git') or shutil.which('bash') or Path(os.environ.get('CLAUDE_CODE_GIT_BASH_PATH') or 'x:/').is_file())
+
+
+def shell_rule(cmd):
+    """AI 自己檢查用的那一行指令：(實際要執行的寫法, 允許清單, 工具名稱)。PowerShell 執行有引號的路徑，前面要加 &"""
+    if not no_bash():
+        return cmd, f'Bash({cmd})', 'Bash'
+    cmd = '& ' + cmd if cmd.startswith('"') else cmd
+    return cmd, f'PowerShell({cmd})', 'PowerShell'
+
+
 def agent_settings(guard):
     """產生給 --settings 用的暫存設定檔。每個角色都有：略過工具資料夾的 CLAUDE.md。那一份是教 AI 怎麼操作這套工具的，但 Claude Code
     會自動讀上層資料夾的 CLAUDE.md，在 projects/ 裡做模型、寫遊戲、審查的 AI 讀到了會搞錯自己的工作。遊戲自己的 CLAUDE.md 照讀。
@@ -1114,7 +1459,8 @@ def agent_settings(guard):
     if guard:
         settings['hooks'] = {'PreToolUse': [{
             'matcher': 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor',      # 會改檔的工具，和能執行指令的工具（git 可以寫檔）
-            'hooks': [{'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}
+            'hooks': [{'type': 'command', 'command': sys.executable, 'args': [str(ROOT / 'gates' / 'guard.py')]} if no_bash() else       # 直接執行，不經過殼層：PowerShell 會把「擋下」的結束碼 2 變成 1
+                      {'type': 'command', 'command': f"{q(sys.executable)} {q(ROOT / 'gates' / 'guard.py')}"}]}]}
     for old in Path(tempfile.gettempdir()).glob('flow-guard-*.json'):          # 之前被強制停止時沒刪掉的（留一天，免得刪到別的工作正在用的）
         with contextlib.suppress(OSError):
             if time.time() - old.stat().st_mtime > 86400:
@@ -1743,14 +2089,14 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     q = lambda p: f'"{Path(p).as_posix()}"' if ' ' in str(p) else Path(p).as_posix()
     self_dir = own_temp('', name=f'flow-gate-{PNAME}-m-{name}' if JOB else f'flow-gate-{name}')
     self_out = q(self_dir)
-    stage = src = home_src = home_sha = self_check = prev = None
+    stage = src = home_src = home_sha = self_check = check_rule = check_tool = prev = None
     hand = False                    # 這一段的來源檔是不是你做的 .blend：只檢查一次，不叫 AI
     turn = no_change = same_fail = 0        # 這一段第幾輪、連續「沒任何改動」的輪數、連續「客觀檢查失敗項目完全相同」的輪數
     feedback = ''                   # 上一輪的回饋；prev 是上一輪的結果（判斷「沒改動就沿用」與「卡住」用）
 
     def enter(which):
         """開始做其中一段：full 沒有分段、shape 外形、motion 動作"""
-        nonlocal stage, src, home_src, home_sha, self_check, prev, hand, turn, no_change, same_fail, feedback
+        nonlocal stage, src, home_src, home_sha, self_check, check_rule, check_tool, prev, hand, turn, no_change, same_fail, feedback
         stage, prev, feedback, turn, no_change, same_fail = which, None, '', 0, 0, 0
         home_src = src = motion_file(d) if which == 'motion' else source_file(d)
         hand = src.suffix == '.blend'
@@ -1763,6 +2109,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
             shutil.copy(src, ws / 'snapshots' / f'r{status["round"]:02d}-{src.name}')
         self_check = (f"{q(sys.executable)} {q(ROOT / 'gates' / 'model_gate.py')} --source {src.name} --spec spec.json --out {self_out}" +
                       (f' --stage {stage}' if stage != 'full' else '') + (f" --shape {q(ws / 'shape')}" if stage == 'motion' else '') + (f' --home {q(d)}' if high and src != home_src else ''))     # 副本裡沒有高模（檔案很大），讀原本的
+        self_check, check_rule, check_tool = shell_rule(self_check)
         if stage != 'full':
             status['stage'] = stage
         if reopen_was:
@@ -1833,7 +2180,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 prompt = (agent_md('motion-dev.md' if stage == 'motion' else 'model-dev.md') + f'\n\n---\n# 模型名稱\n{name}\n\n# spec.md（模型規格）\n' + read(d / 'spec.md') +
                           '\n\n# spec.json（客觀檢查條件與截圖角度）\n```json\n' + read(d / 'spec.json') + '\n```\n\n# 驗收清單\n' + cl() + steps_text(d, stage, high) + style_text(d, stage) +
                           (shape_text(ws / 'shape') if stage == 'motion' else '') + ref_text +
-                          f'\n\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                          f'\n\n# 自己檢查用的指令\n用 {check_tool} 工具、一字不差地執行（只允許這一個指令），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                           f'\n\n# 目前的 {src.name}\n```python\n' + (before or '（還沒有，請從頭建立）') + '\n```\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                           '\n\n---\n# 人類意見\n' + human + f'\n\n現在是第 {turn} 輪（最多 {rounds} 輪）。')
                 # 開發者上工前才記下要保護的檔案（除了這一段的腳本，工具和專案的其他檔案都不准動）；
@@ -1841,7 +2188,7 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
                 protected = protect_model(lambda: protected_files(exclude=[src]), d)
                 guard = {'allow_files': [src], 'commands': [self_check], 'hint': f'只能改 models/{name}/{src.name}。'}     # 改其他檔案在改之前就擋下
                 try:
-                    dev_out = run_agent('dev', prompt, src.parent, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
+                    dev_out = run_agent('dev', prompt, src.parent, 'default', ['Read', 'Edit', 'Write', 'Glob', 'Grep', check_rule], CFG['agent_timeout_sec'], dry, 'model_dev', guard)
                 finally:
                     reverted, added = protected.restore()      # 被 Ctrl+C 中斷也要還原
                 (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
@@ -3492,6 +3839,10 @@ def git_ok(*args):
         r = subprocess.run(GIT + list(args), cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"git {' '.join(args)} 逾時")
+    except FileNotFoundError:
+        if not shutil.which('git'):
+            raise RuntimeError(NO_GIT)
+        raise
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} 失敗：\n{tail((r.stderr or '') + (r.stdout or ''), 800)}")
     return (r.stdout or '').strip()
@@ -3503,19 +3854,8 @@ def dirty_files():
     return sorted(filter(None, (git_ok('diff', 'HEAD', '--name-only', '-z') + '\0' + git_ok('ls-files', '-o', '--exclude-standard', '-z')).split('\0')))
 
 
-def git_start(branch):
-    """開工前的 git 準備：開出 AI 用的新分支 branch，回傳原本的分支。任何一步不對就丟出錯誤，AI 不會開工。"""
-    if not (PROJECT / '.git').exists():
-        # 遊戲資料夾還沒用 git：幫它建一個，並把目前的檔案存成第一個版本
-        if not (PROJECT / '.gitignore').exists():
-            with own_write(PROJECT / '.gitignore'):
-                shutil.copyfile(TEMPLATES / 'game' / '.gitignore', PROJECT / '.gitignore')
-        git_ok('init', '-b', 'main'); git_ok('add', '-A'); git_ok('commit', '-m', 'baseline', '--allow-empty')
-        log('遊戲資料夾原本沒有 git，已建立 git 並把目前的檔案存成第一個版本（分支 main）')
-    try:
-        git_ok('rev-parse', '--verify', 'HEAD')
-    except RuntimeError:
-        raise RuntimeError(f'遊戲資料夾的 git 還沒有任何 commit。請先 commit 一次（git -C "{PROJECT}" add -A，再 git -C "{PROJECT}" commit -m 初始版本）再開始。')
+def git_home():
+    """遊戲資料夾現在在哪個分支。上次中途被停止、還停在 AI 的分支上的話，先存好、切回原本的分支"""
     cur = git_ok('rev-parse', '--abbrev-ref', 'HEAD')
     if cur.startswith('auto/'):
         # 上一次被中途強制停止（例如按了介面的「停止」），沒切回原本的分支：先收尾
@@ -3532,6 +3872,23 @@ def git_start(branch):
         cur = note['base']
     if cur == 'HEAD':
         raise RuntimeError(f'遊戲資料夾目前不在任何分支上（detached HEAD）。請先切到你的分支（例如 git -C "{PROJECT}" checkout main）再開始。')
+    return cur
+
+
+def git_start(branch):
+    """開工前的 git 準備：開出 AI 用的新分支 branch，回傳原本的分支。任何一步不對就丟出錯誤，AI 不會開工。"""
+    if not (PROJECT / '.git').exists():
+        # 遊戲資料夾還沒用 git：幫它建一個，並把目前的檔案存成第一個版本
+        if not (PROJECT / '.gitignore').exists():
+            with own_write(PROJECT / '.gitignore'):
+                shutil.copyfile(TEMPLATES / 'game' / '.gitignore', PROJECT / '.gitignore')
+        git_ok('init', '-b', 'main'); git_ok('add', '-A'); git_ok('commit', '-m', 'baseline', '--allow-empty')
+        log('遊戲資料夾原本沒有 git，已建立 git 並把目前的檔案存成第一個版本（分支 main）')
+    try:
+        git_ok('rev-parse', '--verify', 'HEAD')
+    except RuntimeError:
+        raise RuntimeError(f'遊戲資料夾的 git 還沒有任何 commit。請先 commit 一次（git -C "{PROJECT}" add -A，再 git -C "{PROJECT}" commit -m 初始版本）再開始。')
+    cur = git_home()
     dirty = '\n'.join(dirty_files())
     if dirty:
         raise RuntimeError('遊戲資料夾有還沒 commit 的修改。為了不動到你的分支，這次不開始。\n'
@@ -3607,7 +3964,7 @@ def game_problems(kind):
     miss = [f for f in need if not (PROJECT / f).is_file()]
     if miss:
         return [f"遊戲資料夾缺少這些檔案：{'、'.join(miss)}。它要是用 new-project 建立的 Godot 專案（可以從 templates/game/ 和 GUT 補回）"]
-    bad = tool_problems(('GODOT',))
+    bad = tool_problems(('GODOT',)) + ([] if shutil.which('git') else [NO_GIT])
     if not shots_file().is_file():
         bad.append(f"找不到鏡頭清單 {CFG['shots_spec']}")
     for m in CFG.get('uses_models', []):
@@ -3713,6 +4070,7 @@ def game_flow(kind, args):
     if CFG.get('extra_checks'):                        # 自訂檢查（架構檢查）也讓它自己先跑，不用等正式檢查才知道違規
         (ws / 'self-checks.json').write_text(json.dumps([extra_cmd(c) for c in CFG['extra_checks']], ensure_ascii=False), 'utf-8')
         self_check += f" --extra {q(ws / 'self-checks.json')}"
+    self_check, check_rule, check_tool = shell_rule(self_check)
     try:
         (ws / 'messages').mkdir()
         (WS / 'LATEST').write_text(ws.name, 'utf-8')
@@ -3737,14 +4095,14 @@ def game_flow(kind, args):
                               '\n\n---\n# prompt.md（設計文件）\n' + read(P / 'prompt.md') +
                               f"\n\n---\n# 這一階段：{KIND_TEXT[kind]}\n" + ('模型還沒放進來，畫面上會是照接合規格產生的粉紅色方塊，這是正常的。' if kind == 'code' else '模型是已發布的真模型，只能用，不能改。') +
                               '\n\n# 遊戲用到的模型\n' + models_context(kind) + sounds_context() +
-                              f'\n\n---\n# 自己檢查用的指令\n用 Bash 工具、一字不差地執行（只允許這個指令，和用來看的 git status、git diff、git log；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
+                              f'\n\n---\n# 自己檢查用的指令\n用 {check_tool} 工具、一字不差地執行（只允許這個指令，和用來看的 git status、git diff、git log；約需 1 分鐘，請把 timeout 設成 600000），結果與截圖會放在 `{self_out}`：\n`{self_check}`' +
                               '\n\n---\n# 上一輪回饋\n' + (feedback or '（第 1 輪，沒有回饋）') +
                               '\n\n---\n# 人類意見\n' + read(P / 'human-feedback.md') + f'\n\n現在是第 {rnd} 輪（最多 {rounds} 輪）。')
                 protected = protect(game_protected, copy_denied_files)      # 開發者上工前才記下，你在兩輪之間改的檔案不會被誤還原
                 guard = {'allow_dirs': [PROJECT], 'deny_files': no_files, 'deny_dirs': no_dirs, 'commands': [self_check],       # 不能改的檔案在改之前就擋下
                          'hint': f"只能改遊戲資料夾（{CFG['project_dir']}）裡的程式；{'、'.join([CFG['shots_spec'], *(d + '/' for d in deny_dirs() if d != '.git'), *deny_files(), 'export_presets.cfg'])} 不能改。"}
                 try:
-                    dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*CFG['dev_allowed_tools'], f'Bash({self_check})'], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
+                    dev_out = run_agent('dev', dev_prompt, PROJECT, 'default', [*(re.sub(r'^Bash\(', f'{check_tool}(', x) for x in CFG['dev_allowed_tools']), check_rule], CFG['agent_timeout_sec'], dry, 'game_dev', guard)
                 finally:
                     reverted, added = protected.restore()  # 被 Ctrl+C 中斷也要還原
                 (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
@@ -4649,7 +5007,9 @@ def cmd_new_project(args):
         sys.exit(str(e))
     log(f'已建立專案 {args.name}：{p}，並設為目前專案')
     log(f'遊戲資料夾：{p / args.game}（Godot 專案範本，含 GUT {GUT_VERSION}）')
-    if not git_ok_:
+    if not shutil.which('git'):
+        log('注意：' + NO_GIT + '。現在可以先做模型')
+    elif not git_ok_:
         log('警告：遊戲資料夾 git init 失敗，做遊戲前請自己在遊戲資料夾執行 git init -b main：' + tail(git_out, 300))
     log('接下來：填 TASK.md、prompt.md、遊戲資料夾裡的 shots.json；做遊戲前遊戲資料夾要有第一個 commit')
 
@@ -4703,6 +5063,7 @@ def main():
     im.add_argument('--keep-place', action='store_true', help='不要把底部放到地板、置中'); im.add_argument('--no-collision', action='store_true', help='不要加簡單的碰撞外形'); im.add_argument('--replace', action='store_true', help='已經有檔案時換掉，舊的搬到 _old')
     fd = sub.add_parser('find', parents=[common]); fd.add_argument('text', help='要找什麼，例如「低面數的木桶」'); fd.add_argument('--no-ai', action='store_true', help='不叫 AI，直接拿你寫的字去搜尋（寫英文比較找得到）')
     fd.add_argument('--faces', type=int, help='最多幾個面')
+    en = sub.add_parser('engine', parents=[common]); en.add_argument('action', nargs='?', choices=('status', 'upgrade', 'keep', 'restore'), default='status'); en.add_argument('file', nargs='?', help='restore 用：備份檔的名稱')
     c = sub.add_parser('add-check', parents=[common]); c.add_argument('text'); c.add_argument('--model')
     a = ap.parse_args()
     try:
@@ -4732,10 +5093,13 @@ def dispatch(a):
     if CREATED:
         log('已從 templates/ 補上這個專案缺的檔案：' + '、'.join(CREATED))
     cmd = {'model': cmd_model, 'lab': cmd_lab, 'release': cmd_release, 'unrelease': cmd_unrelease, 'status': cmd_status,
-           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person, 'import': cmd_import, 'find': cmd_find}[a.cmd]
-    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list) or (a.cmd == 'import' and a.list_clips):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
+           'code': cmd_code, 'run': cmd_run, 'gates': cmd_gates, 'export': cmd_export, 'add-check': cmd_add_check, 'play': cmd_play, 'playtest': cmd_playtest, 'feedback': cmd_feedback, 'sound': cmd_sound, 'person': cmd_person, 'import': cmd_import, 'find': cmd_find, 'engine': cmd_engine}[a.cmd]
+    if a.cmd in ENGINE_CMDS and engine_ask():
+        print(engine_ask())
+        return 3
+    if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'engine' and a.action == 'status') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'person' and a.list) or (a.cmd == 'import' and a.list_clips):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
-    if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
+    if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup'), ('engine', 'upgrade'), ('engine', 'keep'), ('engine', 'restore')):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
         with JobLock(f"{a.cmd} {getattr(a, 'verdict', None) or a.action}", name):
             return cmd(a)
     names = getattr(a, 'name', None) or []

@@ -3,7 +3,7 @@
 安裝步驟在 [README 的「安裝」](../README.md#安裝)，更新和退回舊版在 [install.md](install.md#更新)。**以下指令裡的 `python`，都是指 `.venv/Scripts/python.exe`**。
 
 安裝的補充說明：
-- 做模型要用 Godot 與 Blender，做遊戲要用 Godot。一鍵安裝的會自動找到；自己裝的，位置由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
+- 做模型要用 Godot 與 Blender，做遊戲要用 Godot。一鍵安裝的會自動找到，缺了可以在介面左下角的「軟體」補裝（見 [install.md](install.md#軟體頁看狀態補裝換位置)）；自己裝的，也可以在那裡指定，或由環境變數 `GODOT`、`BLENDER` 決定，或在 `flow.config.json` 填 `godot_bin`、`blender_bin`（優先）。檢查時會跳出 Godot 視窗截圖，**不要最小化**。
 - 新增專案會從一鍵安裝裝好的、或 `GUT_DIR` 指的資料夾複製 GUT（單元測試套件）進遊戲，版本要是 9.7.1。
 
 ## 圖形化介面（不想打指令就用這個）
@@ -35,6 +35,8 @@
 | 執行紀錄 | 每次執行的報告、每一輪的訊息、截圖與「應該看到什麼」 |
 | 設定 | 每個角色用哪個 AI 模型、輪數、審查者開關、工具位置、遊戲資料夾 |
 | 進階 | AI 角色指令（agents/*.md，唯讀；agents.local/ 的客製版可改）、模型通用清單、設定原始檔 |
+
+左下角的「軟體」看得到 Blender、Godot、Claude Code、Git 正不正常，下面的版本號碼可以更新工具，說明都在 [install.md](install.md)。工具更新、換了 Godot 或 Blender 的版本之後，第一次打開舊專案會先問要不要跟著換，見[舊專案要不要跟著換](install.md#舊專案要不要跟著換)。
 
 介面只接受本機連線，只能改你該寫的檔案（build_model.py 等由 AI 管的檔案、工具內建的 agents/ 只能看），也只能執行協調器的既有指令。
 
@@ -407,4 +409,5 @@ python orchestrator.py export
 - 每一組測試（`tests/test_*.py`）各自在系統暫存區建一份工具副本，用「假的 claude」（`tests/fake_claude.py`）跑實際流程。**不呼叫真的 Claude、不消耗訂閱額度、不動你真正的專案和遊戲。** 同時跑幾組由環境變數 `JOBS` 決定（預設 3）。
 - 每一組印出 `PASS` 或 `FAIL`，沒過的項目會列出來，最後一行是總結。
 - 全部通過會自動刪掉副本；有失敗會保留副本並印出位置，方便查原因。
+- `install`、`update` 兩組用假的電腦和假的下載內容，不會動到你真的軟體。`install` 會跳出安裝視窗自己按，不用理它；設環境變數 `FORGE_SHOTS=<資料夾>` 會存下每一頁的截圖。
 - 如果是**故意**改變某個行為（例如改了退件規則），測試也要跟著改，不然會顯示失敗。
