@@ -62,6 +62,17 @@ def how(x):
     return [o['how'] for o in x['options']]
 
 
+MINE = {'wait': 'start', 'click': '我要自己選'}              # 第一頁選「我要自己選」
+
+
+def looks(**kw):
+    """截圖時換成一般人會看到的位置（測試資料夾的路徑太長）；不截圖就不換"""
+    return [{'set': k, 'to': v} for k, v in kw.items()] if SHOTS else []
+
+
+HOME = {'dir': 'C:\\Users\\BAO\\iciici-forge', 'tools': 'C:\\Users\\BAO\\AppData\\Local\\iciici-forge\\tools'}
+
+
 def shot(name):
     return [{'shot': str(Path(SHOTS) / name)}] if SHOTS else []
 
@@ -91,15 +102,18 @@ def pc_none():
 
     # ---------- 官方安裝程式被關掉、補裝 ----------
     (none.d / 'cancel').write_text('')
-    rc, out = none.window([{'wait': 'choose', 'say': 1}, *shot('6-全部都沒有.png'), {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('7-全部都沒有-確認.png'), {'click': '開始'},
-                           {'wait': 'done|error', 'say': 1}, *shot('8-有一個沒裝成.png'), {'exit': 1}])
+    if SHOTS:
+        none.window([{'wait': 'start'}, *looks(**HOME), *shot('1-第一頁-什麼都沒有.png'), {'click': '我要自己選'}, *shot('5-我要自己選.png'), {'scroll': 1}, *shot('6-我要自己選-往下捲.png'), {'open': 'blender'}, *shot('7-選單.png'), {'close': 'blender'},
+                     {'pick': 'blender', 'how': 'full'}, {'click': '剩下的都用免安裝版'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('8-確認.png'), {'click': '取消'}])
+    rc, out = none.window([MINE, {'wait': 'choose', 'say': 1}, {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '剩下的都用免安裝版'}, {'click': '下一步'}, {'wait': 'confirm'}, {'click': '開始'},
+                           {'wait': 'done|error', 'say': 1}, *looks(root=HOME['dir'], tools=HOME['tools']), *shot('9-有一個沒裝成.png'), {'exit': 1}])
     sw = none.software(); tools = sw.get('tools', {})
     check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git、Claude Code 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'git': 'skip'}, (out, sw))
     check('Claude Code 沒有下載也沒有安裝', 'claude' not in tools and not (none.d / 'Home/.local').exists(), (sw, out))
     r = subprocess.run([str(none.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=none.app, capture_output=True, env=none.env)
     check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
     (none.d / 'cancel').unlink()
-    rc, out = none.window([{'wait': 'choose', 'say': 1}, {'pick': 'git', 'how': 'portable'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, {'wait': 'done|error', 'say': 1}, *shot('9-都裝好了.png'), {'exit': 1}])
+    rc, out = none.window([MINE, {'wait': 'choose', 'say': 1}, {'pick': 'git', 'how': 'portable'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, {'wait': 'done|error', 'say': 1}, {'exit': 1}])
     sw = none.software(); tools = sw.get('tools', {}); g = none.survey()['godot']
     check('上次下載的免安裝版，不會說成「你原本的」', g['title'] == '已經下載好，可以用' and g['options'][g['default']]['label'].startswith('用已經下載好的'), g)
     check('再執行一次就是補裝：上次選完整安裝的先幫忙選好，專案沒動', 'next=True' in out and tools.get('blender 5.3', {}).get('how') == 'full' and tools.get('git', {}).get('how') == 'portable' and (none.app / 'projects/try/TASK.md').is_file(), (out, sw))
@@ -115,7 +129,7 @@ def pc_some():
     check('Blender 版本不合：寫出有哪一版、需要哪一版，不會動它', r['blender']['state'] == 'old' and r['blender']['title'] == '你有 4.2.1，但這裡需要 5.3' and '不會動它，兩個版本可以一起放' in r['blender']['lines'] and r['blender']['default'] == -1, r['blender'])
     check('Git 有了：預設用原本的；Claude Code 有了：可以用，不用選', all(r[i]['state'] == 'ok' for i in ('git', 'claude')) and r['git']['options'][r['git']['default']]['how'] == 'own' and how(r['claude']) == [], (r['git'], r['claude']))
 
-    rc, out = some.window([{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'set': 'tools', 'to': str(some.app / 'tools')}, {'say': 1}, {'exit': 1}])
+    rc, out = some.window([MINE, {'wait': 'choose', 'click': '剩下的都用免安裝版'}, {'set': 'tools', 'to': str(some.app / 'tools')}, {'say': 1}, {'exit': 1}])
     check('免安裝版不能放在 iciici Forge 自己的資料夾裡，先說清楚', 'next=False' in out and '紅字那一欄要改一下' in out, out)
 
     # ---------- 記得上次選的 ----------
@@ -130,15 +144,18 @@ def pc_some():
     (some.d / 'Local' / 'iciici-forge' / 'software.json').unlink(); shutil.rmtree(some.d / 'X')
 
     # ---------- 安裝視窗：版本不合、只有一部分 ----------
-    rc, out = some.window([{'wait': 'choose', 'say': 1}, *shot('1-檢查結果.png'), {'open': 'blender'}, *shot('2-選安裝方式.png'), {'close': 'blender'}, {'boxes': 1}, {'tall': 640}, {'places': 1}, {'tall': 960}, {'more': 'git'}, {'boxes': 1}, {'close': 'git'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
-                           {'say': 1}, {'scroll': 1}, *shot('1-往下捲.png'), {'click': '下一步'}, {'wait': 'confirm', 'say': 1}, *shot('3-確認.png'), {'click': '取消'}])
-    check('視窗很矮也不用往下捲，就看得到會裝在哪、可以換', f'DRIVE 位置 dir 看得到=True {some.app}' in out and 'DRIVE 位置 tools 看得到=True' in out, out)
+    rc, out = some.window([{'wait': 'start', 'say': 1}, *looks(**HOME), *shot('2-第一頁-有一部分.png'), {'tall': 640}, {'places': 1}, {'tall': 960}, {'click': '我要自己選'}, {'click': '上一步'}, MINE, {'wait': 'choose', 'say': 1}, {'boxes': 1}, {'tall': 640}, {'places': 1}, {'tall': 960}, {'more': 'git'}, {'boxes': 1}, {'close': 'git'}, {'click': '下一步'}, {'pick': 'blender', 'how': 'full'}, {'pick': 'godot', 'how': 'portable'},
+                           {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'say': 1}, {'click': '取消'}])
+    seen = [x for x in out.splitlines() if x.startswith('DRIVE 位置 ')]
+    check('視窗很矮也不用往下捲，就看得到會裝在哪、可以換；第一頁連「幫我裝好」也看得到', len(seen) == 5 and all('看得到=True' in x for x in seen) and (SHOTS or f' dir 看得到=True {some.app}' in out), out)
+    first = next((x for x in out.splitlines() if x.startswith('DRIVE start')), '')
+    check('第一頁寫出會下載哪幾個、多大、哪些不用下載', '安裝 iciici Forge' in first and 'Blender 5.3.1、Godot 4.8，還有它自己要用的 Python、GUT' in first and 'MB，裝好後約佔' in first and first.endswith('| Claude Code、Git'), first)
     check('已經有的不顯示選單，按「想換別的…」才出現', 'DRIVE 選單 blender=Visible godot=Visible git=Collapsed' in out and 'DRIVE 選單 blender=Visible godot=Visible git=Visible' in out, out)
     check('沒選完不能按下一步，寫出還差哪個', '按不到「下一步」' in out and '還有 Blender、Godot 沒選' in out, out)
     check('選完就能到確認頁', 'DRIVE confirm' in out and '確認後才會開始下載' in out, out)
     check('按「開始」之前取消：什麼都沒裝，暫存的也刪了', rc == 0 and not some.app.exists() and not some.software() and not (some.d / 'Local' / 'iciici-forge' / 'tools').exists() and not some.left(), (rc, out))
 
-    rc, out = some.window([{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'pick': 'blender', 'how': 'full'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, *shot('4-正在安裝.png'), {'wait': 'done|error', 'say': 1}, *shot('5-完成.png'), {'exit': 1}])
+    rc, out = some.window([MINE, {'wait': 'choose', 'click': '剩下的都用免安裝版'}, {'pick': 'blender', 'how': 'full'}, {'say': 1}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}, {'wait': 'done|error', 'say': 1}, *looks(root=HOME['dir'], tools=HOME['tools']), *shot('10-全部都好了.png'), {'exit': 1}])
     sw = some.software(); tools = sw.get('tools', {})
     check('安裝：iciici Forge 裝好、檔案都在', rc == 0 and 'DRIVE done' in out and (some.app / '.venv/Scripts/python.exe').is_file() and photo(some.app) == photo(V1), out)
     check('完整安裝的 Blender：打開官方安裝程式，裝好後記住在哪裡', tools.get('blender 5.3', {}).get('how') == 'full' and 'Blender Foundation' in tools['blender 5.3']['path'] and sw['last']['blender'] == 'full', sw)
@@ -178,12 +195,14 @@ def pc_odd():
 
     # ---------- 不開視窗 ----------
     text = Pc('text'); text.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe')
-    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n3\n1\n\n\n\nn\n')
+    rc, out = text.run('-Text', '-Zip', ZIP, input='2\n\n9\n3\n1\n\n\n\nn\n')
     check('文字問答：問一樣的問題，輸入錯的會再問，Claude Code 不用選，最後不要就什麼都不裝', 'Blender：' in out and 'Claude Code：你之後自己安裝' in out and '桌面 app 不行' in out and '請輸入上面的數字' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
+    rc, out = text.run('-Text', '-Zip', ZIP, input='x\n\nn\n')
+    check('文字問答也能只按 Enter 就選「幫我裝好」，動手前會先列出來', '請輸入上面的數字' in out and f'裝在 {text.app}' in out and '免安裝版（下載' in out and '共下載約' in out and '你的電腦沒有任何改變' in out and not text.app.exists(), out)
     dl = text.d / '下載'; dl.mkdir()
     for f in ('install.bat', 'install.ps1'):
         shutil.copy(V1 / f, dl)
-    rc, out = text.run('-Text', '-Zip', ZIP, input='\n9\n3\n1\n\n\n\nn\n', script=dl / 'install.ps1')
+    rc, out = text.run('-Text', '-Zip', ZIP, input='2\n\n9\n3\n1\n\n\n\nn\n', script=dl / 'install.ps1')
     check('預設裝在使用者資料夾，跟 install.bat 放在哪裡沒有關係，也會說清楚', f'iciici Forge 會裝在 {text.app}（跟 install.bat 放在哪裡沒有關係）' in out and sorted(os.listdir(dl)) == ['install.bat', 'install.ps1'], out)
     d = tree('bat', '0.1.0'); (d / 'release.json').write_text(json.dumps(INFO), 'utf-8')
     (text.d / 'pc.json').write_text(json.dumps(text.pc), 'utf-8')
@@ -211,15 +230,29 @@ def kit(name, info):
     return d, z
 
 
+def pc_easy():
+    """只按「幫我裝好」的人"""
+    easy = Pc('easy'); old = easy.have('blender', '4.2.1', 'Program Files/Blender Foundation/Blender 4.2/blender.exe'); easy.have('git', '2.51.0', 'Program Files/Git/cmd/git.exe')
+    rc, out = easy.window([{'wait': 'start', 'set': 'dir', 'to': str(TMP / 'easy' / 'pc.json')}, {'click': '幫我裝好'}, {'exit': 1}])
+    check('換到不能裝的位置：按不到「幫我裝好」，沒有動手', '按不到「幫我裝好」' in out and not easy.software(), out)
+    rc, out = easy.window([{'wait': 'start', 'click': '幫我裝好'}, {'wait': 'work'}, *shot('3-正在安裝.png'), {'wait': 'done|error', 'say': 1}, *looks(root=HOME['dir'], tools=HOME['tools']), *shot('4-完成.png'), {'detail': 1}, *shot('4-完成-展開細節.png'), {'exit': 1}])
+    sw = easy.software(); hows = {k: v['how'] for k, v in sw.get('tools', {}).items()}
+    check('只按一下「幫我裝好」就裝好：有的用原本的，缺的用免安裝版', 'iciici Forge 裝好了，Claude Code 還沒有' in out and hows == {'blender 5.3': 'portable', 'godot 4.8': 'portable', 'git': 'own'} and photo(easy.app) == photo(V1), (out, sw))
+    check('原本版本不合的 Blender 沒有動，也沒有打開官方安裝程式', old.is_file() and not (easy.d / 'Program Files/Blender Foundation/Blender 5.3').exists(), out)
+    rc, out = easy.window([{'wait': 'start', 'say': 1}, {'exit': 1}])
+    first = next((x for x in out.splitlines() if x.startswith('DRIVE start')), '')
+    check('都有了再執行一次：只寫會下載 iciici Forge，不會再抓一次軟體', '| iciici Forge | 裝好後約佔 160 MB | Blender、Godot、Git' in first, first)
+
+
 def pc_fail():
     """下載失敗、取消到一半"""
     # ---------- 下載失敗、取消到一半 ----------
-    go = [{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}]
+    go = [{'wait': 'start', 'click': '幫我裝好'}]
     lost = Pc('lost'); gone = json.loads(json.dumps(INFO)); next(t for t in gone['tools'] if t['id'] == 'godot')['url'] = BASE + '/gone.zip'
     rc, out = lost.window([*go, {'wait': 'done|error', 'say': 1}, {'exit': 1}], kit=kit('gone', gone))
     check('某個軟體下載不到：說是哪一個，其他照裝', 'Godot、Claude Code 還沒有' in out and lost.app.joinpath('.venv').is_dir(), out)
     half = Pc('half'); bad = json.loads(json.dumps(INFO)); next(t for t in bad['tools'] if t['id'] == 'python')['sha256'] = '0' * 64
-    rc, out = half.window([*go, {'wait': 'done|error', 'say': 1}, *shot('10-沒有裝完.png'), {'exit': 1}], kit=kit('bad', bad))
+    rc, out = half.window([*go, {'wait': 'done|error', 'say': 1}, *shot('11-沒有裝完.png'), {'exit': 1}], kit=kit('bad', bad))
     check('裝到一半停掉：說原因，做到一半的刪掉', 'DRIVE error' in out and not half.app.exists() and not list((half.d / 'Local').rglob('.new-*')), out)
     rc, out = half.window([*go, {'wait': 'work'}, {'wait': 'work'}, {'wait': 'work', 'say': 1}, {'exit': 1}])
     left = half.left()
@@ -248,12 +281,19 @@ try:
     V1 = tree('v1', '0.1.0')
     zip_py = python_zip(); WEB['/python.zip'] = zip_py
     INFO = release_info('0.1.0', python={'url': BASE + '/python.zip', 'sha256': sha(zip_py), 'inside': 'tools', 'file': 'python.exe'})
+    if SHOTS:                                                       # 截圖要看得到真的大小和版本
+        INFO['version'] = json.loads((REAL / 'release.json').read_text('utf-8'))['version']
+        real = {t['id']: t for t in json.loads((REAL / 'release.json').read_text('utf-8'))['tools']}
+        for x in INFO['tools']:
+            x.update(version=x['version'] if x['id'] == 'python' else real[x['id']]['version'], mb=real[x['id']]['mb'], disk=real[x['id']]['disk'])
+            if x.get('full'):
+                x['full']['mb'] = real[x['id']]['full']['mb']
     (V1 / 'release.json').write_text(json.dumps(INFO), 'utf-8')
     ZIP = TMP / 'iciici-forge-0.1.0.zip'; ZIP.write_bytes(pack(V1))
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(1 if SHOTS else 3) as ex:              # 截圖是截螢幕，兩個視窗疊在一起會截到別人
-        list(ex.map(safe, (pc_some, pc_none, pc_odd, pc_fail)))
+        list(ex.map(safe, (pc_some, pc_none, pc_easy, pc_odd, pc_fail)))
     check('裝了這麼多次，使用者的環境變數跟一開始完全一樣', user_env() == before, '有變，內容不印出來')
 except Exception:
     import traceback

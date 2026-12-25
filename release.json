@@ -3,13 +3,13 @@
   "repo": "ivanivanpao/iciici-forge",
   "tools": [
     {
-      "id": "python", "name": "Python", "version": "3.10.11", "mb": 16, "disk": 45, "license": "PSF",
+      "id": "python", "name": "Python", "version": "3.10.11", "mb": 16, "disk": 44, "license": "PSF",
       "url": "https://api.nuget.org/v3-flatcontainer/python/3.10.11/python.3.10.11.nupkg",
       "sha256": "7c6f99b160a36a7e09492dfcff2b0a3a60bb5229ca44cdcc3ecb32871a6144d0",
       "inside": "tools", "file": "python.exe"
     },
     {
-      "id": "git", "name": "Git", "version": "2.56.1.2", "mb": 66, "disk": 421, "license": "GPL-2.0",
+      "id": "git", "name": "Git", "version": "2.56.1.2", "mb": 66, "disk": 444, "license": "GPL-2.0",
       "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe",
       "sha256": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391",
       "inside": "", "file": "cmd/git.exe",
@@ -23,7 +23,7 @@
       }
     },
     {
-      "id": "godot", "name": "Godot", "version": "4.8", "mb": 67, "disk": 160, "license": "MIT",
+      "id": "godot", "name": "Godot", "version": "4.8", "mb": 67, "disk": 153, "license": "MIT",
       "url": "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip",
       "sha256": "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001",
       "inside": "", "file": "Godot_v4.8-stable_win64_console.exe", "env": "GODOT", "accept": "^4\\.8(\\.\\d+)?\\.stable\\.(official|steam)",
@@ -32,7 +32,7 @@
       "only": "Godot 官方只有免安裝版，解壓縮就能用"
     },
     {
-      "id": "blender", "name": "Blender", "version": "5.3.1", "mb": 406, "disk": 1000, "license": "GPL-3.0",
+      "id": "blender", "name": "Blender", "version": "5.3.1", "mb": 406, "disk": 963, "license": "GPL-3.0",
       "url": "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip",
       "sha256_url": "https://download.blender.org/release/Blender5.3/blender-5.3.1.sha256",
       "inside": "blender-5.3.1-windows-x64", "file": "blender.exe", "env": "BLENDER", "accept": "^Blender 5\\.3\\.",
@@ -46,7 +46,7 @@
       }
     },
     {
-      "id": "gut", "name": "GUT", "version": "9.7.1", "mb": 1, "disk": 3, "license": "MIT",
+      "id": "gut", "name": "GUT", "version": "9.7.1", "mb": 1, "disk": 4, "license": "MIT",
       "url": "https://codeload.github.com/bitwes/Gut/zip/refs/tags/v9.7.1",
       "sha256": "14969aa46adc84aa08cdd21b9f6d1a64addd92ae60b36f02d0521ed305aa4086",
       "inside": "Gut-9.7.1/addons/gut", "file": "plugin.cfg", "env": "GUT_DIR", "folder": true, "accept": "^version=\"9\\.7\\.1\""
