@@ -1,8 +1,10 @@
 """安裝程式（install.ps1、install.bat）的測試：找電腦上的軟體、安裝視窗、文字問答、官方安裝程式、取消。
 每一種狀況都是一台「假的電腦」（一個資料夾），不連網，不碰這台電腦真的軟體。會跳出安裝視窗，不用理它。幾台假電腦同時測，約一分半
 設環境變數 FORGE_SHOTS=資料夾 就會把安裝視窗的截圖存到那裡"""
+import re
 from concurrent.futures import ThreadPoolExecutor
 from release_kit import *
+import update as U
 SHOTS = os.environ.get('FORGE_SHOTS')
 PS = [str(SYS / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']
 
@@ -162,7 +164,7 @@ def pc_odd():
     check('太舊的 Git 不能用', r['git']['state'] == 'old' and '2.28 以上' in r['git']['title'], r['git'])
     check('PATH 裡的 Claude Code 找得到', r['claude']['state'] == 'ok', r['claude'])
     odd.pc['env'] = {'GODOT': str(odd.have('godot', '4.8.1', 'E/godot.exe'))}
-    (odd.d / 'D/我的 Blender/blender.exe').write_bytes(b'x'); (odd.d / 'Lib/steamapps/common/Blender/blender.exe').unlink()
+    U.patient((odd.d / 'D/我的 Blender/blender.exe').write_bytes, b'x'); U.patient((odd.d / 'Lib/steamapps/common/Blender/blender.exe').unlink)      # 剛執行完的 .exe，Windows 會再握著一下
     r = odd.survey()
     check('原本設好的環境變數會讀，不用重設', r['godot']['state'] == 'ok' and r['godot']['found'][0]['from'] == 'env', r['godot'])
     check('檔案在、但是打不開：不當成可以用', r['blender']['state'] == 'old' and '打不開' in r['blender']['title'], r['blender'])
@@ -210,6 +212,15 @@ def pc_fail():
     rc, out = half.window([*go, {'wait': 'work'}, {'wait': 'work'}, {'wait': 'work', 'say': 1}, {'exit': 1}])
     left = half.left()
     check('途中關掉視窗：沒有留下半個安裝和暫存檔', 'DRIVE work' in out and not half.app.exists() and not left, (out, left))
+    # 上面那個要剛好碰到才會出錯，這裡直接做出來：要關的程式已經不在了、要刪的檔案正被別的程式開著
+    text = (V1 / 'install.ps1').read_text('utf-8-sig')
+    parts = [re.search(rf'(?ms)^( *)function {f}\b.*?^\1\}}', text)[0] for f in ('Remove-Tree', 'Stop-Child')]
+    held = TMP / 'held'; held.mkdir(); (held / 'a.txt').write_text('x', 'utf-8')
+    f = TMP / 'close.ps1'; f.write_text('\n'.join(["$ErrorActionPreference = 'Stop'", *parts,
+        "$s = @{ child = [pscustomobject]@{ HasExited = $false; Id = 999999 } }; $s.child | Add-Member ScriptMethod WaitForExit { $true }; Stop-Child",
+        f"$h = [IO.File]::Open('{held}\\a.txt', 'Open', 'Read', 'None'); Remove-Tree '{held}'; $h.Close(); Remove-Tree '{held}'; 'OK'"]), 'utf-8-sig')
+    r = subprocess.run([*PS, str(f)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    check('要關的程式剛好結束、暫存檔還被用著：安裝視窗不會當掉', r.stdout.strip() == b'OK' and not held.exists(), (r.stdout + r.stderr).decode('utf-8', 'replace'))
 
 
 def safe(f):

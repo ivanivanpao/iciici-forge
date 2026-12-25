@@ -251,7 +251,7 @@ try:
         api({'do': 'clean', 'name': str(fine.parent)}, 'software')
         x = next(x for x in s['old'] if x['title'] == 'Godot 4.8'); s = api({'do': 'clean', 'name': x['name']}, 'software')
         check('介面：清得掉舊版，自己裝的不會被清', fine.is_file() and not (TMP / 'tools' / 'godot-4.8').exists() and 'Godot 4.8' not in [x['title'] for x in s['old']], s)
-        fine.unlink(); s = api(path='software'); lost = {x['id']: x for x in s['soft']}['godot']
+        U.patient(fine.unlink); s = api(path='software'); lost = {x['id']: x for x in s['soft']}['godot']
         check('介面：軟體被搬走了，說得出原本在哪裡', lost['state'] == 'lost' and '別的位置' in lost['place'], lost)
         api({'do': 'set', 'id': 'godot', 'how': 'portable'}, 'software'); s = done()
         check('介面：重新安裝就好了', {x['id']: x['state'] for x in s['soft']}['godot'] == 'ok' and (TMP / 'tools' / 'godot-4.8').is_dir(), s)

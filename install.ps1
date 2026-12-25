@@ -274,8 +274,12 @@ function Get-Lack($plan, $survey) {
 }
 
 function Remove-Tree([string]$Path) {
-    # 用 rd 刪：Blender 有些檔案的路徑太長，Remove-Item 刪不掉
-    if ($Path -and (Test-Path -LiteralPath $Path)) { & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"\\?\$Path`"" 2>$null }
+    # 用 rd 刪：Blender 有些檔案的路徑太長，Remove-Item 刪不掉。剛關掉的程式可能還握著檔案，刪不掉就等一下再試
+    $ErrorActionPreference = 'Continue'         # 只管這個函式裡面：rd 印出錯誤的話，PowerShell 會當成整個程式出錯
+    for ($n = 0; $n -lt 8 -and $Path -and (Test-Path -LiteralPath $Path); $n++) {
+        if ($n) { Start-Sleep -Milliseconds 300 }
+        & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"\\?\$Path`"" 2>$null
+    }
 }
 
 # ---------- 動手 ----------
@@ -590,6 +594,7 @@ function Start-Window {
         $s.read = $s.child.StandardOutput.ReadLineAsync()
     }
     function Stop-Child {
+        $ErrorActionPreference = 'Continue'     # 裡面的小程式剛好自己結束時，taskkill 會印出錯誤，不能讓視窗跟著當掉
         if ($s.child -and -not $s.child.HasExited) { & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $s.child.Id 2>$null | Out-Null; [void]$s.child.WaitForExit(10000) }
         $s.child = $null
     }
