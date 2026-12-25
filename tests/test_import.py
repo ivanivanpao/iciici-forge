@@ -78,6 +78,10 @@ rc, out = orch('model', 'chair'); st, _ = last_run('model-chair-')
 check('匯入的模型一樣要過檢查：大小、縮放、材質、碰撞都通過', st['state'] == 'approved', (st, out[-900:]))
 rc, out = orch('release', 'chair')
 check('匯入的模型通過後可以發布，授權跟著走', rc == 0 and (PJ / 'models' / '_released' / 'chair' / 'model.glb').exists(), out[-400:])
+shutil.copy(PJ / 'models' / '_released' / 'chair' / 'model.glb', SRC / 'again (1) 100%.glb')
+d2 = add('again'); rc, out = orch('import', 'again', str(SRC / 'again (1) 100%.glb'), '--mine')
+check('匯入本來就有碰撞外形的檔案：直接用它，不算進材質和面數，也不會再加一個', rc == 0 and '補上灰色' not in out and '12 個三角形、1 種材質' in out and spec_of(d2)['contract']['collision'] is True
+      and blend_says(d2, "sum('convcolonly' in o.name for o in bpy.data.objects)") == '1', out[-900:])
 rc, out = orch('import', 'chair', str(SRC / 'chair.glb'), *CC, '--size', '2', '--replace')
 check('匯入：換掉時舊檔搬到 _old；你的規格不動，並提醒大小不同；要重新通過才能發布', rc == 0 and [f.read_bytes() for f in (d / '_old').glob('source-*.blend')] == [first] and spec_of(d) == s and '大小跟你在 spec.json 填的不同' in out
       and orch('release', 'chair')[0] != 0, out[-700:])

@@ -420,10 +420,10 @@ def swap(root, say):
     return kept
 
 
-def restore(root, file='journal.json'):
+def restore(root):
     """照日誌改回換之前的樣子。做到一半又被中斷也沒關係，再做一次結果一樣"""
     up = Path(root) / '.update'
-    undo = load(up / file)
+    undo = load(up / 'journal.json')
     if not undo:
         raise Stop('沒有可以改回去的版本')
     with zipfile.ZipFile(up / 'old' / 'files.zip') as z:
@@ -445,7 +445,7 @@ def restore(root, file='journal.json'):
     else:
         (up / 'installed.json').unlink(missing_ok=True)
     (up / 'ready.json').unlink(missing_ok=True)      # 準備好的那一份可能已經拆開用過，下次更新要重新準備
-    (up / file).unlink()
+    (up / 'journal.json').unlink()
     return undo['version']
 
 
@@ -541,7 +541,7 @@ def check(root=ROOT):
     """問 GitHub 最新的正式版，記下來並回傳。只送出這個請求，不含任何你的資料"""
     info = release(root)
     url = info.get('api') or f"https://api.github.com/repos/{info['repo']}/releases/latest"
-    d = load(STATE) or {}
+    d = {}
     try:
         r = json.loads(fetch(url))
         a = next((a for a in r['assets'] if re.fullmatch(r'iciici-forge-[\d.]+\.zip', a['name'])), None)
@@ -551,7 +551,7 @@ def check(root=ROOT):
                          'size': a['size'], 'sha256': str(a.get('digest') or '').removeprefix('sha256:')}, error='')
     except (OSError, ValueError, KeyError, TypeError) as e:
         d['error'] = '還沒有發布過任何版本' if '404' in str(e) else f'查不到新版（{e}）'
-    d['checked'] = time.time()
+    d = {**(load(STATE) or {}), **d, 'checked': time.time()}      # 查完才讀舊的紀錄：連線可能要半分鐘，這段時間你可能關掉了「每天自動看一次」
     save(STATE, d)
     return d
 
@@ -663,7 +663,8 @@ def change(action, root, then=''):
                     raise Stop('沒有上一版可以回去')
                 with no_jobs(root):
                     kept = keep_changed(root, installed(root)['files'], {}, say)
-                    v = restore(root, 'old/undo.json'); rmtree(up / 'old')
+                    patient(os.replace, up / 'old' / 'undo.json', up / 'journal.json')         # 從這裡開始，中斷了下次打開會照它繼續改完，不會留下新舊混在一起的檔案
+                    v = restore(root); rmtree(up / 'old')
                 text = f'已經從 v{was} 回到 v{v}'
         ok = True
     except Exception as e:

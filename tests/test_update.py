@@ -173,6 +173,9 @@ try:
     publish(v2, '0.2.0')
     d = U.check(app)
     check('找得到新版和說明', U.newer(app, d)['version'] == '0.2.0' and '改了' in d['latest']['notes'] and not d['error'], d)
+    real, U.fetch = U.fetch, lambda url: (U.save(U.STATE, {**(U.load(U.STATE) or {}), 'auto': False}), real(url))[1]
+    U.check(app); U.fetch = real
+    check('查新版的途中關掉「每天自動看一次」：查完還是關的', U.load(U.STATE).get('auto') is False, U.load(U.STATE)); U.save(U.STATE, {**U.load(U.STATE), 'auto': True})
     publish(v1, '0.1.0'); check('一樣的版本不算新版', U.newer(app, U.check(app)) is None and '最新版' in why(U.prepare, app))
 
     # ---------- 準備 ----------
@@ -242,6 +245,11 @@ try:
     check('新版用新的 Godot，舊的還留著', '4.9' in env['GODOT'] and (TMP / 'tools' / 'godot-4.8').is_dir())
 
     # ---------- 回到上一版 ----------
+    whole = TMP / 'whole'; shutil.copytree(app, whole, symlinks=True)
+    rc, out = run(whole, 'rollback', code='import os\nreal = U.put; k = [0]\ndef cut(*a):\n    k[0] += 1\n    if k[0] == 3: os._exit(9)\n    return real(*a)\nU.put = cut')
+    rc2, out2 = run(whole, 'repair')
+    check('回到上一版的途中斷電：下次打開會接著改完，不會新舊混在一起', rc == 9 and rc2 == 0 and photo(whole) == mine and U.installed(whole)['version'] == '0.1.0', (rc, rc2, out2[-900:]))
+    U.rmtree(whole)
     (game / 'TASK.md').write_text('更新後又改了', 'utf-8')
     rc, out = run(app, 'rollback')
     want = {**mine, 'projects/g/TASK.md': sha('更新後又改了'.encode())}

@@ -149,6 +149,13 @@ check('JSON 裡說沒登入（就算回傳碼是 0）→ 整個停下，不會�
 rc, out = orch('model', 'bigbox', '--dry-run', '--rounds', '1'); check('用量：乾跑沒有用量', last_run('model-bigbox-')[0]['usage'] == [] and '## 用量' not in (last_run('model-bigbox-')[1] / 'REPORT.md').read_text('utf-8'), out[-600:])
 check('模型比座標軸大也看得到方向：截圖裡有紅、綠、藍三條軸', min(seen) > 100, (seen, out[-600:]))
 
+
+# ---------- 途中出錯：留下原因和報告，不會永遠顯示「進行中」 ----------
+for err, want in (("PermissionError(13, '檔案被鎖住')", '檔案被鎖住'), ("ValueError('規格寫壞了')", '規格寫壞了')):
+    code = f"import sys; sys.path.insert(0, r'{SB}'); import orchestrator as O\ndef bad(*a, **k): raise {err}\nO.model_gate_guarded = bad; sys.argv = ['orchestrator.py', 'model', 'bigbox', '--rounds', '1']; sys.exit(O.main())"
+    r = subprocess.run([PY, '-c', code], cwd=SB, capture_output=True, text=True, encoding='utf-8', errors='replace', env=ENV, stdin=subprocess.DEVNULL); ust, uws = last_run('model-bigbox-')
+    check(f'途中{want}：狀態是出錯、寫明原因、有報告', ust['state'] == 'error' and want in ust['error'] and want in (uws / 'REPORT.md').read_text('utf-8') and 'Traceback' not in r.stderr, (ust, (r.stdout + r.stderr)[-600:]))
+
 # ---------- 檢視器給人看的畫面：展示、檢查兩種，按 Tab 切換 ----------
 import model_gate as MG
 glb = next((PJ / 'workspace').glob('model-bigbox-*/shots/r01/model.glb')); see = TMP / 'viewer'; see.mkdir()

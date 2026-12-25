@@ -77,4 +77,11 @@ st, wt_ = last_run('model-tower-')
 check('S1 檢查期間偷改驗收清單 → 還原，回饋寫明是哪個檔案', mcl.read_bytes() == mcl_before and 'model-checklist.md' in (wt_ / 'messages' / 'r01-feedback.md').read_text('utf-8'), out[-600:])
 check('S1 檢查期間偷改 → 每一輪都不算通過', st['state'] != 'approved' and len(st['history']) == 2 and not any(h['approved'] for h in st['history']), st)
 
+# 撤回再發布：版本號接著算
+one = add_model('verbox', spec_json('verbox', [-0.15] * 3, [0.15] * 3), box_py(0.3, 0.3, 0.3)); ver = []
+orch('model', 'verbox', '--rounds', '1')
+for _ in range(2):
+    rc, out = orch('release', 'verbox'); ver.append(O.released_info('verbox')['version']); orch('unrelease', 'verbox')
+check('撤回之後再發布：版本號接著算，不會有兩個不同的 v1', ver == [1, 2], (ver, out[-400:]))
+
 finish()

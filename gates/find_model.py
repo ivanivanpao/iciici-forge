@@ -9,7 +9,7 @@
 
 網站上的文字都是別人寫的：只當資料，放進網頁或檔案前要先整理（見 clean）。
 """
-import hashlib, html, json, re, urllib.error, urllib.request
+import hashlib, html, http.client, json, re, urllib.error, urllib.request
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 from itertools import zip_longest
@@ -57,11 +57,13 @@ def fetch(url, limit=20 * 1024 * 1024, timeout=30):
     req = urllib.request.Request(url, headers={'User-Agent': AGENT})
     try:
         with urllib.request.build_opener(SameSites).open(req, timeout=timeout) as r:
-            data = r.read(limit + 1)
+            data, size = r.read(limit + 1), int(r.headers.get('Content-Length') or 0)
     except urllib.error.HTTPError as e:
         raise ValueError(f'{urlparse(url).hostname} 回應 {e.code}' + ('（查太多次了，過一陣子再試）' if e.code == 429 else ''))
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:       # HTTPException：傳到一半斷線
         raise ValueError(f'連不上 {urlparse(url).hostname}：{getattr(e, "reason", None) or e}')
+    if len(data) < min(size, limit):
+        raise ValueError(f'{urlparse(url).hostname} 傳到一半就斷線了，請再試一次')
     if len(data) > limit:
         raise ValueError(f'{urlparse(url).hostname} 給的檔案太大，沒有下載')
     return data

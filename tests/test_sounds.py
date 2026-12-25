@@ -36,6 +36,14 @@ def wav(path, amp=0.5, sec=0.5, lead=0.0, hz=440):
         w.writeframes(bytes(2 * int(44100 * lead)) + b''.join(struct.pack('<h', int(max(-1, min(1, amp * math.sin(i * hz * 2 * math.pi / 44100))) * 32767)) for i in range(n)))
 
 
+# ---------- 小零件 ----------
+SND.mkdir()
+for e_ in ('.wav', '.ogg'):
+    (SND / f'dup{e_}').write_bytes(e_.encode())
+O.keep_old_sound('dup')
+check('換音檔：同名的 .wav 和 .ogg 都搬到 _old，不會蓋掉其中一個', not list(SND.glob('dup.*')) and sorted(f.read_bytes() for f in (SND / '_old').glob('dup-*')) == [b'.ogg', b'.wav'], list(SND.rglob('*')))
+rm(SND)
+
 # ---------- 沒加入的舊專案 ----------
 rc, out = orch('sound', 'list')
 check('沒加入音效的專案：說明怎麼加', rc == 3 and 'sound setup' in out, out)
@@ -81,6 +89,7 @@ check('授權資料沒填齊：不能發布，列出缺什麼', rc == 3 and '作
 # ---------- 合成 ----------
 check('同樣的種類和編號：一樣的檔案；不同編號：不同', all(synth.render(k, 1) == synth.render(k, 1) != synth.render(k, 2) for k in synth.RECIPES))
 rc, out = orch('sound', 'synth', 'jump', '--recipe', 'jump', '--seed', '2')
+check('沒寫是哪個音效：說要怎麼寫', '要寫是哪一個音效' in orch('sound', 'check')[1])
 check('合成：放進音檔、記下種類和編號，舊檔另外留著', rc == 0 and (SND / 'jump.wav').read_bytes() == synth.render('jump', 2) and items()[0]['source'] == {'type': 'synth', 'recipe': 'jump', 'seed': 2} and len(list((SND / '_old').iterdir())) == 1, out)
 bad = []
 for k in synth.RECIPES:

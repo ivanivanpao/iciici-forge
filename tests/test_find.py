@@ -1,5 +1,5 @@
 """找現成的模型（指令 find、介面、import --found）的測試。網站的回應都是這裡寫好的，不連網；AI 用假的 claude。需要 GODOT、BLENDER、Edge"""
-import contextlib, hashlib, io, urllib.parse, urllib.request
+import contextlib, hashlib, http.client, io, unittest.mock, urllib.parse, urllib.request
 from common import *
 
 O = load_orch()
@@ -87,6 +87,19 @@ for u in ('http://api.polyhaven.com/x', 'https://evil.example/x', 'https://api.p
     with contextlib.suppress(ValueError):
         real_fetch(u); bad.append(u)
 check('只連名單裡的網站，轉址也一樣', bad == [] and FM.SameSites().redirect_request.__func__ is not urllib.request.HTTPRedirectHandler.redirect_request, bad)
+
+
+class Reply(io.BytesIO):
+    headers = {'Content-Length': '100'}
+
+
+for body in (Reply(b'x' * 40), type('Cut', (Reply,), {'read': lambda self, n=-1: (_ for _ in ()).throw(http.client.IncompleteRead(b'x'))})()):
+    with unittest.mock.patch('urllib.request.OpenerDirector.open', return_value=body):
+        try:
+            res = real_fetch('https://api.polyhaven.com/x')
+        except ValueError as e:
+            res = str(e)
+    check('傳到一半斷線：說原因，不把半份資料當成完整的', 'api.polyhaven.com' in res, res) if isinstance(res, str) else check('傳到一半斷線：說原因，不把半份資料當成完整的', False, res)
 WEB['https://api.sketchfab.com/v3/search'] = ValueError('連不上 api.sketchfab.com'); WEB['https://quaternius.com/packs/props.html'] = b'changed'
 got, _, failed = FM.search(['barrel'])
 check('一個網站壞了，其他的照樣找', failed == {'sketchfab': '連不上 api.sketchfab.com'} and [c['name'] for c in got] == ['Barrel 01', 'Barrel Kit'], (failed, got))

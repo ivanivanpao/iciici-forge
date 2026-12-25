@@ -75,6 +75,11 @@ def scene_objects():
     return list(bpy.context.scene.objects)
 
 
+def is_hit(o):
+    """檔案裡本來就有的碰撞外形（例如從 Godot 專案或這套工具匯出的模型）：看不見，不算進大小、材質、面數"""
+    return o.name.split('.')[0].endswith(('-colonly', '-convcolonly'))
+
+
 def meshes():
     return [o for o in scene_objects() if o.type == 'MESH']
 
@@ -256,6 +261,8 @@ def points():
     bpy.context.view_layer.update()
     graph, parts = bpy.context.evaluated_depsgraph_get(), []
     for o in meshes():
+        if is_hit(o):
+            continue
         e = o.evaluated_get(graph); m = e.to_mesh()
         v = np.empty(len(m.vertices) * 3, 'f'); m.vertices.foreach_get('co', v)
         w = np.array(e.matrix_world)
@@ -295,7 +302,7 @@ def fit(v, moving):
 
 def fix_materials():
     """沒有材質的補上灰色；找不到的貼圖拿掉（不然會變成粉紅色）；貼圖收進檔案裡，太大的縮小"""
-    bare = [o for o in meshes() if not any(s.material for s in o.material_slots)]
+    bare = [o for o in meshes() if not is_hit(o) and not any(s.material for s in o.material_slots)]
     if bare:
         grey = bpy.data.materials.new('Imported-grey'); grey.use_nodes = True
         grey.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.5, .5, .5, 1)
@@ -349,7 +356,7 @@ def only_high():
     for a in bpy.data.armatures:
         a.pose_position = 'REST'
     for o in meshes():
-        if o.name.split('.')[0].endswith(('-colonly', '-convcolonly')):
+        if is_hit(o):
             bpy.data.objects.remove(o)
     if any(o.name.startswith(PREFIX) for o in meshes()):
         for o in meshes():
@@ -416,7 +423,12 @@ def main():
         result.write_text(json.dumps({'clips': clean_clips(), 'fps': round(rate(), 2), 'notes': notes}, ensure_ascii=False), 'utf-8')
         print('IMPORT_OK', flush=True)
         return 0
-    if not any(o.data.polygons for o in meshes()):
+    ready = [o for o in meshes() if is_hit(o)]
+    if ready and not opt.get('collision'):
+        for o in ready:
+            bpy.data.objects.remove(o)
+        ready = []
+    if not any(o.data.polygons for o in meshes() if not is_hit(o)):
         raise ValueError('這個檔案裡沒有模型（沒有任何面）')
     bones = sum(len(o.data.bones) for o in scene_objects() if o.type == 'ARMATURE')
     faces = opt.get('faces')
@@ -431,7 +443,7 @@ def main():
             bpy.data.actions.remove(a)
     fix_materials()
     v = fit(points(), moving)
-    visible = meshes()
+    visible = [o for o in meshes() if not is_hit(o)]
     count = lambda objects: sum(len(p.vertices) - 2 for o in objects for p in o.data.polygons)
     high = count(visible) if faces else 0
     if faces and high < opt['times'] * faces:
@@ -444,7 +456,11 @@ def main():
         low, colored = fewer.make(faces, opt['max_texture'], opt['max_high_distance'], opt['name'], notes)
         visible = [low]
         v = np.array([p.co for p in low.data.vertices])
-    hit = bool(opt.get('collision')) and not moving and not opt.get('ai') and add_collision(v)
+    hit = bool(ready) and not faces                          # 本來就有的直接用，不再加一個
+    if hit:
+        notes.append('檔案裡本來就有碰撞外形，直接用它')
+    else:
+        hit = bool(opt.get('collision')) and not moving and not opt.get('ai') and add_collision(v)
     r = {'min': [round(float(x), 4) for x in v.min(0)], 'max': [round(float(x), 4) for x in v.max(0)], 'meshes': len(visible),
          'triangles': count(visible), 'high': high, 'materials': len({s.material for o in visible for s in o.material_slots if s.material}),
          'images': [{'name': i.name, 'width': i.size[0], 'height': i.size[1]} for i in bpy.data.images if i.size[0] and (not faces or i in used(visible))], 'colored': colored,

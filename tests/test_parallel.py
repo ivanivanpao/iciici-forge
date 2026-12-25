@@ -243,6 +243,16 @@ two = wait_for(lambda: here('tower') and here('p2'), 90); time.sleep(2); third =
 go('tower', 'p2', 'p3'); rc, out = end(a); q, _ = last_run('queue-')
 check('S6 排隊同時做 2 個，第 3 個等前面空出來才開始', two and not third and rc == 0 and q['state'] == 'done' and [i['state'] for i in q['items']] == ['approved'] * 3, (two, third, q, out[-800:]))
 check('S6 排隊的輸出看得出是哪個模型', '[tower] ' in out and '[p3] ' in out and '同時最多做 2 個' in out, out[:600])
+reset('tower', 'p2'); a = start('model', *NAMES, '--rounds', '1', scenario='par'); assert wait_for(lambda: here('tower') and here('p2'), 90)
+other = SB / 'projects' / '.jobs' / 'other.json'; other.write_text(json.dumps({'project': 't', 'cmd': 'code', 'since': '昨天', 'pid': 1, 'started': 0, 'host': '另一台電腦'}, ensure_ascii=False), 'utf-8')
+go('tower', 'p2')
+try:
+    out = a.communicate(timeout=120)[0]
+except subprocess.TimeoutExpired:
+    kill(a); out = a.communicate()[0]
+other.unlink(); q, _ = last_run('queue-'); s = {i['name']: i['state'] for i in q['items']}
+check('排隊途中出現判斷不出來的登記（例如另一台電腦留下的）→ 停下並說要刪哪個檔案，不會一直重試', q['state'] == 'error' and 'other.json' in q['error'] and s['p3'] == 'not_started', (q, out[-900:]))
+orch('add-check', '收拾', '--model', 'p3')
 reset(); add_model('badq', spec_of('badq'))
 rc, out = orch('model', 'badq', *NAMES, '--rounds', '3', scenario='queue_login'); q, _ = last_run('queue-'); s = {i['name']: i['state'] for i in q['items']}
 check('S6 登入失效 → 所有工作都不再叫 AI，後面的不做', rc == 1 and q['state'] == 'error' and s['badq'] == 'error' and s['p2'] == s['p3'] == 'not_started' and '/login' in q['error'], (rc, q, out[-900:]))

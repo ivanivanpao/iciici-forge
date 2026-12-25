@@ -57,6 +57,22 @@ TASKS = [{'said': '字被擋住', 'type': 'checklist', 'text': '左上角的次�
          {'said': '塔太胖', 'type': 'model', 'model': 'tower', 'text': '塔身改窄。'},
          {'said': '怪怪的', 'type': 'question', 'text': '是指操作還是畫面？'}]
 
+check('大的數字照原樣寫，不變成 1.23457e+06', O.feedback_line({**scen('x', 1234567), 'text': '分數到 {min_count}'}) == '分數到 1234567', O.feedback_line(scen('x', 1234567)))
+
+# ---------- 寫到一半失敗要全部改回去 ----------
+was_ = snap(); new_ = GAME / 'acceptance' / 'new_one.gd'
+
+
+def broken():
+    raise OSError('硬碟滿了')
+
+
+try:
+    O.put_files({new_: 'extends RefCounted\n', GAME / 'shots.json': '{}'}, '測試', broken); why_ = ''
+except RuntimeError as e:
+    why_ = str(e)
+check('最後一步失敗：檔案和 commit 都改回去，遊戲資料夾沒有留下沒提交的修改', '已經全部改回去' in why_ and snap() == was_ and not new_.exists(), (why_, g('status', '--porcelain'), g('log', '--oneline')))
+
 # ---------- 格式 ----------
 known = (['press_key'], '- 舊的一條\n', ['tower'])
 bad = lambda *items: O.parse_feedback('```json\n' + json.dumps({'items': items}, ensure_ascii=False) + '\n```', *known)[1]

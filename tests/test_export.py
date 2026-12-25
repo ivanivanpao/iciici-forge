@@ -43,6 +43,12 @@ check('S5 匯出不會動到你的遊戲資料夾', not g('status', '--porcelain
 
 # ---------- 不需要範本的部分：只包遊戲內容，看裡面有什麼 ----------
 game = TMP / 'pack'; shutil.copytree(GAME, game, ignore=shutil.ignore_patterns('.git', '.godot', 'build')); O.CFG['uses_models'] = ['tower']; O.sync_contracts(game); O.sync_models(game)
+# 以前用過、後來從 uses_models 拿掉的模型，跟你自己放的素材
+add_model('oldone', spec_json('oldone', [-1] * 3, [1] * 3))
+for d_ in ('oldone', 'mine'):
+    shutil.copytree(game / 'assets' / 'models' / 'tower', game / 'assets' / 'models' / d_)
+O.drop_unused(game)
+check('匯出：已經沒有用到的模型不會跟著給出去，你自己放的還在', sorted(p.name for p in (game / 'assets' / 'models').iterdir() if p.is_dir()) == ['mine', 'tower'])
 
 
 def pack(out_name):

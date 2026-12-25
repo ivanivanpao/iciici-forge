@@ -565,14 +565,14 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
 <script>
 const TOKEN = '__TOKEN__';
 const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
-let OV = null, CUR_MODEL = null, CUR_RUN = null;
+let OV = null, CUR_MODEL = null, CUR_RUN = null, SHOWN = '';        // SHOWN：這一頁是哪個專案的內容
 
 // ---------- 小工具 ----------
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {headers: {'X-Token': TOKEN}} :
-    {method: 'POST', headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    {method: 'POST', headers: {'X-Token': TOKEN, 'X-Project': SHOWN, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({error: '伺服器回應格式錯誤'}));
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
@@ -778,6 +778,12 @@ async function loadOverview() {
     $('ov-error').innerHTML = '<div class="notice">還沒有專案。一個遊戲一個專案：按上方「＋ 新增專案」建立第一個，其他頁面才能使用。</div>';
     return;
   }
+  if (SHOWN && SHOWN !== OV.project) {                  // 別的視窗或指令換了專案：編輯框裡還是原本那個專案的內容，不能混在一起
+    $('ov-body').hidden = true;
+    $('ov-error').innerHTML = `<div class="notice bad">目前專案已經在別的地方換成 ${esc(OV.project)}，這一頁還是 ${esc(SHOWN)} 的內容。沒存的內容請先複製起來，再 <button class="b" onclick="location.reload()">重新整理</button>，或在上方選單切回 ${esc(SHOWN)}。</div>`;
+    return;
+  }
+  SHOWN = OV.project;
   $('ov-error').innerHTML = '';
   $('ov-flow').innerHTML = flowStrip(OV);
   $('ov-next').innerHTML = nextSteps(OV);
@@ -1126,7 +1132,7 @@ async function uploadImport() {
   const files = IMP; let batch = '';
   for (const [n, f] of files.entries()) {
     $('i-msg').textContent = `讀取檔案 ${n + 1}／${files.length}…`;
-    const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${batch}`, {method: 'POST', headers: {'X-Token': TOKEN}, body: f}), j = await r.json();
+    const r = await fetch(`/api/import/upload?name=${encodeURIComponent(f.name)}&batch=${batch}`, {method: 'POST', headers: {'X-Token': TOKEN, 'X-Project': SHOWN}, body: f}), j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
     batch = j.batch;
   }

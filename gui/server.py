@@ -33,6 +33,7 @@ TOKEN = secrets.token_urlsafe(24)
 START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
 BRAND = {'logo.png': 'image/png', 'icon.png': 'image/png', 'intro.mp4': 'video/mp4'}       # gui/brand/ 裡提供給網頁的檔案
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')     # 模型名稱：英數字、底線、連字號
+SWITCH, LOADED = threading.RLock(), None                       # 切換目前專案時用的鎖、上次讀進來的 orchestrator.py 的時間（見 orch）
 ALLOWED_HOSTS = set()                                          # 啟動後依實際埠號填入
 
 
@@ -40,12 +41,14 @@ ALLOWED_HOSTS = set()                                          # 啟動後依實
 # 介面所有頁面都針對「目前專案」（projects/.current）；切換專案就是改這個檔案，跟指令 use 一樣
 def orch(reload=False):
     """匯入協調器並切到目前專案。reload：重讀程式與設定（總覽用，才會拿到最新狀態）"""
+    global LOADED
     import orchestrator as O
-    if reload:
-        O = importlib.reload(O)
-    cur = O.current_project()
-    if cur:
-        O.set_project(cur)
+    with SWITCH:                                                # 網頁會同時送好幾個要求，一個一個切，才不會讀到切到一半的狀態
+        if reload and LOADED != (LOADED := (ROOT / 'orchestrator.py').stat().st_mtime_ns):      # 程式有換過才重讀
+            O = importlib.reload(O)
+        cur = O.current_project()
+        if cur:
+            O.set_project(cur)
     return O
 
 
@@ -142,8 +145,8 @@ def write_text(p, text):
     """保留網頁送來的換行（\\n），不轉成 Windows 的 \\r\\n，避免整份檔案在 git 裡變成大量差異"""
     p.parent.mkdir(parents=True, exist_ok=True)
     import orchestrator as O
-    with O.user_write(p), open(p, 'w', encoding='utf-8', newline='') as f:      # user_write：同時跑多個工作時，讓它們知道這是你改的，不要還原；工作正在用的規格和清單會擋下
-        f.write(text)
+    with O.user_write(p):                    # user_write：同時跑多個工作時，讓它們知道這是你改的，不要還原；工作正在用的規格和清單會擋下
+        O.swap_in(p, text.encode('utf-8'))
 
 
 def raw_cfg():
@@ -354,7 +357,7 @@ def start_import(b):
     size = float(b['size']) if b.get('size') not in (None, '') else None
     if size is not None and not 0.001 <= size <= 1000:
         raise ValueError('大小要在 0.001 到 1000 公尺之間')
-    if O.max_jobs() == 1 and job_running():                    # 先看能不能開始，才不會建了模型卻沒有匯入
+    if O.max_jobs() == 1 and (job_running() or O.busy_note()):  # 先看能不能開始（終端機開的工作也算），才不會建了模型卻沒有匯入
         raise RuntimeError('有工作正在跑，等它結束再匯入')
     if name in model_names():
         if not b.get('replace'):
@@ -606,7 +609,7 @@ def start_job(args, label, names=(), after=None):
             O.check_free(needs['resources'], needs.get('counted', True) and args[0] != 'lab')
         full = with_project(args)
         jid = secrets.token_hex(4)
-        p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT,
+        p = subprocess.Popen([sys.executable, str(ROOT / 'orchestrator.py'), *full], cwd=ROOT, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=jid))
         Leash(p)                             # 介面被強制結束或當掉時，系統會一起結束這個工作，不會留在背景（受保護的檔案下次開始工作時還原）。不用放手：工作自己結束就沒事了
         job = {'id': jid, 'proc': p, 'cmd': f'{label}（專案 {full[-1]}）', 'view': view, 'log': [], 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'ended': None, 'rc': None}
@@ -1155,6 +1158,11 @@ class H(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         try:
+            shown = self.headers.get('X-Project')        # 網頁上顯示的是哪個專案。別的視窗或指令換過專案時，不能把這一頁的內容存進另一個專案
+            if shown and u.path not in ('/api/project/use', '/api/project/new', '/api/job/stop', '/api/update'):
+                import orchestrator as O
+                if shown != O.current_project():
+                    raise ValueError(f'目前專案已經換成 {O.current_project()}，這一頁還是 {shown} 的內容，所以沒有執行。要繼續做 {shown}，請先在上方選單切回來；沒存的內容請先複製起來')
             if u.path == '/api/import/upload':           # 模型檔可能很大：內容是檔案本身，不是 JSON
                 pdir(); q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 return self._send(200, receive_import(q.get('batch'), q.get('name', ''), int(self.headers.get('Content-Length') or 0), self.rfile))

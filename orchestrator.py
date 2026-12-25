@@ -169,7 +169,8 @@ def use_project(name):
 
 
 # 目前專案的路徑與設定：由 set_project() 設定；還沒有任何專案時都是 None
-P = PNAME = CFG = PROJECT = HOME = MODELS = RELEASED = WS = None       # PNAME 專案名稱、P 專案資料夾、PROJECT 遊戲資料夾、WS 執行紀錄
+# PNAME 專案名稱、P 專案資料夾、PROJECT 遊戲資料夾、WS 執行紀錄。介面會重新載入這個檔案，沿用原本的值：不然同一時間的另一個要求（存檔、開始工作）會剛好讀到空的
+P, PNAME, CFG, PROJECT, HOME, MODELS, RELEASED, WS = map(globals().get, ('P', 'PNAME', 'CFG', 'PROJECT', 'HOME', 'MODELS', 'RELEASED', 'WS'))
 CREATED = []                # 切換到專案時，從範本補上的檔案
 
 
@@ -475,7 +476,7 @@ class Protect:
 
 def keep_copy(p, keep):
     """還原之前，把現在的版本另存一份：萬一那是你自己改的，還拿得回來"""
-    k = keep / rel(p).replace(':', '')               # 工具資料夾外面的檔案是完整路徑，去掉磁碟機的冒號
+    k = keep / rel(p).replace(':', '').lstrip('/')   # 工具資料夾外面的檔案是完整路徑，去掉磁碟機的冒號（和 Linux 開頭的斜線），才會存進 keep
     k.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(p, k)
 
@@ -807,12 +808,23 @@ def user_write(*paths):
             yield
 
 
-def write_json(path, data):
-    """寫紀錄檔：先寫到旁邊再換上去，別的程式（介面、排隊）不會讀到寫了一半的內容"""
-    tmp = path.with_name(path.name + '.tmp')
-    with own_write(path):
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf-8')
+def swap_in(path, data):
+    """先寫到旁邊再換上去：別的程式不會讀到寫了一半的內容，寫到一半斷電、硬碟滿了，原本的檔案也還在"""
+    path = Path(os.path.realpath(path)); tmp = path.with_name(path.name + '.tmp')
+    try:
+        tmp.write_bytes(data)
         patient(lambda: os.replace(tmp, path))   # 別的程式可能正好在讀
+    except PermissionError:                      # 別的程式一直開著它（例如編輯器）：換不掉，但通常還可以直接寫
+        path.write_bytes(data)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+
+
+def write_json(path, data):
+    """寫紀錄檔（見 swap_in）"""
+    with own_write(path):
+        swap_in(path, json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'))
 
 
 def base_skip():
@@ -1758,11 +1770,13 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
 
     def bring_back():
         """把 AI 在副本裡做的搬回專案。你在途中自己改過的話不覆蓋，回傳 False"""
+        nonlocal home_sha
         if src == home_src or not src.exists():
             return True
         with own_write(home_src):
             if (sha256(home_src) if home_src.exists() else None) == home_sha:
                 shutil.copyfile(src, home_src)
+                home_sha = sha256(home_src)         # 外形通過後先停下來的話，結束時還會再搬一次：不能把自己剛搬的當成是你改的
                 return True
         status['state'], status['conflict'] = 'error', True
         status['error'] = (f'你在工作途中改了 models/{name}/{src.name}，所以沒有用 AI 的版本覆蓋。'
@@ -1944,6 +1958,13 @@ def make_model(name, max_rounds, dry, started=lambda run: None):
     except Unavailable as e:                   # 沒登入、額度用完：再跑也沒用，停下來（受保護的檔案已經還原）
         status['state'] = 'error'; status['error'] = str(e)
         log('停下：', e)
+    except (ValueError, KeyError) as e:        # 途中把規格、設定改壞了：只有這個模型的問題，排隊的照樣做下一個
+        if bring_back():
+            status.update(state='error', conflict=True, error=f'工作途中，這個模型的規格或設定讀不懂了：{type(e).__name__}: {e}')
+            log('停下：', status['error'])
+    except (OSError, RuntimeError) as e:       # 檔案被別的程式鎖住、硬碟滿了：說明原因、留下報告，不要停在「進行中」
+        status['state'] = 'error'; status['error'] = f'{type(e).__name__}: {e}' if isinstance(e, OSError) else str(e)
+        log('出錯停止：', status['error'])
     drop_temp(self_dir)
     if not status.get('conflict'):
         bring_back()
@@ -2173,7 +2194,7 @@ def queue_parallel(ws, q, max_rounds, dry):
                     continue
                 item['state'] = 'running'
                 cmd = [sys.executable, str(ROOT / 'orchestrator.py'), 'model', item['name'], '--project', PNAME, *(['--rounds', str(max_rounds)] if max_rounds else []), *(['--dry-run'] if dry else [])]
-                p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
                                      env=dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1', FLOW_RESULT=str(ws / f"{item['name']}.result.json")))
                 leash = Leash(p)                       # 排隊的程式被強制結束時，它開的這些也一起結束
                 t = threading.Thread(target=pump, args=(item['name'], p), daemon=True); t.start()
@@ -2187,7 +2208,11 @@ def queue_parallel(ws, q, max_rounds, dry):
                 t.join(5); leash.close(); del running[name]
                 if p.returncode == 4:                  # 別的工作佔滿了，或正在做同一個模型：等一下再試
                     item['state'], wait_until = 'waiting', time.time() + 5
-                    if name not in told:
+                    with lock_mutex():
+                        lost = next((f'{who}。確定沒有的話，請自己刪掉 {rel(f)} 再試一次' for state, who, _, f in list_jobs() if state == 'unknown'), '')
+                    if lost:                           # 要你處理才會好，等再久都一樣：不能一直重試，看起來像停住
+                        q['error'] = q.get('error') or f'判斷不出有沒有工作在跑，所以不開始：{lost}'
+                    elif name not in told:
                         told.add(name); log(f'{name} 現在還不能開始（見上面的說明），等一下會再試')
                     continue
                 res = read_result(item)
@@ -2248,6 +2273,15 @@ def released_info(name):
     return json.loads(f.read_text('utf-8')) if f.exists() else None
 
 
+def last_version(name):
+    """發布過的最大版本號，撤回的也算：撤回再發布不能又從 v1 開始，不然兩個不同的模型都叫 v1"""
+    seen = [released_info(name) or {}]
+    for l in read(RELEASED / name / 'history.jsonl').splitlines():
+        with contextlib.suppress(ValueError):
+            seen.append(json.loads(l))
+    return max(x.get('version', 0) for x in seen)
+
+
 def cmd_release(args):
     name = args.name
     d = model_dir(name)
@@ -2275,9 +2309,8 @@ def cmd_release(args):
     glb_file = WS / f"model-{name}-{st['run_id']}" / glb['file']
     if not glb_file.exists() or sha256(glb_file) != glb['sha256']:
         sys.exit(f'審查過的模型檔（{rel(glb_file)}）不見了或被改過，不能發布。請重新跑一次 model 迴圈。')
-    prev = released_info(name)
-    ver = (prev['version'] + 1) if prev else 1
     out = RELEASED / name; out.mkdir(parents=True, exist_ok=True)
+    ver = last_version(name) + 1
     stats = json.loads(read(glb_file.parent / 'gate-result.json'))['stats']
     info = {'name': name, 'version': ver, 'sha256': glb['sha256'], 'source': src.name, 'source_sha256': st['source_sha'], 'spec_sha256': sha256(d / 'spec.json'),
             'released_at': datetime.datetime.now().isoformat(timespec='seconds'), 'approved_run': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'stats': stats}
@@ -2437,6 +2470,15 @@ def sync_models(game):
         imp = dst / 'model.glb.import'
         if has_images(RELEASED / m / 'model.glb') and not images_inside(imp):       # 沒有圖片的模型不用管，舊遊戲的檔案不會變
             imp.write_text(GLB_IMPORT, 'utf-8', newline='\n')
+
+
+def drop_unused(game):
+    """匯出用的副本：以前用過、現在不在 uses_models 的模型拿掉。不然它會跟著給出去，CREDITS.txt 卻沒有它的來源和授權。只拿掉這個專案做過的模型，你自己放的素材不動"""
+    gone = [d for d in sorted((Path(game) / 'assets' / 'models').iterdir()) if d.is_dir() and d.name not in CFG.get('uses_models', []) and (MODELS / d.name / 'spec.json').is_file()]
+    for d in gone:
+        shutil.rmtree(d)
+    if gone:
+        log(f"遊戲已經沒有用到的模型，沒有包進去：{'、'.join(d.name for d in gone)}")
 
 
 def has_images(glb):
@@ -2730,6 +2772,8 @@ def cmd_sound(args):
             raise ValueError('這個專案還沒有音效功能。先執行 sound setup（或介面的「音效」頁按「加入音效功能」）')
         if args.action in ('synth', 'check', 'release'):
             s = next((s for s in sound_list() if s['name'] == args.name), None)
+            if not args.name:
+                raise ValueError(f'要寫是哪一個音效，例如 sound {args.action} jump')
             if not s:
                 raise ValueError(f'清單裡沒有音效 {args.name}。先加進 sounds/sounds.json（或介面的「音效」頁）')
             return {'synth': sound_synth, 'check': sound_check, 'release': sound_release}[args.action](s, args)
@@ -3213,8 +3257,7 @@ def sound_show():
 
 def keep_old_sound(name):
     """要換音檔了：舊的搬到 sounds/_old/，不刪除"""
-    f = sound_audio(name)
-    if f:
+    while f := sound_audio(name):                          # 同一個名稱可能同時有 .wav 和 .ogg：只搬一個的話，另一個會被蓋掉或又被拿來用
         d = P / 'sounds' / '_old'; d.mkdir(exist_ok=True)
         dst = d / f'{name}-{datetime.datetime.now():%Y%m%d-%H%M%S-%f}{f.suffix}'
         with own_write(f, dst):
@@ -3810,7 +3853,7 @@ def game_flow(kind, args):
                 break
         else:
             status['state'] = 'max_rounds'
-    except (RuntimeError, ValueError, KeyError) as e:      # git 出錯，或途中把規格改壞了：停下來，不讓 AI 繼續改
+    except (RuntimeError, ValueError, KeyError, OSError) as e:      # git 出錯、途中把規格改壞了、檔案被鎖住：停下來，不讓 AI 繼續改
         status['state'] = 'error'; status['error'] = f'{type(e).__name__}: {e}' if not isinstance(e, RuntimeError) else str(e)
         log('出錯停止：', e)
     finally:
@@ -3968,7 +4011,7 @@ def cmd_export(args):
                 shutil.copyfile(PROJECT / f, game / f)
         if not (game / 'export_presets.cfg').exists():
             shutil.copyfile(TEMPLATES / 'game' / 'export_presets.cfg', game / 'export_presets.cfg')
-        sync_contracts(game); sync_models(game); sync_sounds(game)
+        sync_contracts(game); sync_models(game); sync_sounds(game); drop_unused(game)
         log('匯出並開一次執行檔（會跳出遊戲視窗，幾秒後自動關閉）…')
         rc, o = sh([sys.executable, str(ROOT / 'gates' / 'export_gate.py'), '--game', str(game), '--out', str(ws), '--name', PNAME, *(['--sounds'] if sounds_on() else [])], ROOT, gate_wait(CFG['gate_timeout_sec']), tool_env())
         f = ws / 'export-result.json'
@@ -3985,7 +4028,7 @@ def cmd_export(args):
         dst.mkdir(parents=True)
         shutil.move(ws / res['file'], dst / res['file'])
         (dst / 'CREDITS.txt').write_text(credit, 'utf-8')
-    except RuntimeError as e:
+    except (RuntimeError, OSError) as e:
         print(f'匯出失敗：{e}')
         return 1
     finally:
@@ -4281,7 +4324,7 @@ def scenario_code(it):
 
 def feedback_line(it):
     """給人看的一句話，數字已經填進去"""
-    v = {p['name']: f"{p['value']:g}" for p in it.get('params', [])}
+    v = {p['name']: f"{p['value']:.10g}" for p in it.get('params', [])}         # .10g：1234567 不要變成 1.23457e+06
     return re.sub(r'\{(\w+)\}', lambda m: v.get(m[1], m[0]), it['text'])
 
 
@@ -4476,6 +4519,7 @@ def put_files(new, msg, after=None):
     """一次寫好幾個你的檔案 {檔案: 內容}，在遊戲資料夾裡的順便 commit（只有這幾個）。after：最後一步。途中任何一步失敗就全部改回去"""
     was = {f: f.read_bytes() if f.exists() else None for f in new}
     tracked = [str(f) for f in new if inside(f, PROJECT)]
+    has, head = git('rev-parse', '-q', '--verify', 'HEAD') if tracked else (1, '')      # 新專案可能還沒有任何 commit
     try:
         with user_write(*new):
             for f, text in new.items():
@@ -4488,9 +4532,11 @@ def put_files(new, msg, after=None):
             after()
     except BaseException as e:
         if tracked:
+            git(*(('reset', '-q', '--soft', head.strip()) if has == 0 else ('update-ref', '-d', 'HEAD')))            # 已經 commit 了的話也要退回去；--soft 只動這個 commit，其他檔案不會變
             git('reset', '-q', '--', *tracked)
-        for f, b in was.items():
-            f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
+        with own_write(*new):
+            for f, b in was.items():
+                f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
         raise RuntimeError(f'寫到一半失敗，已經全部改回去：{e}') if isinstance(e, Exception) else e
 
 

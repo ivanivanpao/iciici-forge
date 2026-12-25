@@ -46,6 +46,7 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   const real = api; let slow = true; window.api = api = async (p, b) => { const x = await real(p, b); if (slow && p.includes('spec.md')) await new Promise(s => setTimeout(s, 600)); return x; };
   const tab = t => [...document.querySelectorAll('#m-editor .tabs button')].find(b => b.textContent.startsWith(t)), ed = () => document.querySelector('#m-editor textarea').value;
   tab('spec.md').click(); tab('checklist.md').click(); await new Promise(s => setTimeout(s, 1500)); r.race = ed(); slow = false;
+  SHOWN = 'other'; await loadOverview(); r.moved = [$('ov-error').textContent, $('ov-body').hidden]; SHOWN = ''; await loadOverview();
   r.md = md('1. 甲\\n2. 乙\\n\\n3. 丙\\n\\n- 丁');
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
@@ -99,6 +100,41 @@ try:
     code_, c_ = api('/api/config')
     check('#14 介面的設定頁拿到的是合併後的設定（少的項目有預設值）', code_ == 200 and c_.get('model_viewport') == TPL_CFG['model_viewport'], c_)
     rm(PJ / 'agents.local')
+
+    # 網頁會同時送好幾個要求（畫面自動更新時你正好按存檔）
+    from concurrent.futures import ThreadPoolExecutor
+    until = time.time() + 6; odd_ = []
+    def hammer(k):
+        n = 0
+        while time.time() < until:
+            n += 1
+            c, r = api('/api/overview') if k % 2 else api('/api/file', {'path': 'models/box/human-feedback.md', 'content': f'{k}-{n}\n' * 2000}) if k % 4 else api('/api/config', {'changes': {'max_rounds': 3}})
+            if c != 200 or k % 2 and (r.get('error') or not r.get('models')):
+                odd_.append((k, c, r and r.get('error')))
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(hammer, range(6)))
+    check('總覽更新的同時存檔、改設定：都成功，不會讀到一半', not odd_, (len(odd_), odd_[:3]))
+    (PJ / 'models' / 'box' / 'human-feedback.md').unlink()
+
+    # 終端機有工作在跑時匯入：先說不能開始，不會留下一個空的模型
+    up_ = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/api/import/upload?name=a.glb&batch=', b'glTF', {'X-Token': token}))
+    with O.JobLock('model x', 't'):
+        code_, _ = api('/api/import', {'name': 'toosoon', 'batch': json.loads(up_.read())['batch'], 'file': 'a.glb', 'mine': True})
+    check('終端機有工作在跑時從介面匯入：擋下，沒有先建好模型', code_ == 400 and not (PJ / 'models' / 'toosoon').exists(), code_)
+
+    # 開著兩個視窗，另一個視窗換了專案：這一頁的內容不能存進別的專案
+    t2 = SB / 'projects' / 't2'; t2.mkdir(); shutil.copy(CFG_FILE, t2); (t2 / 'TASK.md').write_text('# 乙的任務', 'utf-8')
+    (SB / 'projects' / '.current').write_text('t2', 'utf-8')
+    def from_page(path, body):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}{path}', json.dumps(body).encode(), {'X-Token': token, 'X-Project': 't'})).status, ''
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())['error']
+    no_ = [from_page(*x) for x in (('/api/file', {'path': 'TASK.md', 'content': '# 甲的任務'}), ('/api/config', {'changes': {'max_rounds': 9}}), ('/api/cmd', {'cmd': 'gates'}))]
+    back_ = from_page('/api/project/use', {'name': 't'})
+    check('別的視窗換了專案：舊的那一頁不能存檔、改設定、開始工作，並說原因；選單照樣切得回來', all(c == 400 and '換成 t2' in e for c, e in no_) and (t2 / 'TASK.md').read_text('utf-8') == '# 乙的任務'
+          and (t2 / 'flow.config.json').read_bytes() == CFG_FILE.read_bytes() and back_[0] == 200 and from_page('/api/config', {'changes': {'max_rounds': cfg['max_rounds']}})[0] == 200, (no_, back_))
+    rm(t2)
 
     # #22 介面存設定：只寫入改過的項目，你檔案裡沒寫的項目（model_viewport、models.model_code）繼續用工具的預設值
     raw_before = (PJ / 'flow.config.json').read_text('utf-8')
@@ -274,6 +310,7 @@ try:
     r = json.loads(html_.unescape(m_[1])) if m_ else {}
     check('S4 網頁打得開、沒有任何錯誤', r and r['errors'] == [], r.get('errors') if r else dom[-1500:])
     r = r or dict.fromkeys(('srcNames', 'srcLicense', 'noInputs', 'srcKept', 'srcSaved', 'tabs', 'env', 'stages', 'model', 'boxHead', 'manualHead', 'manualFiles', 'code', 'run', 'order', 'pick', 'queue', 'settings'), '')
+    check('專案在別的地方換掉了：這一頁說清楚是哪個專案的內容，並請你重新整理', r and '還是 other 的內容' in r['moved'][0] and '重新整理' in r['moved'][0] and r['moved'][1] is True, r.get('moved'))
     check('啟動動畫：打開就播，點一下就進主畫面；設定頁可以關，預設開', r.get('intro') == [True, True] and r.get('introGone') is True and r.get('introOff') == 'off', {k: r.get(k) for k in ('intro', 'introGone', 'introOff')})
     check('#23 介面的模型卡片從 data- 屬性讀名稱，點了照常選到模型', r['model'] == 'box', r['model'])
     check('素材的欄位：一個檔案一組；換到別的模型再回來，沒存的修改還在；存檔後可以開工', r['srcNames'] == ['wood.png'] and r['srcLicense'] == '' and r['noInputs'] is True and r['srcKept'] == 'CC0' and r['srcSaved'] and r['srcSaved']['problems'] == []
