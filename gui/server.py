@@ -31,7 +31,7 @@ import update
 
 TOKEN = secrets.token_urlsafe(24)
 START = secrets.token_hex(8)                                    # 這次啟動的編號：網頁靠它判斷啟動動畫播過了沒
-BRAND = {'logo.png': 'image/png', 'icon.png': 'image/png', 'intro.mp4': 'video/mp4'}       # gui/brand/ 裡提供給網頁的檔案
+BRAND = {'logo.png': 'image/png', 'icon.png': 'image/png', 'intro.mp4': 'video/mp4', 'oxanium.woff2': 'font/woff2'}       # gui/brand/ 裡提供給網頁的檔案
 NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$')     # 模型名稱：英數字、底線、連字號
 SWITCH, LOADED = threading.RLock(), None                       # 切換目前專案時用的鎖、上次讀進來的 orchestrator.py 的時間（見 orch）
 ALLOWED_HOSTS = set()                                          # 啟動後依實際埠號填入

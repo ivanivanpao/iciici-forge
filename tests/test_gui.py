@@ -69,7 +69,7 @@ try:
         except urllib.error.HTTPError as e:
             return e.code, None
     check('#4 執行紀錄裡的網頁檔不會被提供出去；報告照常看得到', http_status('/ws/lab/t.html')[0] == 404 and http_status('/ws/lab/t.md')[0] == 200, http_status('/ws/lab/t.html'))
-    check('logo、啟動動畫：網頁拿得到；資料夾裡的其他檔案、外面的檔案拿不到', [http_status(f'/brand/{f}', token_q=False) for f in ('logo.png', 'icon.png', 'intro.mp4')] == [(200, 'image/png'), (200, 'image/png'), (200, 'video/mp4')]
+    check('logo、啟動動畫、字型：網頁拿得到；資料夾裡的其他檔案、外面的檔案拿不到', [http_status(f'/brand/{f}', token_q=False) for f in ('logo.png', 'icon.png', 'intro.mp4', 'oxanium.woff2')] == [(200, 'image/png'), (200, 'image/png'), (200, 'video/mp4'), (200, 'font/woff2')]
           and http_status('/brand/LICENSE.md')[0] == 404 and http_status('/brand/..%2Fserver.py')[0] == 404 and http_status('/brand/../server.py')[0] in (403, 404) and '__START__' not in html, None)
     with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/brand/intro.mp4', headers={'Range': 'bytes=4-7'})) as part:
         got = (part.status, part.read(), part.headers.get('Content-Range'))

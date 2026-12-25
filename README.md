@@ -170,6 +170,7 @@ git pull
 | [docs/rules.md](docs/rules.md) | 各角色能看能改什麼、保護機制、停止規則 |
 | [docs/characters.md](docs/characters.md) | 做角色：三種風格的做法、寫實的人怎麼產生、試過的方法 |
 | [docs/conventions.md](docs/conventions.md) | 資料夾結構、模型與遊戲的約定、鏡頭清單 shots.json 格式 |
+| [docs/ui-design.md](docs/ui-design.md) | 介面的外觀規則：顏色、外形、動畫、用到的字型 |
 | [docs/claude-code.md](docs/claude-code.md) | 協調器怎麼呼叫 Claude Code、登入與計費、審查結果格式、各角色選模型 |
 | [docs/limitations.md](docs/limitations.md) | 已知限制 |
 
@@ -183,7 +184,7 @@ git pull
 
 ## 授權
 
-工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。
+工具是 [MIT 授權](LICENSE)。`gui/brand/` 裡的 logo 和啟動動畫是 iciici 的品牌素材，**不包含在 MIT 裡**，見 [gui/brand/LICENSE.md](gui/brand/LICENSE.md)。介面的英文和數字用 [Oxanium](https://github.com/sevmeyer/oxanium) 字型，也放在這個資料夾，照 SIL OFL 1.1 使用（條款：[OFL-Oxanium.txt](gui/brand/OFL-Oxanium.txt)）。
 
 獨立視窗用到的套件由 `pip` 下載安裝，不放在這個 repo 裡：
 
