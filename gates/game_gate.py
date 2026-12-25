@@ -12,7 +12,7 @@ import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from language import T
-from godot_common import NOTES, heavy_slot, run_godot, run_tree
+from godot_common import NOTES, as_new_player, heavy_slot, run_godot, run_tree
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -21,7 +21,7 @@ def load_shots(game, spec):
     """讀鏡頭清單，回傳 (截圖清單, 錯誤清單)"""
     try:
         shots = json.loads(spec.read_text('utf-8-sig'))['shots']
-        bad = [T('第 {i} 筆的 {k} 沒寫或格式不對', i=i, k=k) for i, s in enumerate(shots, 1) for k in ('name', 'scenario')
+        bad = [T('第 {i} 筆的 {k} 沒寫或格式不對', i=i, k=k) for i, s in enumerate(shots, 1) for k in ('name', 'scenario', *(['language'] if 'language' in s else []))
                if not (isinstance(s.get(k), str) and SHOT_NAME_RE.match(s[k]))]
     except OSError:
         return [], [T('找不到鏡頭清單 {name}', name=spec.name)]
@@ -93,9 +93,10 @@ def main():
         res['errors'] += [T('{name}：{e}', name=name, e=e) for e in r['errors']]
         return r['ok']
 
-    def scenario(name, extra=(), window=False, label=None):
+    def scenario(name, extra=(), window=False, label=None, language=None):
+        player = as_new_player(game) | ({'language': language} if language else {})
         r = run_godot(game, (['--resolution', a.viewport] if window else []) + ['--', mode, f'--scenario={name}', *extra],
-                      out / f'{label or name}.log', r'RESULT checks=[1-9]\d* failures=0\b', window=window)
+                      out / f'{label or name}.log', r'RESULT checks=[1-9]\d* failures=0\b', window=window, **player)
         r['errors'] += [l for l in r['log'].splitlines() if l.startswith('FAIL: ')]
         r['ok'] = not r['errors']
         return r
@@ -105,7 +106,7 @@ def main():
         if not tests:
             return {'ok': False, 'errors': [T('test/unit/ 裡沒有任何測試')]}
         r = run_godot(game, ['-d', '-s', 'addons/gut/gut_cmdln.gd', '-gdir=res://test/unit', '-ginclude_subdirs', '-gexit'],
-                      out / 'unit.log', r'All tests passed')
+                      out / 'unit.log', r'All tests passed', **as_new_player(game))
         m = re.search(r'^Scripts\s+(\d+)', r['log'], re.M)       # GUT 載入失敗的測試檔會被跳過，要核對實際跑了幾個檔
         if not m or int(m.group(1)) < len(tests):
             r['errors'].append(T('有 {count} 個測試檔，實際只跑了 {x} 個', count=len(tests), x=m.group(1) if m else 0))
@@ -129,7 +130,7 @@ def main():
         step(T('音效用法'), {'ok': not bad, 'errors': bad})
     names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')})
     ok = step(T('匯入'), run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
-        and step(T('開機'), run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK')) \
+        and step(T('開機'), run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK', **as_new_player(game))) \
         and step(T('全部腳本可編譯'), scenario('__compile_all__')) \
         and step(T('單元測試'), unit())
     if ok and not names:
@@ -143,7 +144,7 @@ def main():
         for s in shots:
             png = out / (s['name'] + '.png')
             png.unlink(missing_ok=True)
-            r = scenario(s['scenario'], [f'--shot={png}'], window=True, label='shot-' + s['name'])
+            r = scenario(s['scenario'], [f'--shot={png}'], window=True, label='shot-' + s['name'], language=s.get('language'))
             if r['ok'] and not png.exists():
                 r = {'ok': False, 'errors': [T('沒有產生截圖')]}
             if step(T('截圖 {name}', name=s['name']), r):

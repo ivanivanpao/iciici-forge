@@ -111,7 +111,7 @@ calls = [json.loads(l) for l in LOG.read_text('utf-8').splitlines()]
 check('AI 只有唯讀工具，在暫存副本裡看', all(c['tools'] == 'Read,Grep,Glob' and c['allowed'] == ['Read(./**)'] and not Path(c['cwd']).exists() for c in calls), calls[-1]['cwd'])
 check('提示詞有原話、現有情境、試跑的錯誤', '加太少，字被擋住' in calls[-1]['prompt'] and 'press_key' in calls[-1]['prompt'] and 'bad_code' in calls[-1]['prompt'])
 one = {**O.parse_feedback('```json\n' + json.dumps({'items': [scen('flip')]}) + '\n```', *known)[0][0]}
-one['code'] = one['code'].replace('var n := int', 'var k := 0 if FileAccess.file_exists("user://flip") else 1\n\tif k == 1:\n\t\tFileAccess.open("user://flip", FileAccess.WRITE)\n\telse:\n\t\tDirAccess.remove_absolute("user://flip")\n\tvar n := int').replace('t.check(n', 't.check(n + k * 9')
+one['code'] = one['code'].replace('var n := int', 'var k := 0 if FileAccess.file_exists("res://flip") else 1\n\tif k == 1:\n\t\tFileAccess.open("res://flip", FileAccess.WRITE)\n\telse:\n\t\tDirAccess.remove_absolute(ProjectSettings.globalize_path("res://flip"))\n\tvar n := int').replace('t.check(n', 't.check(n + k * 9')
 ws = PJ / 'workspace' / 'flip'; ws.mkdir()
 O.feedback_try(O.play_target() | {'version_kind': 'code'}, ws, [one])
 check('兩次結果不同：標成不穩定', one['try']['state'] == 'unstable', one['try'])

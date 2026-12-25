@@ -1,0 +1,8 @@
+﻿keys,zh_TW,zh_CN,en,ja,ko
+LANGUAGE_NAME,繁體中文,,English,,
+MENU_PAUSED,暫停,,Paused,,
+MENU_RESUME,繼續,,Resume,,
+MENU_LANGUAGE,語言：{name},,Language: {name},,
+MENU_FULLSCREEN,切換成全螢幕,,Switch to fullscreen,,
+MENU_WINDOWED,切換成視窗,,Switch to window,,
+MENU_QUIT,離開遊戲,,Quit game,,

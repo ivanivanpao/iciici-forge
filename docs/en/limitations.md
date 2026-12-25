@@ -30,6 +30,12 @@
 - **`--bare` mode**: `claude --help` says it skips hooks and doesn't read the subscription sign-in, and the official documentation says it will become the default for `-p`. The file guard and the subscription sign-in would both stop working then, so watch for this after updating Claude Code.
 - **No sample models or games**: in a new project, `models/` only has the empty folder for released models, and the game folder only has the minimal Godot template. Start with “New model” and your own game.
 - **The hidden desktop has only been tried on one computer**: windows used by checks open on a separate Windows desktop, and the screenshots are the same as on your own desktop (a laptop with an NVIDIA graphics card, one screen, 125% scaling). Other graphics cards and several screens haven't been tried. If screenshots turn black or the window doesn't open, set the environment variable `FORGE_SHOW_WINDOWS=1` to use your own desktop again, and don't minimize the windows then.
+- **Languages, gamepads and saving in new games** (projects created earlier don't have these):
+  - Gamepads were only tested with simulated button presses, not with a real one.
+  - The template's own text is only translated into Traditional Chinese and English. The columns for Simplified Chinese, Japanese and Korean are there, but empty.
+  - The fonts are the ones that come with Windows, and no font files are included. If a player's computer lacks one, Windows picks another and the text may look different.
+  - Most fixed text is found. What isn't: a single English word stored in a variable first, text drawn in pictures, and wrong translations. That is up to the reviewers and you.
+  - The real Claude hasn't written a game under these new rules yet.
 - **Speed isn't measured**: headless mode doesn't draw anything, so frame times mean nothing there. The checks leave it out. Watch for it when you play.
 - **Reviewers are AI and miss things.** The automatic checks and your checklists are the real safety net, and the last step is always you looking and playing.
 - **Reviewers decide which side a defect belongs to**: the coordinator checks the JSON format, but whether something is a problem of the model or of the game is the reviewer's judgment. If it writes `遊戲` (game) where it should be `模型` (model), the game developer will try to patch around it. The full comments are in the report, and you can send a model back yourself if something looks wrong.

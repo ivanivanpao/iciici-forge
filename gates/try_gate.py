@@ -14,14 +14,14 @@ import argparse, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from language import T
-from godot_common import heavy_slot, run_godot
+from godot_common import as_new_player, heavy_slot, run_godot
 
 RESULT_RE = re.compile(r'^RESULT checks=(\d+) failures=(\d+)', re.M)
 
 
 def once(game, name, mode, log):
     """跑一次。回傳 (結果, 量到的數字, 沒過的說明或錯誤)"""
-    r = run_godot(game, ['--', f'--models={mode}', f'--scenario={name}'], log, timeout=60)
+    r = run_godot(game, ['--', f'--models={mode}', f'--scenario={name}'], log, timeout=60, **as_new_player(game))
     lines = r['log'].splitlines()
     measured = [l[3:].strip() for l in lines if l.startswith('量到：')]
     fails = [l[6:] for l in lines if l.startswith('FAIL: ')]

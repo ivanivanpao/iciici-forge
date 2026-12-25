@@ -75,6 +75,9 @@ USER_FILES = ('flow.config.json', 'TASK.md', 'prompt.md', 'human-feedback.md', '
               'checks/arch_check.py')      # 架構檢查：放在專案的 checks/，做遊戲時 AI 開發者改不到
 
 
+BASICS = 'checks/basics_check.py'         # 基本功檢查（文字、手把、存檔）：只有新專案才有。不放進 USER_FILES 和設定的預設值，以前建立的專案才不會突然多一項檢查
+
+
 def ensure_user_files(p):
     """專案 p 裡缺的檔案從範本複製一份；已經存在的絕不覆蓋。回傳這次新建的檔案（相對路徑）"""
     created = []
@@ -573,6 +576,8 @@ def new_project(name, game='game', path=None):
         cfg_file = p / 'flow.config.json'
         c = json.loads(cfg_file.read_text('utf-8'))
         c['project_dir'], c['shots_spec'] = game, f'{game}/shots.json'      # 遊戲資料夾用你取的名字
+        shutil.copyfile(TEMPLATES / BASICS, p / BASICS)
+        c['extra_checks'] = [*c['extra_checks'], '{python} ../' + BASICS]
         cfg_file.write_text(json.dumps(c, ensure_ascii=False, indent=2) + '\n', 'utf-8')
         write_json(p / 'engine.json', {**engine_now(), 'files': {f: engine_text(TEMPLATES / 'game' / f) for f in ENGINE_FILES if (TEMPLATES / 'game' / f).is_file()}})
         (p / 'models' / '_released').mkdir(parents=True)

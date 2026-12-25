@@ -3,8 +3,9 @@
 為什麼不能只看回傳碼：Godot 4 在腳本壞掉、場景載不起來時，常常還是回傳 0。
 所以要同時符合：回傳碼 0、log 有預期的標記、log 沒有錯誤、沒有逾時。
 """
-import contextlib, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
+import atexit, contextlib, itertools, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+import language
 from language import T
 
 ERROR_RE = re.compile(r'^\s*(SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|ERROR|Parse Error)\b.*', re.M)
@@ -222,6 +223,22 @@ def run_tree(cmd, timeout=None, input=None, keep=False, aside=False, **kw):
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
+def as_new_player(game):
+    """範本內建存檔的遊戲（有 core/save_file.gd）：檢查時每次都當成第一次玩的玩家。存檔放在系統暫存區的空資料夾，不讀也不改你自己玩的進度，
+    上一個情境存的東西也不會影響下一個；語言跟工具一樣，不受電腦的語言影響。回傳要多給 run_godot 的參數；以前建立的遊戲沒有這個檔案，照舊"""
+    global _players
+    if not (Path(game) / 'core' / 'save_file.gd').is_file():
+        return {}
+    if not _players:
+        _players = (own_temp('flow-game-'), itertools.count(1))
+        atexit.register(drop_temp, _players[0])
+    d = _players[0] / str(next(_players[1])); d.mkdir()
+    return {'env': dict(os.environ, APPDATA=str(d)), 'language': 'zh_TW' if language.code == language.HOME else 'en'}      # Godot 的 user:// 在 %APPDATA% 底下
+
+
+_players = None                 # 這個程式用來放檢查用存檔的資料夾，和下一個的編號
+
+
 HEAP_CRASH = 3221226356         # Windows 的 0xC0000374：程式自己把記憶體弄壞而被系統結束，跟專案內容無關
 NOTES = []                      # 這次檢查途中要讓你知道的事，各個關卡會寫進結果檔的 notes
 
@@ -238,17 +255,17 @@ def run_godot(project, args, log_file, *a, **kw):
     return r
 
 
-def run_godot_once(project, args, log_file, must_see=None, window=False, timeout=180, ignore=()):
+def run_godot_once(project, args, log_file, must_see=None, window=False, timeout=180, ignore=(), env=None, language=None):
     """回傳 {'ok', 'errors', 'log', 'rc'}。window=True 才會真的畫畫面（截圖用）；否則加 --headless。
-    ignore：要忽略的錯誤（正規表示式），只能放已確認無害的引擎訊息。"""
-    cmd = [godot_bin(), '--path', str(project)] + ([] if window else ['--headless']) + list(args)
+    ignore：要忽略的錯誤（正規表示式），只能放已確認無害的引擎訊息。language：遊戲一開始的語言，例如 zh_TW；不寫就照電腦的。"""
+    cmd = [godot_bin(), '--path', str(project)] + ([] if window else ['--headless']) + (['--language', language] if language else []) + list(args)
     if window and sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
         cmd = ['xvfb-run', '-a'] + cmd + []
     if window:
         cmd[cmd.index('--path'):cmd.index('--path')] = ['--audio-driver', 'Dummy']     # 截圖不需要音效裝置
     errors = []
     try:
-        r = run_tree(cmd, timeout, aside=window, **NO_CONSOLE)
+        r = run_tree(cmd, timeout, aside=window, env=env, **NO_CONSOLE)
         text, rc = (r.stdout + r.stderr).decode('utf-8', 'replace'), r.returncode
     except subprocess.TimeoutExpired as e:
         text, rc = ((e.stdout or b'') + (e.stderr or b'')).decode('utf-8', 'replace'), 124

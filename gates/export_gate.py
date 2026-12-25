@@ -10,7 +10,7 @@ import argparse, json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from language import T
-from godot_common import NOTES, ERROR_RE, NO_CONSOLE, heavy_slot, run_godot, run_tree
+from godot_common import NOTES, ERROR_RE, NO_CONSOLE, as_new_player, heavy_slot, run_godot, run_tree
 
 PRESET = 'Windows Desktop'
 MUST_EXCLUDE = ('test/*', 'acceptance/*', 'addons/gut/*')          # 測試用的檔案不放進正式版
@@ -31,12 +31,12 @@ def preset_errors(game):
     return [T('export_presets.cfg 裡沒有名稱是 {preset} 的匯出設定', preset=PRESET)]
 
 
-def run_exe(exe, log, more=()):
+def run_exe(exe, log, more=(), env=None):
     """開一次匯出的執行檔。正式版沒有主控台可以讀，所以用 --log-file 把訊息寫進檔案"""
     log.unlink(missing_ok=True)
     errors = []
     try:
-        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, aside=True, cwd=exe.parent, **NO_CONSOLE)
+        r = run_tree([str(exe), '--audio-driver', 'Dummy', '--log-file', str(log), '--quit-after', '120', *more], 120, aside=True, cwd=exe.parent, env=env, **NO_CONSOLE)
         if r.returncode:
             errors.append(T('回傳碼 {returncode}', returncode=r.returncode))
     except subprocess.TimeoutExpired:
@@ -80,7 +80,8 @@ def main():
     if step(T('匯出設定'), {'ok': not bad, 'errors': bad}) \
             and step(T('匯入'), run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
             and step(T('匯出'), export()):
-        step(T('開一次匯出的遊戲'), run_godot(out, ['--main-pack', str(target), '--quit-after', '120', *more], out / 'run.log', r'BOOT_OK') if a.pack else run_exe(target, out / 'run.log', more))
+        player = as_new_player(game)
+        step(T('開一次匯出的遊戲'), run_godot(out, ['--main-pack', str(target), '--quit-after', '120', *more], out / 'run.log', r'BOOT_OK', **player) if a.pack else run_exe(target, out / 'run.log', more, player.get('env')))
     res['ok'] = not res['errors']
     res['notes'] = NOTES
     (out / 'export-result.json').write_text(json.dumps(res, ensure_ascii=False, indent=2), 'utf-8')

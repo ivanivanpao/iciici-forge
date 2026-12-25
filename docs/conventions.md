@@ -68,6 +68,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         ├── checks/
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單
+        │   ├── basics_check.py      ← 基本功檢查（掛在 extra_checks）：寫死的字、沒翻的字、沒綁手把的動作、自己寫的存檔；規則在檔案開頭的 RULES。較早建立的專案沒有
         │   └── arch_check.py        ← 架構檢查（掛在 extra_checks）：依賴方向、循環引用、Autoload、模型引用；規則在檔案開頭的 RULES
         ├── agents.local/       ← （選用）客製的 agent 指令：放同名檔案就取代 agents/ 裡的那份（model-styles.md 例外：只取代代號相同的那幾節）；
         │                          代價是工具更新那份指令時，你的不會跟著更新
@@ -87,6 +88,8 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         ├── sounds/             ← 有音效功能的專案才有：sounds.json（清單、來源、授權）、<名稱>.wav／ogg／mp3、_released/（發布區）、_old/（換掉的舊檔）
         ├── <遊戲資料夾>/       ← 你的 Godot 專案（名稱在新增專案時取，預設 game；設定的 project_dir），有自己的 git
         │     main.gd、core/、entities/、systems/、ui/、test/   ← AI 寫
+        │     texts/texts.csv                             ← 語言表：玩家看得到的字，AI 寫，你也可以用 Excel 改（存成「CSV UTF-8」）
+        │     assets/fonts/                               ← 每種語言用哪個字型
         │     shots.json、acceptance/                     ← 你的驗收標準，AI 不能改
         │     export_presets.cfg                          ← 匯出設定，AI 不能改
         │     build/<時間>/                               ← 匯出的執行檔（不進 git）
@@ -315,8 +318,43 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。播動作用 `Models.play(節點, "walk")`，要等它播完寫 `await Models.play(節點, "wave").animation_finished`；用方塊代替時有同名、同長度的空動作。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
 5. 新專案的範本已經有全螢幕（`systems/screen.gd`）：匯出的遊戲一打開就是全螢幕，F11 切換，Esc 離開，按視窗的最大化也會變成全螢幕。用編輯器執行、試玩、截圖時先是視窗。以前建立的專案不會自動加上。
-6. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
+6. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。新專案的範本已經有多語言、手把和存檔的底子，見下面「文字、按鍵、存檔」。
 7. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
+
+### 文字、按鍵、存檔
+
+新專案的範本已經做好，由 `checks/basics_check.py` 檢查，違反就不通過。以前建立的專案不受影響，也不會自動加上。
+
+**文字**
+
+- 玩家看得到的字都在 `texts/texts.csv`，一列一句、一欄一種語言（繁中 `zh_TW`、簡中 `zh_CN`、英文 `en`、日文 `ja`、韓文 `ko`）。程式和場景只寫代號，例如 `MENU_RESUME`；要填數字、名稱的寫 `tr("HUD_SCORE").format({"n": 3})`。
+- 繁中和英文每一句都要翻。其他三種先留空，整欄空白的語言在遊戲裡選不到；開始填了就要填完。
+- 要多支援一種：把那一欄填完就好，不用改程式。這五種以外的，再加一欄，並在 `systems/language.gd` 的 `FONTS` 加那種語言的字型。
+- 第一次打開照電腦的語言，沒有那種語言就用英文；之後記住玩家選的。
+- 字型用玩家電腦裡 Windows 內建的（微軟正黑體、微軟雅黑體、Yu Gothic UI、Malgun Gothic、Segoe UI），`assets/fonts/` 只寫了名稱，**沒有附字型檔**，所以沒有授權要附。想讓每台電腦看起來都一樣，要自己放可以附進遊戲的字型，例如 [Noto Sans CJK](https://github.com/notofonts/noto-cjk)（SIL OFL 1.1），再改 `assets/fonts/` 裡的 `.tres`，並記下來源和授權。不要把 Windows 的字型檔複製進遊戲，它的授權不准。
+
+**按鍵**
+
+| 動作 | 鍵盤 | 手把（Xbox 的叫法） |
+|---|---|---|
+| 移動 `move_left`、`move_right`、`move_up`、`move_down` | WASD、方向鍵 | 左搖桿、十字鍵 |
+| 確認 `ui_accept` | Enter、空白鍵 | A |
+| 取消 `ui_cancel` | Esc | B |
+| 暫停 `pause` | P | Start |
+| 全螢幕 `fullscreen` | F11 | 沒有，從暫停選單切換 |
+
+- 每個動作都要綁手把，不用的寫進 `RULES` 的 `no_gamepad`。
+- 暫停選單開著時，Esc、B 是關掉選單；沒開時，Esc 照舊是離開全螢幕。
+
+**存檔**
+
+- 一律用 `core/save_file.gd` 的 `SaveFile`，寫法在檔案開頭。範本只用它存了玩家的設定（`systems/settings.gd`），遊戲進度要存什麼由你的遊戲決定。
+- 存檔裡有版本號。以後改了格式，版本加 1、多寫一個升級函式和一個測試，舊存檔打開時就會一版一版升上來；升級前的原檔會留著。
+- 每次存檔都留上一份當備份。存檔壞了就讀備份，壞掉的那份另外留著。比遊戲新的存檔不會被蓋掉。
+
+**例外**：真的不是給玩家看的字，或真的要自己寫檔案，在那一行最後寫 `# 不翻：原因`。整項不需要的話，改 `basics_check.py` 開頭的 `RULES`，`prompt.md` 那一節也要一起改。
+
+工具檢查和截圖時，會讓遊戲以為是第一次打開（不讀也不改你自己玩的存檔），語言跟著工具的語言。你按「試玩」時用的是你自己的存檔。
 
 ### 聲音
 
@@ -361,5 +399,6 @@ func run(t) -> void:
 | `name` | 截圖檔名：文字、數字、底線、連字號，不能重複 |
 | `scenario` | 跑完哪個情境後拍（`acceptance/` 或 `test/scenarios/` 的檔名，不含 `.gd`） |
 | `describe` | 這張圖應該看到什麼（給視覺審查者對照） |
+| `language` | （選填）用哪種語言拍，例如 `"en"`；沒寫就跟著工具的語言。英文通常比較長，重要的畫面可以多拍一張 |
 
 截圖大小由設定的 `viewport` 決定。至少要有一張。

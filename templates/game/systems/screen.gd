@@ -44,7 +44,7 @@ func refresh() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("fullscreen"):
 		toggle()
-	elif event.is_action_pressed("ui_cancel"):    # Godot 內建的動作，就是 Esc
+	elif event is InputEventKey and event.is_action_pressed("ui_cancel"):      # 只認鍵盤的 Esc：手把的取消鍵（B）玩的時候常用，不能一按就離開全螢幕
 		leave()
 
 # 下面三個是唯一碰到真正視窗的地方；單元測試沒有視窗，會換成假的

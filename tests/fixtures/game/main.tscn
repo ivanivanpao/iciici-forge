@@ -21,4 +21,3 @@ model_name = "tower"
 [node name="Label" type="Label" parent="UI"]
 offset_left = 24.0
 offset_top = 24.0
-text = "count: 0"

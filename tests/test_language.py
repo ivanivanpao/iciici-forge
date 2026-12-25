@@ -35,7 +35,7 @@ def loose():
             if isinstance(x, ast.Constant) and isinstance(x.value, str) and on and HANZI.search(x.value) and x.value != '參考圖 ':      # 參考圖：紀錄檔裡的鍵
                 out.append(f'{f}:{x.lineno} {x.value[:60]}')
             python(x, f, on)
-    for f in ('orchestrator.py', 'update.py', 'templates/checks/arch_check.py', *(str(p.relative_to(REAL)) for d in ('gui', 'gates') for p in (REAL / d).rglob('*.py'))):
+    for f in ('orchestrator.py', 'update.py', 'templates/checks/arch_check.py', 'templates/checks/basics_check.py', *(str(p.relative_to(REAL)) for d in ('gui', 'gates') for p in (REAL / d).rglob('*.py'))):
         python(ast.parse((REAL / f).read_text('utf-8')), f, False)
 
     def script(s):

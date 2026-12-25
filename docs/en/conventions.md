@@ -68,6 +68,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         ├── checks/
         │   ├── model-checklist.md   ← checklist shared by all models of this game
         │   ├── visual-checklist.md  ← the game's checklist, which only grows
+        │   ├── basics_check.py      ← the basics check (run through extra_checks): fixed text, missing translations, actions without a gamepad button, files saved without SaveFile; the rules are in RULES at the top. Projects created earlier don't have it
         │   └── arch_check.py        ← the structure check (run through extra_checks): which layer may use which, circular use, Autoloads, how models are used; the rules are in RULES at the top
         ├── agents.local/       ← (optional) your own AI instructions: a file with the same name replaces the one in agents/ (except model-styles.md, which only replaces sections with the same ID);
         │                          when an update improves the original, yours doesn't change with it
@@ -87,6 +88,8 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         ├── sounds/             ← only in projects with sounds: sounds.json (list, sources, licenses), <name>.wav/ogg/mp3, _released/ (released), _old/ (replaced files)
         ├── <game folder>/      ← your Godot project (named when you create the project, game by default; project_dir in the settings), with its own git
         │     main.gd, core/, entities/, systems/, ui/, test/   ← written by the AI
+        │     texts/texts.csv                             ← language table: the text players see. Written by the AI, and you can edit it in Excel (save as “CSV UTF-8”)
+        │     assets/fonts/                               ← which font each language uses
         │     shots.json, acceptance/                     ← your acceptance checks, the AI can't change them
         │     export_presets.cfg                          ← export settings, the AI can't change them
         │     build/<time>/                               ← exported programs (not in git)
@@ -314,8 +317,43 @@ The program can't see a hand going through the body or movement that looks unnat
 3. Models only come from `core/models.gd`: put a `ModelSlot` node in a scene and fill in `model_name`, or use `Models.create("name")` in code. Play animations with `Models.play(node, "walk")`. To wait until one ends, write `await Models.play(node, "wave").animation_finished`. Blocks have empty animations with the same names and lengths. Read sizes from `Models.contracts["name"]` instead of copying them from the blocks.
 4. Every new feature needs at least one test: a unit test `test/unit/test_*.gd` (GUT) or a scenario `test/scenarios/*.gd`.
 5. The template for new projects already has full screen (`systems/screen.gd`): an exported game opens in full screen, F11 switches, Esc leaves it, and the window's maximize button enters it. It starts in a window when run from the editor, when you play it from the tool and for screenshots. Projects created earlier don't get this automatically.
-6. To save things while the game runs, use `user://`, not the game folder.
+6. To save things while the game runs, use `user://`, not the game folder. The template for new projects already has the groundwork for languages, gamepads and saving, see “Text, controls and saving” below.
 7. Code is divided into layers as described under “Code structure” in `prompt.md` (`core/`, `entities/`, `systems/`, `ui/`, with `main.gd` only putting things together). `checks/arch_check.py` checks this. What a program can't judge, such as mixed responsibilities or copied code, is left to the code reviewer. There is no limit on file length. If you change the structure, change that section of `prompt.md` and `RULES` at the top of `arch_check.py` together.
+
+### Text, controls and saving
+
+The template for new projects already has these, and `checks/basics_check.py` checks them: breaking a rule fails the check. Projects created earlier aren't affected and don't get them automatically.
+
+**Text**
+
+- Everything the player can read is in `texts/texts.csv`, one sentence per row and one language per column (Traditional Chinese `zh_TW`, Simplified Chinese `zh_CN`, English `en`, Japanese `ja`, Korean `ko`). Code and scenes only use the key, such as `MENU_RESUME`. For numbers and names, write `tr("HUD_SCORE").format({"n": 3})`.
+- Traditional Chinese and English need every sentence. The other three start out empty, and a language with an empty column can't be chosen in the game. Once you start a column, finish it.
+- To support one more of these, just fill in its column. No code has to change. For any other language, add a column, and add its font to `FONTS` in `systems/language.gd`.
+- The first time, the game uses the computer's language, or English if it doesn't have that one. After that it remembers what the player chose.
+- The fonts are the ones that come with Windows on the player's computer (Microsoft JhengHei UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Segoe UI). `assets/fonts/` only contains their names and **no font files**, so there is no license to include. If the game should look the same on every computer, add a font that may be included in games, such as [Noto Sans CJK](https://github.com/notofonts/noto-cjk) (SIL OFL 1.1), change the `.tres` files in `assets/fonts/`, and write down its source and license. Don't copy the Windows font files into your game, their license doesn't allow it.
+
+**Controls**
+
+| Action | Keyboard | Gamepad (Xbox names) |
+|---|---|---|
+| Move `move_left`, `move_right`, `move_up`, `move_down` | WASD, arrow keys | left stick, D-pad |
+| Confirm `ui_accept` | Enter, Space | A |
+| Cancel `ui_cancel` | Esc | B |
+| Pause `pause` | P | Start |
+| Full screen `fullscreen` | F11 | none, use the pause menu |
+
+- Every action needs a gamepad button. List the ones that don't under `no_gamepad` in `RULES`.
+- While the pause menu is open, Esc and B close it. Otherwise Esc leaves full screen, as before.
+
+**Saving**
+
+- Always use `SaveFile` from `core/save_file.gd`. How to use it is written at the top of the file. The template only saves the player's settings with it (`systems/settings.gd`). What to save as progress is up to your game.
+- Each save file has a version number. When the format changes, raise it by 1 and add an upgrade function and a test. Old saves are then upgraded one version at a time when they are opened, and the original is kept.
+- The previous save is always kept as a backup. If a save is damaged, the backup is used and the damaged file is set aside. A save from a newer version of the game is never overwritten.
+
+**Exceptions**: if text really isn't for players, or something really has to write its own file, end that line with `# no-tr: reason`. If you don't need one of these checks at all, change `RULES` at the top of `basics_check.py`, and that section of `prompt.md` with it.
+
+During checks and screenshots, the game behaves as if it were opened for the first time (your own saves are neither read nor changed), in the language of the tool. When you press “Play”, it uses your own saves.
 
 ### Sound
 
@@ -360,5 +398,6 @@ func run(t) -> void:
 | `name` | File name of the screenshot: letters, digits, underscores and hyphens, no duplicates |
 | `scenario` | The scenario it is taken after (a file name in `acceptance/` or `test/scenarios/`, without `.gd`) |
 | `describe` | What this picture should show (the visual reviewer compares it) |
+| `language` | (optional) Which language to use, such as `"en"`. Without it, the language of the tool is used. English is often longer, so take an extra picture of important screens |
 
 The size of the screenshots is set by `viewport` in the settings. At least one is needed.

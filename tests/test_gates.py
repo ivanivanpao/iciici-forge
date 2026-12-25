@@ -88,7 +88,7 @@ def game(name, edits=(), *args):
     """遊戲範本＋測試用小遊戲，照 edits 改掉幾個檔案（內容是 None 就刪掉），跑一次關卡。回傳 (回傳碼, 結果, 輸出資料夾)"""
     d = T / name
     shutil.copytree(ROOT / 'templates' / 'game', d, ignore=shutil.ignore_patterns('.godot'))
-    for f in ('acceptance/start.gd', 'test/unit/test_start.gd', 'test/unit/test_screen.gd'):
+    for f in ('acceptance/start.gd', 'test/unit/test_start.gd', 'test/unit/test_screen.gd', 'test/unit/test_language.gd', 'test/unit/test_save_file.gd', 'test/unit/test_controls.gd', 'test/scenarios/pause_menu.gd'):
         (d / f).unlink()
     shutil.copytree(ROOT / 'tests' / 'fixtures' / 'game', d, dirs_exist_ok=True)
     shutil.copytree(os.environ['GUT_DIR'], d / 'addons' / 'gut')

@@ -18,6 +18,7 @@ Automatic checks (run by the tool itself, no AI judgment involved):
 - [ ] All unit tests (test/unit/) pass, and new features have tests
 - [ ] All acceptance scenarios (acceptance/) pass: 【for example: press_key: pressing interact once raises the number on the label by exactly one】
 - [ ] The structure check (checks/arch_check.py) passes: see “Code structure” in prompt.md for the rules
+- [ ] The basics check (checks/basics_check.py) passes: all text is in the language table and translated, every action has a gamepad button, and saving goes through SaveFile
 
 Reviewers:
 - [ ] The visual reviewer answers “yes” to every line of checks/visual-checklist.md

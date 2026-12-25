@@ -125,7 +125,7 @@ def add_model(name, spec, py=None, md='# 模型', project=None):
 def make_game(dst):
     """在 dst 建立測試用的小遊戲：遊戲範本＋GUT＋fixtures/game，並存成第一個 commit"""
     shutil.copytree(REAL / 'templates' / 'game', dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot'))
-    for f in ('acceptance/start.gd', 'test/unit/test_start.gd', 'test/unit/test_screen.gd'):       # 範本的最小情境另外測，這裡只留小遊戲自己的，跑得比較快
+    for f in ('acceptance/start.gd', 'test/unit/test_start.gd', 'test/unit/test_screen.gd', 'test/unit/test_language.gd', 'test/unit/test_save_file.gd', 'test/unit/test_controls.gd', 'test/scenarios/pause_menu.gd'):       # 範本的最小情境另外測，這裡只留小遊戲自己的，跑得比較快
         (dst / f).unlink()
     shutil.copytree(FIXTURE_GAME, dst, dirs_exist_ok=True)
     if not (dst / 'addons' / 'gut').exists():

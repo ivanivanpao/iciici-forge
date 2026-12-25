@@ -18,6 +18,7 @@
 - [ ] 單元測試（test/unit/）全部通過，新功能有對應的測試
 - [ ] 驗收情境（acceptance/）全部通過：【例如：press_key——按一次 interact，標籤的次數只加一】
 - [ ] 架構檢查（checks/arch_check.py）通過：規則見 prompt.md 的「程式架構」
+- [ ] 基本功檢查（checks/basics_check.py）通過：文字都在語言表而且翻好了、每個動作都有手把、存檔都用 SaveFile
 
 審查者檢查：
 - [ ] 視覺審查者對 checks/visual-checklist.md 每一條都回答「符合」

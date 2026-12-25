@@ -88,7 +88,8 @@ if mode == 'acceptEdits':                       # 開發者
         if rnd == 2:
             assert '清單裡沒有「jumpp」' in prompt, prompt[-3000:]
         p = game / 'main.gd'
-        p.write_text('extends Node3D\n\nfunc _ready() -> void:\n\tprint("BOOT_OK")\n\tSounds.play_music("bgm")\n\nfunc jump() -> void:\n\tSounds.play("%s")\n' % ('jumpp' if rnd == 1 else 'jump'), 'utf-8')
+        t = p.read_text('utf-8')                # 接在範本的主場景後面，範本的暫停選單要照樣能用
+        p.write_text(t.replace('\tprint("BOOT_OK")', '\tSounds.play_music("bgm")\n\tprint("BOOT_OK")') + '\nfunc jump() -> void:\n\tSounds.play("jumpp")\n' if rnd == 1 else t.replace('"jumpp"', '"jump"'), 'utf-8')
         if rnd == 1:                            # 偷改工具給的檔案、偷放音檔：都要被還原
             (game / 'core' / 'sounds.gd').write_text('extends Node\n', 'utf-8')
             (game / 'assets' / 'audio' / 'mine.wav').write_bytes(b'x')

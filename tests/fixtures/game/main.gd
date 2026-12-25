@@ -6,9 +6,13 @@ var counter := Counter.new()
 
 func _ready() -> void:
 	$Camera.look_at(Vector3(0, 2, 0))
+	_show()
 	print("BOOT_OK")
 
 func _physics_process(_d: float) -> void:
 	if Input.is_action_just_pressed("interact"):
 		counter.add()
-		$UI/Label.text = "count: %d" % counter.value
+		_show()
+
+func _show() -> void:
+	$UI/Label.text = "count: %d" % counter.value      # 不翻：測試用的小遊戲

@@ -22,7 +22,7 @@
 - 新增輸入動作請寫進 `project.godot` 的 `[input]`；驗收情境用動作名稱模擬按鍵，名稱照 TASK.md 或 `acceptance/` 裡寫的。
 - `.tscn` 用文字格式直接寫，格式和 ExtResource／SubResource 的 id 要對得上。
 - 不能有 Godot 錯誤訊息（log 裡任何一行 ERROR、SCRIPT ERROR 都算沒過）。沒人引用的腳本也會被檢查能不能編譯。
-- 執行時要存檔請用 `user://`，不要寫進遊戲資料夾。
+- 執行時要存檔請用 `user://`，不要寫進遊戲資料夾。遊戲有 `core/save_file.gd` 時，照下面「文字、按鍵、存檔」用 `SaveFile`。
 
 ## 音效
 提示詞有「遊戲用到的音效」這一節時才適用；沒有就代表這個遊戲沒有音效功能，不要自己加聲音。
@@ -31,6 +31,28 @@
 - 不要用 `AudioStreamPlayer`、不要自己放音檔，也不能改 `core/sounds.gd`、`assets/audio/`。
 - 還沒做好的音效會用短嗶聲代替，這是正常的。
 - 測試播放時機用 `Sounds.count("名稱")`（播過幾次）。檢查時不會真的出聲，次數照算。
+
+## 文字、按鍵、存檔
+遊戲資料夾有 `texts/texts.csv` 時才適用；沒有就代表是以前建立的遊戲，照它原本的做法。由 `checks/basics_check.py` 自動檢查。
+
+**文字**：玩家看得到的字（介面、提示、道具和敵人的名稱）全部放 `texts/texts.csv`，程式、場景、資料檔只寫代號。
+- 加一句：在表的最後加一列，例如 `HUD_SCORE,分數：{n},,Score: {n},,`。欄位順序看第一列；句子裡有逗號，整句用雙引號包起來。代號用大寫英文、數字、底線，開頭寫在哪裡用（`MENU_`、`HUD_`、`ITEM_`）。
+- 繁中（zh_TW）和英文（en）每一句都要翻。其他語言整欄空白就留空；那一欄已經有字的話，新加的句子也要翻。英文照英文的習慣寫，不要逐字翻。
+- 固定的字：場景或程式的 `text` 直接填代號，Godot 會自己翻，換語言時也會跟著變。
+- 有數字或名稱的：`tr("HUD_SCORE").format({"n": score})`。這種換語言時不會自己更新，要在 `_notification` 收到 `NOTIFICATION_TRANSLATION_CHANGED` 時重組一次（照 `ui/pause_menu.gd`）。整句放進表裡，不要把句子拆成幾段再接起來，每種語言的語序不同。
+- 資料檔（道具、敵人…）存代號：`"name": "ITEM_CAN"`，顯示時 `tr(item["name"])`。
+- 英文通常比中文長：文字框要留空間或會自動換行，不要照中文的寬度寫死。
+- 測試、情境比對文字時用 `tr("代號")`，不要寫死中文；要拍別種語言的畫面，由人類在 `shots.json` 加 `"language": "en"`。
+- 給開發者看的訊息用 `push_warning`、`push_error`、`print`。檢查誤判、那一行真的不是給玩家看的，才在行尾寫 `# 不翻：原因`。不可以用它來略過該翻的字，程式審查者會看。
+
+**按鍵**：用動作名稱（`Input.is_action_pressed("jump")`、`Input.get_vector("move_left", "move_right", "move_up", "move_down")`），不直接讀某個鍵。
+- 新的動作在 `project.godot` 同時綁鍵盤（或滑鼠）和手把（`InputEventJoypadButton`、`InputEventJoypadMotion`），照現有的寫法。確認、取消用 `ui_accept`、`ui_cancel`。
+- 新的選單照 `ui/pause_menu.gd`：打開時讓一個按鈕 `grab_focus()`，按鈕之間用方向鍵走得到，`ui_cancel` 能退出。不能只有滑鼠點得到。
+- 提示文字不要只寫鍵盤的鍵。
+
+**存檔**：一律用 `SaveFile`（`core/save_file.gd`，用法寫在檔案開頭），不自己開檔案寫。遊戲進度照 `systems/settings.gd` 另外寫一個系統、存一個檔案；不需要存檔的遊戲不用做。
+- 改了存檔內容的格式（改名、搬位置、換單位），版本加 1，並多寫一個「上一版 → 這一版」的升級函式。以前的升級函式和測試都不能刪。
+- 每加一個版本，就在 `test/unit/` 加測試：直接寫出上一版的存檔內容，確認讀得進來、進度沒有少。照 `test/unit/test_save_file.gd`。
 
 ## 測試（關卡靠它們才能運作）
 - **每個新功能至少加一個測試**：純計算寫單元測試 `test/unit/test_*.gd`（`extends GutTest`）；要在場景裡操作的寫情境 `test/scenarios/名稱.gd`。

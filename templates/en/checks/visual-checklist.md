@@ -10,6 +10,7 @@
 - No objects float in the air, and none are stuck in the ground in an unnatural way.
 - No black patches, stretched textures, broken images, or jagged or torn triangles.
 - All text on screen is complete, not covered and not cut off at the edges.
+- No text shows empty boxes for missing characters, and no keys (such as MENU_RESUME) are shown as they are.
 - Tools, characters and props have believable proportions (not as thick as a club, not as thin as paper).
 
 ## Examples (from real changes; use them to see how lines are written, delete the ones you don't need)

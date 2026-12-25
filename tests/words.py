@@ -130,7 +130,7 @@ def soft_words():
 def words():
     """{原文: 在哪個檔案}"""
     out = {}
-    files = ['orchestrator.py', 'update.py', 'templates/checks/arch_check.py', *(str(f.relative_to(ROOT)) for d in ('gui', 'gates') for f in sorted((ROOT / d).rglob('*.py')))]
+    files = ['orchestrator.py', 'update.py', 'templates/checks/arch_check.py', 'templates/checks/basics_check.py', *(str(f.relative_to(ROOT)) for d in ('gui', 'gates') for f in sorted((ROOT / d).rglob('*.py')))]
     got = {f: python_words((ROOT / f).read_text('utf-8')) for f in files}
     got['gui/index.html'] = html_words((ROOT / 'gui/index.html').read_text('utf-8'))
     got['gates/godot_lab/lab.gd'] = re.findall(r'_t\("([^"]*)"\)', (ROOT / 'gates/godot_lab/lab.gd').read_text('utf-8'))
