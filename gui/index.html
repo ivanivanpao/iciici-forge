@@ -592,8 +592,9 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
   <div class="form" style="grid-template-columns:120px 420px">
     <label>代號（英文）</label><input type="text" id="n-name" placeholder="例如 hammer">
     <label>中文名稱</label><input type="text" id="n-title" placeholder="例如 鐵鎚">
-    <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked onchange="renderSteps()"> AI 寫腳本（建築、道具等規則形狀）</label><br>
-      <label><input type="radio" name="n-source" value="manual" onchange="renderSteps()"> 我自己在 Blender 做（角色、有機形狀）</label></div>
+    <label>誰來做</label><div><label><input type="radio" name="n-source" value="script" checked onchange="renderSteps()"> AI 做：寫 Blender 腳本，從頭做，或照現成的高模重做</label><br>
+      <label><input type="radio" name="n-source" value="manual" onchange="renderSteps()"> 現成的，或自己做：工具只檢查 .blend，不會改</label>
+      <div class="help">看這個模型的需求選，建築、道具、角色都可以用任何一種。要用現成的，按「找現成的模型」或「匯入模型」會比較快。</div></div>
     <label>風格</label><div><select id="n-style" onchange="styleTip()"></select><div class="picks" id="n-style-pics"></div><div class="help" id="n-style-tip" style="white-space:pre-line"></div></div>
     <label></label><label><input type="checkbox" id="n-char" onchange="styleTip()"> 這是角色（人、動物）：AI 會另外拿到角色的做法和審查標準</label>
     <label>多做哪些步驟</label><div><div class="row" id="n-presets" style="margin:0 0 6px"></div><div id="n-steps"></div><div class="help" id="n-steps-help"></div></div>

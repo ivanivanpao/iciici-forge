@@ -103,6 +103,11 @@ check('S2 位置上只剩空資料夾：一樣說找不到，不會補檔案進�
 ext_p.rmdir(); moved.rename(ext_p)
 check('S2 接回來之後照常能用', fo('status', '--project', 'outer')[0] == 0)
 
+tscn = (fp / 'forest-rpg' / 'main.tscn').read_text('utf-8')
+check('新專案的畫面會反射天空，金屬不會變成黑的', 'background_mode = 2' in tscn and 'reflected_light_source = 2' in tscn, tscn)
+check('新專案有全螢幕：主場景接好 systems/screen.gd，也有 F11 的按鍵和測試', 'res://systems/screen.gd' in tscn and 'fullscreen={' in (fp / 'forest-rpg' / 'project.godot').read_text('utf-8')
+      and '_screen.start(' in (fp / 'forest-rpg' / 'main.gd').read_text('utf-8') and (fp / 'forest-rpg' / 'test' / 'unit' / 'test_screen.gd').is_file())
+
 # ---------- 剛建立的專案直接寫程式（乾跑）。git 的換行設定兩種都試：Windows 版 git 預設會自動換算換行 ----------
 for crlf in ('true', 'false'):
     env = dict(ENV, GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='core.autocrlf', GIT_CONFIG_VALUE_0=crlf)

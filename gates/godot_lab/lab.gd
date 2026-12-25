@@ -667,13 +667,14 @@ func _build_show(ground_y: float) -> void:
 	show_env = Environment.new()
 	show_env.background_mode = Environment.BG_SKY
 	show_env.sky = Sky.new()
+	show_env.sky.process_mode = Sky.PROCESS_MODE_QUALITY      # 陽光、亮度一變，反射就一次更新完；預設會分好幾格慢慢變
 	var sky := ProceduralSkyMaterial.new()
 	sky.sky_top_color = Color(0.35, 0.55, 0.8)
 	sky.sky_horizon_color = Color(0.72, 0.8, 0.86)
 	show_env.sky.sky_material = sky
 	show_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	show_env.ambient_light_color = Color(0.85, 0.88, 0.95)
-	show_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	show_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY      # 金屬看起來的顏色都來自反射，沒有東西可以反射就是黑的
 	_turn_sun(Vector2.ZERO)
 
 ## 轉動陽光。太陽不會低到地平線以下，也不會到正上方（影子會不見）

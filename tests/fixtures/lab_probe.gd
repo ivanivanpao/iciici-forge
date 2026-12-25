@@ -67,4 +67,4 @@ func _shot(n: String) -> void:
 	root.get_texture().get_image().save_png(folder.path_join(n + ".png"))
 	var unshown := lab.find_children("*", "Label3D", true, false).filter(func(l: Label3D) -> bool: return not l.is_visible_in_tree())
 	log.append({"name": n, "axes": lab.axes.is_visible_in_tree(), "labels_hidden": unshown.size(), "human": lab.human.is_visible_in_tree(), "grid": lab.check_stage.is_visible_in_tree(),
-		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "brightness": lab.brightness, "caption": lab.caption.text})
+		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "reflect": lab.camera.environment != null and lab.camera.environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "brightness": lab.brightness, "caption": lab.caption.text})

@@ -103,10 +103,12 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 
 每個模型有一個來源檔，由 `spec.json` 的 `source` 決定：
 
-| `source` | 來源檔 | 誰做 | 適合 |
+| `source` | 來源檔 | 誰做 | 什麼時候選 |
 |---|---|---|---|
-| `script`（預設） | `build_model.py` | AI 寫，反覆修到通過 | 建築、道具等規則形狀 |
-| `manual` | `source.blend` | 你在 Blender 做，工具只檢查一次、不改你的檔案 | 角色、有機形狀 |
+| `script`（沒寫 `source` 就當作這個） | `build_model.py` | AI 寫，反覆修到通過 | 請 AI 從頭做，或照現成的高模重做成面數少的 |
+| `manual` | `source.blend` | 現成的，或你在 Blender 做的。工具只檢查一次、不改你的檔案 | 找到合適的現成模型、拿現成的改，或想自己做 |
+
+每個模型看需求選，沒有哪一種是預設的做法，同一個遊戲可以混著用。建築、道具、角色都可以用任何一種；角色各種風格試過的做法見 [characters.md](characters.md)。
 
 兩種走同一套檢查：
 
@@ -305,8 +307,9 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 2. 所有隨機用固定種子的亂數，否則每輪截圖不同。
 3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。播動作用 `Models.play(節點, "walk")`，要等它播完寫 `await Models.play(節點, "wave").animation_finished`；用方塊代替時有同名、同長度的空動作。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
-5. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
-6. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
+5. 新專案的範本已經有全螢幕（`systems/screen.gd`）：匯出的遊戲一打開就是全螢幕，F11 切換，Esc 離開，按視窗的最大化也會變成全螢幕。用編輯器執行、試玩、截圖時先是視窗。以前建立的專案不會自動加上。
+6. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。
+7. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
 
 ### 聲音
 
