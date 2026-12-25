@@ -604,12 +604,23 @@ func _build_stage(ground_y: float) -> void:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color.WHITE
 	env.environment.ambient_light_energy = 0.5
+	# 只給反射用的灰白天空，畫面上看不到，背景還是上面的灰色。金屬的顏色都來自反射，沒有這個就是黑的，審查者會以為顏色做錯
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color(0.9, 0.9, 0.9)
+	sky.sky_horizon_color = Color(0.72, 0.72, 0.72)
+	sky.ground_horizon_color = Color(0.5, 0.5, 0.5)
+	sky.ground_bottom_color = Color(0.35, 0.35, 0.35)
+	env.environment.sky = Sky.new()
+	env.environment.sky.process_mode = Sky.PROCESS_MODE_QUALITY      # 一次算完，截圖才不會拍到算到一半的反射
+	env.environment.sky.sky_material = sky
+	env.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	add_child(env)
 	add_child(check_stage)
 	for r: Vector3 in [Vector3(-50, 35, 0), Vector3(-25, -140, 0)]:
 		var l := DirectionalLight3D.new()
 		l.rotation_degrees = r
 		l.light_energy = 1.0 if r.x == -50.0 else 0.35
+		l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY      # 反射用的天空裡不要出現太陽
 		check_stage.add_child(l)
 	var b := _aabb()
 	var span := maxf(5.0, maxf(b.position.abs()[b.position.abs().max_axis_index()], b.end.abs()[b.end.abs().max_axis_index()]) * 1.2)

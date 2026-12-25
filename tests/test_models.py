@@ -169,7 +169,9 @@ check('檢視器：打開先看到展示畫面（天空、地面，沒有箭頭�
       and P['check']['axes'] and P['check']['human'] and P['check']['grid'] and P['check']['labels_hidden'] == 0 and not (P['check']['ground'] or P['check']['sky']), (r['errors'], P))
 check('檢視器：展示畫面可以轉陽光，太陽不會低過地平線；檢查畫面的光不會動；轉模型不影響陽光', r['ok'] and P['sun']['sun'][0] > P['open']['sun'][0] and P['sun']['orbit'] == P['open']['orbit'] and 0 < P['low']['sun'][1] < P['open']['sun'][1]
       and P['check']['sun'] == P['low']['sun'] == P['back']['sun'] and P['back']['orbit'] != P['open']['orbit'] and (see / 'sun.png').read_bytes() != (see / 'open.png').read_bytes(), P)
-check('檢視器：展示畫面的金屬會反射天空，不會變成黑的；檢查畫面照舊', r['ok'] and all(P[n]['reflect'] for n in ('open', 'back', 'again')) and not (P['check']['reflect'] or P['check2']['reflect']), P)
+def center(n):                                                                  # 畫面正中間那一點的顏色（模型上）
+    w, _, rows, k = png_pixels(see / f'{n}.png'); return list(rows[len(rows) // 2][w // 2 * k:][:3])
+check('檢視器：純金屬不會變成黑的，展示畫面和檢查畫面（審查用的截圖）都是', r['ok'] and min(center('metal')) > 50 and min(center('metal-check')) > 50, r['ok'] and (center('metal'), center('metal-check')))
 light = lambda n: sum(png_pixels(see / f'{n}.png')[2][-20][:300])               # 畫面下方的地面有多亮
 check('檢視器：展示畫面可以調亮度、寫出現在的值，關掉再開會記得，R 一鍵還原；檢查畫面不受影響', r['ok'] and [round(P[n]['brightness'], 1) for n in ('open', 'dark', 'check2', 'again', 'bright', 'reset')] == [1.0, 0.5, 0.5, 0.5, 2.0, 1.0]
       and '現在 50%' in P['dark']['caption'] and '現在 200%' in P['bright']['caption'] and '現在 100%' in P['reset']['caption'] and '亮度' not in P['check2']['caption'] and P['reset']['sun'] == P['open']['sun']
