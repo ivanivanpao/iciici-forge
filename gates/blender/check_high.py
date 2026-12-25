@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from high import gaps, load_high, nearest, outer95, sample, trees, tris
 
 args = sys.argv[sys.argv.index('--') + 1:]
-SAMPLES = 4000                               # 兩個方向各取幾個點來量
+SAMPLES = 4000                               # 量距離時，兩個方向各取幾個點
+BAKE_SAMPLES = 40000                         # 量漏烤要取比較多點：該有凹凸的地方常常只佔一成，取 4000 點時同一個模型換一批點會差好幾個百分點
 BUMP, FLAT = 15, 2                           # 高模的面跟低模差超過 15 度，烤出來的圖片卻幾乎是平的（2 度以內），算漏烤
 
 
@@ -31,7 +32,7 @@ def normal_image(material):
 
 
 def baked(low, points, high_trees):
-    """高模的凹凸有沒有烤進圖片。回傳 {bumps: 應該有凹凸的比例, missing: 其中烤成平的比例, wrong: 烤到背面的比例}；沒有凹凸圖片是 None"""
+    """高模的凹凸有沒有烤進圖片。回傳 {points: 量了幾個點, bumps: 應該有凹凸的比例, missing: 其中烤成平的比例, wrong: 烤到背面的比例}；沒有凹凸圖片是 None"""
     pics, bumps, missing, wrong, count = {}, 0, 0, 0, 0
     for m, t, b, p in points:
         o, _, _, loops = low[m]
@@ -51,7 +52,7 @@ def baked(low, points, high_trees):
         count += 1; wrong += tilt > 90
         if want > BUMP:
             bumps += 1; missing += tilt < FLAT
-    return {'bumps': bumps / count, 'missing': missing / max(bumps, 1), 'wrong': wrong / count} if count else None
+    return {'points': count, 'bumps': bumps / count, 'missing': missing / max(bumps, 1), 'wrong': wrong / count} if count else None
 
 
 def clay(material=None):
@@ -127,7 +128,7 @@ def main():
         low = [o for o in bpy.context.scene.objects if o not in had and o.type == 'MESH' and not o.name.split('.')[0].endswith(('-colonly', '-convcolonly'))]
         L = tris(low)
         TH, TL = trees(H), trees(L)
-        points = sample(L, SAMPLES)
+        points = sample(L, BAKE_SAMPLES)
         away = {'low': gaps(L, TH, SAMPLES), 'high': gaps(H, TL, SAMPLES)}         # 外面看不到的面不算：遊戲裡看不到，低模不用做
         box = np.concatenate([v for _, v, _, _ in H])
         out.update(size=float((box.max(0) - box.min(0)).max()), low_triangles=sum(len(t) for _, _, t, _ in L),

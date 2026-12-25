@@ -56,6 +56,8 @@ check('關卡：高模沒有匯出；多一張高模、低模並排圖給審查�
       and (out_ / 'high.png').stat().st_size > 20000, res)
 hidden = lambda k: json.loads((done[k][1] / 'high.json').read_text('utf-8'))['distance']['high']['hidden']
 check('關卡：看不到的面佔多少有寫出來；沒有這種面的，全部都算', hidden('hollow') > .2 and hidden('ok') < .01 and '外面看不到的，不算' in str(done['hollow'][0]) and '外面看不到的' not in str(res), (hidden('hollow'), hidden('ok')))
+bake = json.loads((done['ok'][1] / 'high.json').read_text('utf-8'))['bake']
+check('關卡：漏烤取四萬個點來量，結果才不會碰運氣', bake['points'] == 40000, bake)
 check('關卡：腳本做的高模比完就刪掉，不佔空間', not (done['self'][1] / 'high.blend').exists())
 
 BUMPY = """o = rock()
