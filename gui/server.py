@@ -518,7 +518,7 @@ def map_glb(O, name, st, rel):
 
 
 def overview():
-    out = {'env': {}}
+    out = {'env': {}, 'site': ((update.load(ROOT / 'release.json') or {}).get('claude') or {}).get('site', '')}
     try:
         import orchestrator as O           # 專案資料夾可能不在（隨身碟沒插）：先給清單，讓你還能切換到別的專案
         out['projects'], out['project'] = O.project_names(), O.current_project()
@@ -1129,7 +1129,8 @@ def software_info():
         old = update.leftovers(ROOT, engine_users())
     except (update.Stop, OSError):
         old = []
-    return {'soft': soft, 'old': old, 'job': {**UPD, 'log': UPD['log'][-40:]}}
+    able = update.able(update.release(), [x['id'] for x in soft if x['state'] != 'ok']) if soft else {}
+    return {'soft': soft, 'able': able, 'old': old, 'job': {**UPD, 'log': UPD['log'][-40:]}}
 
 
 def do_software(b):

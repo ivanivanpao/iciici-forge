@@ -93,6 +93,18 @@ try:
     check('0.1.0 記過的位置：還在就能用，不在了就當成沒有', (kept['state'], kept['path'], gone['state'], gone['path']) == ('ok', str(away), 'none', ''), (kept, gone))
     d['tools'].pop('claude'); d['last'].pop('claude'); U.save(U.SOFT, d); U.patient(away.rename, real)
 
+    # ---------- 缺好幾個軟體時，合起來說能做什麼 ----------
+    four, need = ('blender', 'godot', 'git', 'claude'), {j['name']: set(j['need']) for j in v1i['jobs']}
+    bad = []
+    for n in range(16):
+        miss = {x for i, x in enumerate(four) if n >> i & 1}; a = U.able(v1i, miss)
+        no, yes = [set(filter(None, a[k].replace('（模型先用方塊代替）', '').split('、'))) for k in ('no', 'yes')]
+        if no & yes or no | yes != set(need) or any((need[x] & miss != set()) != (x in no) for x in need) or ('方塊' in a['yes']) != (miss == {'blender'}):
+            bad.append((miss, a))
+    check('十六種缺法：每件事只會說「不能」或「可以」其中一邊，沒有漏掉、沒有矛盾', not bad, bad)
+    lone = {t['id']: t['less'] for t in U.wanted(v1i)}
+    check('選單裡單獨一個軟體的說明，跟合起來算的一致，也不說「可以」', lone == {x: '不能' + U.able(v1i, {x})['no'] for x in four}, lone)
+
     # ---------- 找得到裝好的程式 ----------
     env = {'PATH': os.environ['PATH'], 'GODOT': '別的'}
     U.use_installed(env, app)

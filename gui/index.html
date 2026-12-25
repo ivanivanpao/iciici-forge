@@ -694,7 +694,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
 <dialog id="dlg-need" style="width:min(560px,92vw)">
   <h2 id="q-title"></h2>
   <p id="q-text"></p>
-  <div class="foot"><button class="b" onclick="this.closest('dialog').close()">先不處理</button><button class="b p" onclick="this.closest('dialog').close(); openSoft()">到「軟體」處理</button></div>
+  <div class="foot"><button class="b" onclick="this.closest('dialog').close()">先不處理</button><a id="q-link" target="_blank" rel="noopener noreferrer" hidden></a><button class="b" id="q-site" onclick="$('q-link').click()">看官方的安裝說明</button><button class="b p" id="q-soft" onclick="this.closest('dialog').close(); openSoft()">到「軟體」處理</button></div>
 </dialog>
 <dialog id="dlg-engine" style="width:min(680px,92vw)">
   <h2 id="e-title"></h2>
@@ -1626,7 +1626,9 @@ function ready(what, ai) {
   const need = [...(NEEDS[what] || []), ...(ai ? ['Claude Code'] : [])], miss = need.filter(n => OV && OV.env && OV.env[n]);
   if (miss.length) {
     $('q-title').textContent = '這個需要 ' + miss.join('、');
-    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes(' 不能用：')) ? '現在的不能用' : '現在找不到'}。${miss.includes('Claude Code') ? '要的是在終端機（打指令的視窗）用的那個，只裝 Claude 桌面 app 不行。要請你自己安裝，「軟體」那一頁有官方說明的連結。' : ''}${miss.some(n => n !== 'Claude Code') ? '到「軟體」可以補裝，或指出它在哪裡。' : ''}`;
+    $('q-text').innerHTML = `${esc(WHAT[what] || '這件事')}要用到 ${esc(miss.join('、'))}，${miss.some(n => OV.env[n].includes(' 不能用：')) ? '現在的不能用' : '現在找不到'}。${miss.includes('Claude Code') ? '要的是在終端機（打指令的視窗）用的那個，只裝 Claude 桌面 app 不行。要請你自己安裝，裝好後會自己找到。' : ''}${miss.some(n => n !== 'Claude Code') ? esc(miss.filter(n => n !== 'Claude Code').join('、')) + ' 到「軟體」可以補裝。' : ''}`;
+    const only = miss.length === 1 && miss[0] === 'Claude Code';         // 只缺它的話，「軟體」那一頁也沒有別的可以做，直接給說明
+    $('q-site').hidden = !miss.includes('Claude Code'); $('q-link').href = OV.site; $('q-site').classList.toggle('p', only); $('q-soft').hidden = only;
     $('dlg-need').showModal(); return false;
   }
   if (OV && OV.engine && OV.engine.pending.length && NEEDS[what]) { openEngine(); return false; }
@@ -1846,13 +1848,15 @@ async function loadSoft() {
 }
 const softName = x => esc(x.name + (x.need && x.id !== 'git' ? ' ' + x.need : ''));
 const softOk = x => x.state === 'ok';
+// 缺的合起來算，只說一次（見 update.able）
+const ableText = a => a && a.no ? `現在不能：${esc(a.no)}<br>現在可以：${esc(a.yes)}` : '';
 function renderSoft() {
   const bad = SOFT.soft.filter(x => !softOk(x)), miss = bad.filter(x => !x.site), job = SOFT.job, mine = job.what === 'soft', open = SOFT.soft.find(x => x.id === wayOf);
   let h = '';
   if (job.running) h += `<div class="notice"><b>正在處理</b>，做完之前先不要關掉 iciici Forge。<pre style="max-height:20vh;overflow:auto">${esc(job.log.slice(-8).join('\n'))}</pre></div>`;
   else if (mine && job.error) h += `<div class="notice bad" style="white-space:pre-wrap"><b class="t">這次沒有完成</b>${esc(job.error)}\n原本的沒有動。</div>`;
   else if (softNote) h += `<div class="notice">${esc(softNote)}</div>`;
-  if (!job.running) h += bad.length ? `<div class="notice bad"><b class="t">${bad.map(x => (x.state === 'old' ? '' : '找不到 ') + esc(x.name) + (x.state === 'old' ? ' 不能用' : '')).join('、')}</b>${bad.map(x => esc(x.less)).join('<br>')}</div>` :
+  if (!job.running) h += bad.length ? `<div class="notice bad"><b class="t">${bad.map(x => (x.state === 'old' ? '' : '找不到 ') + esc(x.name) + (x.state === 'old' ? ' 不能用' : '')).join('、')}</b>${ableText(SOFT.able)}</div>` :
     `<div class="good"><b>✓ 都正常，不用做任何事</b>${open ? `下面是你按了 ${esc(open.name)} 的「變更…」才展開的，不想換就按「取消」。` : '看完按「關閉」就好。只有缺軟體、想換位置，或想清出硬碟空間時，才用得到這一頁。'}</div>`;
   let first = true;
   for (const x of SOFT.soft) {

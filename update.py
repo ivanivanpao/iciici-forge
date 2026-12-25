@@ -356,6 +356,15 @@ def software(root=ROOT, run=True, info=None):
     return out
 
 
+def able(info, missing):
+    """缺這些軟體時，合起來算現在不能做什麼、可以做什麼。畫面都用這一份，不要一個軟體一句，合在一起會互相矛盾"""
+    no = [j['name'] for j in info.get('jobs', []) if set(j['need']) & set(missing)]
+    yes = [j['name'] for j in info.get('jobs', []) if j['name'] not in no]
+    if '做模型' in no:
+        yes = ['寫遊戲（模型先用方塊代替）' if n == '寫遊戲' else n for n in yes]
+    return {'no': '、'.join(no), 'yes': '、'.join(yes)}
+
+
 def shell(*args, timeout=300, root=ROOT):
     """執行 install.ps1 的某個功能，結果從檔案拿"""
     with tempfile.TemporaryDirectory(prefix='forge-') as d:
@@ -1136,7 +1145,7 @@ def install(src, root, yes=False, plan=None):
             say(f'獨立視窗現在還不能用：{bad}\n在那之前可以雙擊 gui.bat 用瀏覽器開')
     v = release(root)['version']
     if plan.get('result'):
-        save(plan['result'], {'version': v, 'root': str(root), 'first': first, 'soft': done, 'link': link, 'window': bad, 'tools': str(tools_dir())})
+        save(plan['result'], {'version': v, 'root': str(root), 'first': first, 'soft': done, 'link': link, 'window': bad, 'able': able(info, [x['id'] for x in software(root, info=info) if x['state'] != 'ok']), 'tools': str(tools_dir())})
     say(f"\n{'安裝' if first else '更新'}完成：iciici Forge v{v}\n位置：{root}\n你的專案會放在：{root / 'projects'}")
 
 

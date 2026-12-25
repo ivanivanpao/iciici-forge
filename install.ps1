@@ -454,10 +454,13 @@ function Start-Text {
         if (-not $Yes -and (Read-Host '開始就按 Enter，不要就輸入 n').Trim() -match '^[nN]') { Write-Host '已取消，你的電腦沒有任何改變。'; return 0 }
         $code = Invoke-Work $plan
         $r = Read-Json $plan.result
-        foreach ($s in @($r.soft | Where-Object { $_ -and (-not $_.ok -or $_.how -in 'skip', 'none') })) {
-            $full = @($survey.soft | Where-Object { $_.id -eq $s.id })[0]
-            if ($full.site) { Write-Host "做模型、寫遊戲要用 $($s.name)，請自己安裝。$($full.note)。官方說明：$($full.site)" -ForegroundColor Yellow; continue }
-            Write-Host "$($s.name) 還沒有：$($full.less)。之後打開 iciici Forge，按左下角「軟體」那一區的 $($s.name) 就可以補裝" -ForegroundColor Yellow
+        $miss = @($r.soft | Where-Object { $_ -and (-not $_.ok -or $_.how -in 'skip', 'none') })
+        if ($miss) {
+            $self = @($survey.soft | Where-Object { $_.site -and $_.id -in @($miss.id) })
+            Write-Host "$(@($miss.name) -join '、') 還沒有。`n現在不能：$($r.able.no)`n現在可以：$($r.able.yes)" -ForegroundColor Yellow
+            $names = @($miss | Where-Object { $_.id -notin @($self.id) } | ForEach-Object { $_.name }) -join '、'
+            if ($names) { Write-Host "要補裝 $names：打開 iciici Forge，按左下角「軟體」那一區的紅色名字" -ForegroundColor Yellow }
+            foreach ($x in $self) { Write-Host "$($x.name) 請自己安裝。$($x.note)。官方說明：$($x.site)" -ForegroundColor Yellow }
         }
     } catch {
         Write-Host "`n沒有完成：$($_.Exception.Message)" -ForegroundColor Red
@@ -845,7 +848,14 @@ function Start-Window {
         $by = @{}; foreach ($x in $s.survey.soft) { $by[$x.id] = $x }
         $self = @($r.soft | Where-Object { $by[$_.id].site -and (-not $_.path -or $by[$_.id].state -eq 'old') })      # 要使用者自己裝的
         $miss = @($r.soft | Where-Object { (-not $_.ok -or $_.how -eq 'skip') -and $_ -notin $self })
-        $items = @((Head $w '軟體', '結果', '以後想移除的話'), (Rule))
+        $lack = @($miss) + @($self)
+        $items = @()
+        if ($lack) {                             # 缺的合起來說一次。放在最上面，不用往下捲就看得到
+            $items += Box @((Text "現在不能：$($r.able.no)" 14 $ink), (Text "現在可以：$($r.able.yes)" 14 $ink '0,4,0,0'),
+                $(if ($miss) { Text "要補裝 $(Join-Names $miss)：按下面的「現在補裝」。之後想補，就打開 iciici Forge，按左下角「軟體」那一區的紅色名字。" 13 $dim '0,6,0,0' })) '#FFF6E3' '0,14,0,0'
+        }
+        foreach ($x in $self) { $items += Box @((Text "$($x.name) 請你自己安裝" 14.5), (Text "$($by[$x.id].note)。" 13 $dim '0,4,0,0'), (Text '照官方說明安裝、登入就好，iciici Forge 會自己找到。' 13 $dim '0,4,0,0'), (Add-Site $by[$x.id])) '#F2F6F5' '0,10,0,0' }
+        $items += (Head $w '軟體', '結果', '以後想移除的話'), (Rule)
         $line = { param($name, $sub, $res, $color, $more, $gone) Row $w @((Stack @((Text $name 14.5), $(if ($sub) { Text $sub 12.5 $dim '0,3,0,0' }))), (Stack @((Text $res 14.5 $color), $(if ($more) { Text $more 12.5 $dim '0,3,0,0' }))), (Text $gone 13.5)) }
         $own = @(); $first = ''
         foreach ($x in $r.soft) {
@@ -860,16 +870,11 @@ function Start-Window {
         if ($own) { $items += & $line (Join-Names $own) '' '用你原本的' $good '' '這次沒有動它們，不用處理'; $items += Rule }
         foreach ($x in $miss) { $i = $by[$x.id]; $items += & $line $(if ($x.id -eq 'git') { $i.name } else { "$($i.name) $($i.need)".Trim() }) $i.what '沒有裝' $warn $(if ($x.ok) { '你選了先不裝' } else { $x.why -replace '^沒有裝：', '' }) '沒有東西要移除'; $items += Rule }
         $items += & $line 'iciici Forge' '' "$($r.version)，裝好了" $good $r.root '先把裡面 projects 資料夾的遊戲搬走，再刪掉整個資料夾和桌面的捷徑'
-        if ($miss) {
-            $t = @($miss | ForEach-Object { Text "補裝 $($by[$_.id].name) 之前：$($by[$_.id].less)。" 13.5 $ink '0,0,0,4' })
-            $items += Box ($t + @(Text "之後要補裝：打開 iciici Forge，左下角「軟體」那一區的 $(Join-Names @($miss)) 會是紅色，按它就可以裝。" 13.5)) '#FFF6E3' '0,14,0,0'
-        }
         if ($r.window) { $items += Box @((Text "獨立視窗現在還不能用：$($r.window)" 13.5), (Text '在那之前會用瀏覽器打開。' 13.5)) '#FFF6E3' '0,10,0,0' }
         if (-not $r.link) { $items += Box @((Text "桌面捷徑沒有建成功。之後要打開，雙擊 $($r.root) 裡的 gui.bat。" 13.5)) '#FFF6E3' '0,10,0,0' }
-        foreach ($x in $self) { $items += Box @((Text "還差一步：安裝 $($x.name)" 14.5), (Text "做模型、寫遊戲要用它，請照官方說明自己安裝、登入。裝好後不用再設定，iciici Forge 會自己找到。" 13 $dim '0,4,0,0'), (Text "$($by[$x.id].note)。" 13 $dim '0,4,0,0'), (Add-Site $by[$x.id])) '#F2F6F5' '0,14,0,0' }
         $names = Join-Names $miss
-        $title = if ($miss) { "iciici Forge 裝好了，$names 還沒有" } else { 'iciici Forge 裝好了' }
-        $sub = if ($miss) { "可以先開始用，$names 之後再補，不補也沒關係。" } else { '按「打開 iciici Forge」就可以開始。之後從桌面的捷徑打開。' }
+        $title = if ($lack) { "iciici Forge 裝好了，$(Join-Names $lack) 還沒有" } else { 'iciici Forge 裝好了' }
+        $sub = if ($lack) { '可以先打開來看，但有些事要補齊才能做。' } else { '按「打開 iciici Forge」就可以開始。之後從桌面的捷徑打開。' }
         Show-Page 'done' $title $sub $items @($(if ($miss) { Add-Button "現在補裝 $names" { $s.dir = $s.done.root; $s.latest = $null; Show-Wait } }), (Add-Button '關閉' { $win.Close() }), (Add-Button '打開 iciici Forge' {
                     $root = $s.done.root
                     if ($s.done.window) { Start-Process -FilePath (Join-Path $root 'gui.bat') -WorkingDirectory $root } else { Start-Process -FilePath (Join-Path $root '.venv\Scripts\pythonw.exe') -ArgumentList "`"$(Join-Path $root 'gui\app.py')`"" -WorkingDirectory $root }

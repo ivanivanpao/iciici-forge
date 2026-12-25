@@ -14,7 +14,7 @@
       "sha256": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391",
       "inside": "", "file": "cmd/git.exe",
       "need": "2.28", "min": "2.28", "ver": "^git version (\\d+(?:\\.\\d+)+)", "what": "幫遊戲留存檔點", "about": "幫遊戲留存檔點，AI 改壞了可以退回。你不用會用它",
-      "less": "現在不能寫遊戲、組合遊戲。可以建立專案、做模型",
+      "less": "不能寫遊戲、組合遊戲",
       "full": {
         "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
         "sha256": "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f", "mb": 72,
@@ -28,7 +28,7 @@
       "sha256": "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001",
       "inside": "", "file": "Godot_v4.8-stable_win64_console.exe", "env": "GODOT", "accept": "^4\\.8(\\.\\d+)?\\.stable\\.(official|steam)",
       "need": "4.8", "ver": "^(\\d+(?:\\.\\d+)+)\\.", "what": "執行和檢查遊戲", "about": "免費的遊戲引擎，執行和檢查遊戲",
-      "less": "現在幾乎都不能用：檢查模型、寫遊戲、試玩、匯出都要它。可以建立專案、寫規格",
+      "less": "不能做模型、看模型、寫遊戲、組合遊戲、試玩、匯出遊戲",
       "only": "Godot 官方只有免安裝版，解壓縮就能用"
     },
     {
@@ -37,7 +37,7 @@
       "sha256_url": "https://download.blender.org/release/Blender5.3/blender-5.3.1.sha256",
       "inside": "blender-5.3.1-windows-x64", "file": "blender.exe", "env": "BLENDER", "accept": "^Blender 5\\.3\\.",
       "need": "5.3", "ver": "^Blender (\\d+(?:\\.\\d+)+)", "what": "做模型", "about": "免費的 3D 軟體，AI 用它做模型",
-      "less": "現在不能做模型、匯入模型。寫遊戲沒問題，模型會先用方塊代替",
+      "less": "不能做模型、匯入模型、看模型",
       "full": {
         "url": "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.msi",
         "sha256_url": "https://download.blender.org/release/Blender5.3/blender-5.3.1.sha256", "mb": 366,
@@ -52,10 +52,21 @@
       "inside": "Gut-9.7.1/addons/gut", "file": "plugin.cfg", "env": "GUT_DIR", "folder": true, "accept": "^version=\"9\\.7\\.1\""
     }
   ],
+  "jobs": [
+    {"name": "建立專案", "need": []},
+    {"name": "寫規格", "need": []},
+    {"name": "做模型", "need": ["blender", "godot", "claude"]},
+    {"name": "匯入模型", "need": ["blender"]},
+    {"name": "看模型", "need": ["blender", "godot"]},
+    {"name": "寫遊戲", "need": ["godot", "git", "claude"]},
+    {"name": "組合遊戲", "need": ["godot", "git", "claude"]},
+    {"name": "試玩", "need": ["godot"]},
+    {"name": "匯出遊戲", "need": ["godot"]}
+  ],
   "claude": {
     "id": "claude", "name": "Claude Code", "version": "", "ver": "^(\\d+(?:\\.\\d+)+)", "exe": "claude.exe",
     "what": "幫你做事的 AI", "about": "幫你做事的 AI，要有付費的 Claude 帳號",
-    "less": "所有要 AI 的工作都不能用。可以匯入模型、看模型、試玩",
+    "less": "不能做模型、寫遊戲、組合遊戲",
     "note": "要的是在終端機（打指令的視窗）輸入 claude 來用的那個。只裝 Claude 桌面 app 不行，兩個可以一起裝", "site": "https://code.claude.com/docs/en/setup"
   }
 }

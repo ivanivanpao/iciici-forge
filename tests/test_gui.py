@@ -64,7 +64,7 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   // 「軟體」頁：狀態照實寫；展開後預設不換；缺了會擋下來並帶到這一頁
   document.querySelector('#env button').click(); await wait(() => SOFT && $('dlg-soft').open && $('s-foot').innerText); r.soft = [$('s-body').innerText, $('s-foot').innerText];
   { const s0 = SOFT, one = (id, name, state, more) => ({id, name, state, need: '9.9', what: '做事', less: '不能做事', how: 'full', path: 'C:\\\\a\\\\b.exe', place: 'C:\\\\a', version: '9.9.1', why: '你有 1.0', ...more});
-    SOFT = {soft: [one('blender', 'Blender', 'ok'), one('godot', 'Godot', 'lost'), one('git', 'Git', 'none')], old: [{name: 'x', id: 'godot', title: 'Godot 1.0', mb: 5, note: '現在不能清，「搬木箱」這個遊戲還在用它', busy: ['搬木箱']}], job: {running: false, log: [], error: ''}};
+    SOFT = {soft: [one('blender', 'Blender', 'ok'), one('godot', 'Godot', 'lost'), one('git', 'Git', 'none')], old: [{name: 'x', id: 'godot', title: 'Godot 1.0', mb: 5, note: '現在不能清，「搬木箱」這個遊戲還在用它', busy: ['搬木箱']}], able: {no: '甲、乙', yes: '丙'}, job: {running: false, log: [], error: ''}};
     renderSoft(); r.softBad = [$('s-body').innerText, document.querySelectorAll('#s-body .b.p').length, document.querySelectorAll('#s-body table button').length];
     WAYS = [{id: 'blender', options: [{how: 'own', path: 'C:\\\\A\\\\B.exe', help: ''}, {how: 'pick', help: ''}, {how: 'portable', mb: 400, help: ''}, {how: 'full', mb: 300, help: ''}, {how: 'skip', help: ''}]}]; wayOf = 'blender'; wayPick = null; renderSoft();
     r.ways = [[...document.querySelectorAll('#s-body .ways label > span')].map(x => x.firstChild.textContent), $('s-go').disabled]; document.querySelectorAll('[name=way]')[2].click(); r.ways.push($('s-go').disabled);
@@ -72,7 +72,7 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
     closeWays(); SOFT = {...SOFT, old: [], soft: [one('claude', 'Claude Code', 'none', {need: '', note: '只裝 Claude 桌面 app 不行', site: 'https://code.claude.com/docs/en/setup'})]}; renderSoft(); r.site = [$('s-body').innerText, $('s-foot').innerText, ($('s-body').querySelector('.soft a') || {}).href, $('s-body').querySelectorAll('button').length];
     SOFT.soft[0].state = 'ok'; renderSoft(); r.site.push($('s-body').querySelectorAll('button').length);
     SOFT = s0; $('dlg-soft').close(); }
-  { const e0 = OV.env, g0 = OV.engine; OV.env = {...e0, Blender: '找不到 Blender'}; r.need = [ready('model'), $('q-title').textContent, ready('gates')]; $('dlg-need').close(); OV.env = {...e0, 'Claude Code': '找不到 Claude Code，要 AI 做的工作不能用。'}; ready('code', true); r.needAi = $('q-text').innerText; $('dlg-need').close(); OV.env = e0;
+  { const e0 = OV.env, g0 = OV.engine; OV.env = {...e0, Blender: '找不到 Blender'}; r.need = [ready('model'), $('q-title').textContent, ready('gates')]; $('dlg-need').close(); OV.env = {...e0, 'Claude Code': '找不到 Claude Code，要 AI 做的工作不能用。'}; ready('code', true); r.needAi = [$('q-text').innerText, $('q-link').href, $('q-site').hidden, $('q-soft').hidden]; $('dlg-need').close(); OV.env = {...OV.env, Git: '找不到 Git'}; ready('code', true); r.needBoth = [$('q-text').innerText, $('q-site').hidden, $('q-soft').hidden]; $('dlg-need').close(); OV.env = e0;
     OV.engine = {pending: ['Godot：4.7 → 4.8'], lines: ['Godot：4.7 → 4.8'], keep: '', backups: [{file: 'a.zip', at: '2026-01-02T03:04:05', why: '換版本之前', mb: 3}]};
     r.engine = [ready('gates'), $('dlg-engine').open, $('e-title').textContent, $('e-body').innerText, [...document.querySelectorAll('#e-foot button')].map(b => b.innerText)]; $('dlg-engine').close();
     ENGINE_ASKED = ''; askEngine(); r.engine.push($('dlg-engine').open); $('dlg-engine').close(); askEngine(); r.engine.push($('dlg-engine').open); OV.engine = g0; }
@@ -413,8 +413,9 @@ try:
     s_ = r.get('site') or ['', '', '']
     check('「軟體」頁：Claude Code 只顯示有沒有，沒有按鈕要選；沒有的話說桌面 app 不行，給官方說明的連結', s_[3:] == [0, 0] and '找不到 Claude Code' in s_[0] and '桌面 app 不行' in s_[0] and '會自己找到' in s_[0] and '裝法' not in s_[1] and str(s_[2]).startswith('https://code.claude.com/'), s_)
     s_ = r.get('softBad') or ['', 0, 0]
-    check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
-    check('要 AI 做、但沒有 Claude Code：說現在找不到，不是壞掉，也說桌面 app 不行', '現在找不到' in r.get('needAi', '') and '桌面 app 不行' in r['needAi'], r.get('needAi'))
+    check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and s_[0].count('現在不能：') == 1 and '現在不能：甲、乙' in s_[0] and '現在可以：丙' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
+    check('要 AI 做、但沒有 Claude Code：說現在找不到，不是壞掉，也說桌面 app 不行，直接給官方說明的連結', '現在找不到' in r['needAi'][0] and '桌面 app 不行' in r['needAi'][0] and r['needAi'][1].startswith('https://code.claude.com/') and r['needAi'][2:] == [False, True], r.get('needAi'))
+    check('還缺別的：連結和「到軟體處理」都有', 'Git 到「軟體」可以補裝' in r['needBoth'][0] and r['needBoth'][1:] == [False, False], r.get('needBoth'))
     check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False, ['維持現在這樣（完整安裝）', '換回之前下載的免安裝版（不用下載）', '改用電腦上另一個 Blender 9.9（不用下載）']], r.get('ways'))
     check('缺 Blender 時做模型：說「這個需要 Blender」；檢查遊戲用不到就不擋', r.get('need') == [False, '這個需要 Blender', True], r.get('need'))
     e_ = r.get('engine') or [None] * 7

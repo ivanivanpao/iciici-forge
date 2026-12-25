@@ -94,7 +94,7 @@ def pc_none():
     rc, out = none.window([{'wait': 'choose', 'say': 1}, *shot('6-全部都沒有.png'), {'pick': 'blender', 'how': 'full'}, {'pick': 'git', 'how': 'skip'}, {'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm'}, *shot('7-全部都沒有-確認.png'), {'click': '開始'},
                            {'wait': 'done|error', 'say': 1}, *shot('8-有一個沒裝成.png'), {'exit': 1}])
     sw = none.software(); tools = sw.get('tools', {})
-    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'git': 'skip'}, (out, sw))
+    check('Blender 的安裝程式被關掉：其他照裝，完成頁寫清楚少了什麼', 'iciici Forge 裝好了，Blender、Git、Claude Code 還沒有' in out and 'blender 5.3' not in tools and sw.get('last') == {'blender': 'full', 'godot': 'portable', 'git': 'skip'}, (out, sw))
     check('Claude Code 沒有下載也沒有安裝', 'claude' not in tools and not (none.d / 'Home/.local').exists(), (sw, out))
     r = subprocess.run([str(none.app / '.venv/Scripts/python.exe'), 'orchestrator.py', 'new-project', 'try'], cwd=none.app, capture_output=True, env=none.env)
     check('沒有 Git 也能建立專案，會提醒寫遊戲要先裝 Git', r.returncode == 0 and (none.app / 'projects/try/game/project.godot').is_file() and 'Git' in r.stdout.decode('utf-8', 'replace'), (r.stdout + r.stderr).decode('utf-8', 'replace')[-1500:])
@@ -211,7 +211,7 @@ def pc_fail():
     go = [{'wait': 'choose', 'click': '缺的都幫我下載好'}, {'click': '下一步'}, {'wait': 'confirm', 'click': '開始'}]
     lost = Pc('lost'); gone = json.loads(json.dumps(INFO)); next(t for t in gone['tools'] if t['id'] == 'godot')['url'] = BASE + '/gone.zip'
     rc, out = lost.window([*go, {'wait': 'done|error', 'say': 1}, {'exit': 1}], kit=kit('gone', gone))
-    check('某個軟體下載不到：說是哪一個，其他照裝', 'Godot 還沒有' in out and lost.app.joinpath('.venv').is_dir(), out)
+    check('某個軟體下載不到：說是哪一個，其他照裝', 'Godot、Claude Code 還沒有' in out and lost.app.joinpath('.venv').is_dir(), out)
     half = Pc('half'); bad = json.loads(json.dumps(INFO)); next(t for t in bad['tools'] if t['id'] == 'python')['sha256'] = '0' * 64
     rc, out = half.window([*go, {'wait': 'done|error', 'say': 1}, *shot('10-沒有裝完.png'), {'exit': 1}], kit=kit('bad', bad))
     check('裝到一半停掉：說原因，做到一半的刪掉', 'DRIVE error' in out and not half.app.exists() and not list((half.d / 'Local').rglob('.new-*')), out)
