@@ -49,6 +49,7 @@ for d_ in ('oldone', 'mine'):
     shutil.copytree(game / 'assets' / 'models' / 'tower', game / 'assets' / 'models' / d_)
 O.drop_unused(game)
 check('匯出：已經沒有用到的模型不會跟著給出去，你自己放的還在', sorted(p.name for p in (game / 'assets' / 'models').iterdir() if p.is_dir()) == ['mine', 'tower'])
+(TMP / 'nomodel').mkdir(); O.drop_unused(TMP / 'nomodel')                 # 沒有模型的遊戲可能沒有 assets/models 資料夾：不能因此匯出失敗
 
 
 def pack(out_name):

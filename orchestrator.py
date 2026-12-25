@@ -93,7 +93,7 @@ def load_config(p):
     base = json.loads((TEMPLATES / 'flow.config.json').read_text('utf-8')) if (TEMPLATES / 'flow.config.json').exists() else {}
     f = p / 'flow.config.json'
     try:
-        own = json.loads(f.read_text('utf-8-sig'))
+        own = json.loads(patient(lambda: f.read_text('utf-8-sig')))      # patient：介面可能正好在換這個檔案
     except json.JSONDecodeError as e:
         raise ValueError(f'設定檔 {f} 的第 {e.lineno} 行附近寫錯了（{e.msg}）。常見的是少了逗號或引號，或最後一項後面多了逗號。請用記事本打開修好')
     except UnicodeDecodeError:
@@ -300,7 +300,7 @@ def git(*args, cwd=None):
 def read(p, default=''):
     p = Path(p)
     try:
-        return p.read_text('utf-8-sig') if p.exists() else default       # utf-8-sig：有些程式存檔時會在最前面多放一個看不見的記號（BOM），要略過
+        return patient(lambda: p.read_text('utf-8-sig')) if p.exists() else default       # utf-8-sig：有些程式存檔時會在最前面多放一個看不見的記號（BOM），要略過
     except UnicodeDecodeError:
         raise ValueError(f'{rel(p)} 不是 UTF-8 編碼，讀不懂。請用記事本打開，「另存新檔」的編碼選 UTF-8')
 
@@ -2474,7 +2474,7 @@ def sync_models(game):
 
 def drop_unused(game):
     """匯出用的副本：以前用過、現在不在 uses_models 的模型拿掉。不然它會跟著給出去，CREDITS.txt 卻沒有它的來源和授權。只拿掉這個專案做過的模型，你自己放的素材不動"""
-    gone = [d for d in sorted((Path(game) / 'assets' / 'models').iterdir()) if d.is_dir() and d.name not in CFG.get('uses_models', []) and (MODELS / d.name / 'spec.json').is_file()]
+    gone = [d for d in sorted((Path(game) / 'assets' / 'models').glob('*')) if d.is_dir() and d.name not in CFG.get('uses_models', []) and (MODELS / d.name / 'spec.json').is_file()]
     for d in gone:
         shutil.rmtree(d)
     if gone:

@@ -152,7 +152,8 @@ def write_text(p, text):
 def raw_cfg():
     """專案自己的 flow.config.json 原樣內容（不合併範本預設值）。改設定時以它為底，只改有變的項目，
     你檔案裡沒寫的項目就繼續用工具的預設值"""
-    return json.loads((pdir() / 'flow.config.json').read_text('utf-8-sig'))
+    f = pdir() / 'flow.config.json'
+    return json.loads(orch().patient(lambda: f.read_text('utf-8-sig')))       # patient：另一個要求可能正好在換這個檔案，Windows 會說存取被拒
 
 
 def save_raw_cfg(c):
@@ -904,11 +905,12 @@ def new_model(b):
         import person as PN                            # gates/person.py
         write_text(d / PN.FILE, json.dumps(PN.START, ensure_ascii=False, indent=2) + '\n')
     if b.get('add_to_uses'):
-        uses = list(cfg().get('uses_models', []))
-        if name not in uses:
-            c = raw_cfg()                              # 只改 uses_models 這一項，不把其他預設值寫進你的檔案
-            c['uses_models'] = uses + [name]
-            save_raw_cfg(c)
+        with SWITCH:                                   # 讀出來、改、存回去要一口氣做完，見 /api/config
+            uses = list(cfg().get('uses_models', []))
+            if name not in uses:
+                c = raw_cfg()                          # 只改 uses_models 這一項，不把其他預設值寫進你的檔案
+                c['uses_models'] = uses + [name]
+                save_raw_cfg(c)
     return {'created': name}
 
 
@@ -1181,7 +1183,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/config':
                 # 只收「有改的項目」：以你原本的檔案為底套上去，沒改的項目不會被寫進檔案（繼續用工具的預設值）
-                save_raw_cfg(apply_changes(raw_cfg(), b.get('changes')))
+                with SWITCH:                                 # 讀出來、改、存回去要一口氣做完：兩個要求同時改設定，才不會蓋掉對方的
+                    save_raw_cfg(apply_changes(raw_cfg(), b.get('changes')))
                 return self._send(200, {'saved': True})
             if u.path == '/api/cmd':
                 return self._send(200, do_cmd(b))

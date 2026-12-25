@@ -1,5 +1,5 @@
 """介面（gui/server.py、index.html）的測試。網頁用 Windows 內建的 Edge 在背景打開（不開視窗），另外會開一次 Godot 檢視器"""
-import base64, urllib.request
+import base64, threading, urllib.request
 from common import *
 
 O = load_orch()
@@ -88,7 +88,8 @@ try:
             r = urllib.request.urlopen(req)
             return r.status, json.loads(r.read())
         except urllib.error.HTTPError as e:
-            return e.code, None
+            said_[threading.get_ident()] = e.read().decode('utf-8', 'replace')[:300]; return e.code, None
+    said_ = {}                                       # 每個執行緒最後一次被擋下的原因
     code_, f_ = api('/api/file?path=agents/dev.md')
     check('#14 介面看得到工具內建的 agents/，但標示不能寫', code_ == 200 and f_['writable'] is False, (code_, f_))
     dev_before = (SB / 'agents' / 'dev.md').read_text('utf-8')
@@ -110,11 +111,20 @@ try:
             n += 1
             c, r = api('/api/overview') if k % 2 else api('/api/file', {'path': 'models/box/human-feedback.md', 'content': f'{k}-{n}\n' * 2000}) if k % 4 else api('/api/config', {'changes': {'max_rounds': 3}})
             if c != 200 or k % 2 and (r.get('error') or not r.get('models')):
-                odd_.append((k, c, r and r.get('error')))
+                odd_.append((k, c, r.get('error') if r else said_.get(threading.get_ident())))
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(hammer, range(6)))
     check('總覽更新的同時存檔、改設定：都成功，不會讀到一半', not odd_, (len(odd_), odd_[:3]))
     (PJ / 'models' / 'box' / 'human-feedback.md').unlink()
+    raw_ = CFG_FILE.read_bytes(); lost_ = []
+    for n in range(4, 24):                           # 兩個要求同時改不同的項目
+        with ThreadPoolExecutor(2) as ex:
+            list(ex.map(lambda k: api('/api/config', {'changes': {k: n}}), ('max_rounds', 'model_max_rounds')))
+        c_ = json.loads(CFG_FILE.read_text('utf-8'))
+        if (c_['max_rounds'], c_['model_max_rounds']) != (n, n):
+            lost_.append((n, c_['max_rounds'], c_['model_max_rounds']))
+    CFG_FILE.write_bytes(raw_)
+    check('兩個要求同時改設定：兩邊改的都留著', not lost_, lost_[:3])
 
     # 終端機有工作在跑時匯入：先說不能開始，不會留下一個空的模型
     up_ = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/api/import/upload?name=a.glb&batch=', b'glTF', {'X-Token': token}))
@@ -223,6 +233,7 @@ try:
           and [save({'wood.png': {'author': 'a|b'}}), save({'wood.png': {'author': 'a\nb'}}), save({'wood.png': {'x': 'a'}}), save([])] == [400] * 4, inp())
 
     # ---------- 匯入模型 ----------
+    before_ = set((TMP / 'temp').glob('flow-gate-import-*'))       # 上面被擋下的那一批：可以再按一次匯入，所以會留著
     def upload(name, data, batch=''):
         req = urllib.request.Request(f'http://127.0.0.1:{port}/api/import/upload?name={urllib.request.quote(name)}&batch={batch}', headers={'X-Token': token}, data=data)
         try:
@@ -240,7 +251,7 @@ try:
     wait_for(lambda: not api('/api/job')[1]['running'], 120); j_ = api('/api/job')[1]
     toy = json.loads((PJ / 'models' / 'toy' / 'spec.json').read_text('utf-8')); inp_ = next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'toy')
     check('匯入模型：建好模型、轉好檔案、規格填好大小，模型頁看得到來源和授權', code_ == 200 and r_['created'] == 'toy' and j_['rc'] == 0 and inp_['has_source'] and inp_['source'] == 'manual' and toy['contract']['bbox_max'][1] == 0.5 and inp_['inputs']['rows']['toy.obj']['author'] == '自己', (r_, j_['lines'][-8:], toy))
-    check('匯入模型：用完的暫存檔會刪掉', wait_for(lambda: not list((TMP / 'temp').glob('flow-gate-import-*')), 10))
+    check('匯入模型：用完的暫存檔會刪掉', wait_for(lambda: set((TMP / 'temp').glob('flow-gate-import-*')) <= before_, 10))
     keep = (PJ / 'models' / 'toy' / 'source.blend').read_bytes(); bid = upload('toy.obj', obj)['batch']
     check('匯入模型：同名的先問，沒有答應就不動', imp(mine=True)[1] == {'exists': 'toy'} and (PJ / 'models' / 'toy' / 'source.blend').read_bytes() == keep)
     # 做一個面數少的：數字不對、沒有這個模型都擋下；原本就很少的，工作會說明最多能填多少，檔案不動
