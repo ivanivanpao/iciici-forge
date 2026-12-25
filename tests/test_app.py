@@ -30,7 +30,12 @@ def remote(self):
     while True:
         f = Path({str(TMP)!r}) / f'js-{{os.getpid()}}-{{n}}.txt'
         if f.exists():
-            print('JS ' + json.dumps(self.js(f.read_text('utf-8'), 15)), flush=True); n += 1
+            code = f.read_text('utf-8'); n += 1
+            if code.startswith('PY:'):                       # 不是網頁的程式：在視窗自己的執行緒上執行，app 是 gui/app.py 的 App，結果放在 app.out
+                from System import Action
+                self.out = None; self.form.Invoke(Action(lambda: exec(code[3:], dict(app=self)))); print('JS ' + json.dumps(self.out), flush=True)
+            else:
+                print('JS ' + json.dumps(self.js(code, 15)), flush=True)
         time.sleep(0.03)
 def patched(self):
     threading.Thread(target=remote, args=(self,), daemon=True).start()
@@ -121,6 +126,23 @@ def rect(h):
     r = w.RECT(); u.GetWindowRect(w.HWND(h), ctypes.byref(r)); return [r.left, r.top, r.right, r.bottom]
 
 
+class Monitor(ctypes.Structure):
+    _fields_ = [('length', w.DWORD), ('all', w.RECT), ('work', w.RECT), ('flags', w.DWORD)]
+
+
+u.MonitorFromWindow.restype = w.HMONITOR
+
+
+def covered(h):
+    """視窗是不是剛好蓋滿整個螢幕（連工作列的位置）"""
+    m = Monitor(length=ctypes.sizeof(Monitor)); u.GetMonitorInfoW(w.HMONITOR(u.MonitorFromWindow(w.HWND(h), 2)), ctypes.byref(m))
+    return rect(h) == [m.all.left, m.all.top, m.all.right, m.all.bottom]
+
+
+F11 = "dispatchEvent(new KeyboardEvent('keydown', {key: 'F11', cancelable: true})); 1"
+BUTTONS = "[...document.querySelectorAll('#win button')].filter(b => b.offsetWidth).map(b => b.innerText.trim())"      # 看得到的按鈕和上面的字
+
+
 def alive(pid):
     return O.proc_state(pid)[0]
 
@@ -140,9 +162,12 @@ try:
           and got[2] == str(SB) and got[3].startswith(str(SB / 'gui' / 'brand' / 'icon.ico')), (r.stderr[-500:], got))
 
     # ---------- 開啟、只開一個 ----------
+    old = [140, 90, 1380, 890]; DATA.mkdir(exist_ok=True); (DATA / 'window.json').write_text(json.dumps({'rect': old, 'max': False}), 'utf-8')      # 0.1.0 記的，沒有「打開時的大小」
     a = Remote(8860); opened.append(a)
     a.wait('READY')
     main = windows(a.pid)[0]
+    check('打開就是全螢幕，以前記過視窗大小的人也一樣', until(lambda: covered(main), 5), rect(main))
+    check('全螢幕時看得到「離開全螢幕」和「關閉」，播動畫時也有', until(lambda: a.js(BUTTONS) == ['離開全螢幕（F11）', '縮小', '關閉'], 10), a.js(BUTTONS))
     until(lambda: a.js("document.querySelector('#intro video')?.currentTime > 0.3"), 10)
     v = a.js("(() => { const v = document.querySelector('#intro video'); return v && [v.muted, v.paused, v.currentTime > 0]; })()")
     check('啟動動畫自己開始播，而且沒有被改成靜音', v == [False, False, True], v)
@@ -151,6 +176,9 @@ try:
     u.ShowWindow(w.HWND(main), 6)
     b = subprocess.run([PY, str(SB / 'gui' / 'app.py')], cwd=SB, env=APP_ENV, capture_output=True, timeout=40)
     check('再點一次圖示：不會開第二個，原本的從最小化跳回來', b.returncode == 0 and not u.IsIconic(w.HWND(main)) and len(windows(a.pid)) == 1 and '介面已啟動' not in b.stdout.decode('utf-8', 'replace'), b.stdout[-300:])
+    check('從最小化跳回來還是全螢幕', until(lambda: covered(main), 5), rect(main))
+    a.js(F11)
+    check('按 F11 離開全螢幕：回到以前記的位置和大小', until(lambda: rect(main) == old, 5) and not u.IsZoomed(w.HWND(main)), rect(main))
 
     # ---------- 網頁的對話框 ----------
     a.js("setTimeout(() => window.R = [confirm('要做嗎？')], 10); 1"); text = dialog(a.pid, 2)
@@ -163,14 +191,35 @@ try:
     def top_gap():                                           # 內容離視窗上緣多遠：有標題列時是它的高度
         q = w.POINT(0, 0); u.ClientToScreen(w.HWND(main), ctypes.byref(q)); return q.y - rect(main)[1]
     size = rect(main)
-    check('一般大小：沒有標題列，頂列有縮小、放大、關閉三個按鈕', top_gap() == 0 and a.js("[...document.querySelectorAll('#win button')].filter(b => b.offsetWidth).length") == 3, top_gap())
-    a.js("document.querySelectorAll('#win button')[1].click()")
+    check('一般大小：沒有標題列，頂列有全螢幕、縮小、放大、關閉四個按鈕', top_gap() == 0 and a.js(BUTTONS) == [''] * 4, (top_gap(), a.js(BUTTONS)))
+    a.js("document.querySelectorAll('#win button')[2].click()")
     check('按放大：放到最大，內容貼齊螢幕上緣', until(lambda: u.IsZoomed(w.HWND(main)), 5) and rect(main)[1] + top_gap() == 0 and until(lambda: a.js("document.documentElement.classList.contains('max')"), 5), (rect(main), top_gap()))
-    a.js("document.querySelectorAll('#win button')[1].click()")
+    a.js(F11); full = until(lambda: covered(main), 5); a.js("document.getElementById('win-full').click()")
+    check('從最大化進全螢幕，按「離開全螢幕」回到最大化', full and until(lambda: u.IsZoomed(w.HWND(main)), 5) and rect(main)[1] + top_gap() == 0, (full, rect(main)))
+    a.js("document.querySelectorAll('#win button')[2].click()")
     check('再按一次：還原成原本的大小，不會多一截', until(lambda: not u.IsZoomed(w.HWND(main)), 5) and until(lambda: rect(main) == size, 3), (rect(main), size))
-    a.js("document.querySelectorAll('#win button')[0].click()")
+    a.js("document.querySelectorAll('#win button')[1].click()")
     check('按縮小：縮到最小', until(lambda: u.IsIconic(w.HWND(main)), 5))
-    u.ShowWindow(w.HWND(main), 9); until(lambda: rect(main) == size, 3)
+    a.js("PY:app.heights = []; app.form.SizeChanged += lambda *_: app.heights.append(app.form.Height)")
+    u.ShowWindow(w.HWND(main), 9); until(lambda: rect(main) == size, 3); time.sleep(0.5)
+    tall = a.js('PY:app.out = [x for x in app.heights if x > %d]' % (size[3] - size[1]))      # 中途變高再變回來也算：變不回來的那幾次，就是使用者看到的「多一截」
+    check('從最小化叫回來：大小跟原本一樣，中途也沒有變高', rect(main) == size and tall == [], (rect(main), size, tall))
+
+    # ---------- 「設定」的「打開時的視窗大小」 ----------
+    def choose(how):
+        a.js(f"document.querySelector('#win-open input[value={how}]').click()")
+    kept = lambda: json.loads((DATA / 'window.json').read_text('utf-8')).get('open')
+    first = (kept(), a.js("document.querySelector('#win-open input:checked').value"))
+    check('沒選過就不記，畫面上顯示的是全螢幕', first == (None, 'full'), first)
+    choose('max'); got = until(lambda: u.IsZoomed(w.HWND(main)), 5), kept()
+    check('選「最大化」：馬上變，看得到工作列，也記下來', got[0] and got[1] == 'max' and not covered(main), got)
+    choose('full'); got = until(lambda: covered(main), 5), kept()
+    check('選「全螢幕」：馬上變', got == (True, 'full'), got)
+    a.js('PY:app.crashed()'); a.js('1')
+    check('網頁當掉重新載入：先離開全螢幕，不會卡在沒有按鈕的畫面', not covered(main), rect(main))
+    until(lambda: a.js("!!OV && document.querySelector('#win-open input:checked')?.value === 'full'"), 20); a.js("document.getElementById('intro')?.click()")
+    choose('normal'); got = until(lambda: rect(main) == size, 5), kept()
+    check('選「一般視窗」：馬上變回原本的大小', got == (True, 'normal'), (got, rect(main), size))
 
     # ---------- 同時用瀏覽器版 ----------
     s = subprocess.Popen([PY, str(SB / 'gui' / 'server.py'), '--no-browser', '--port', '8860'], cwd=SB, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', env=APP_ENV)
@@ -180,7 +229,7 @@ try:
     # ---------- 關閉前先問 ----------
     a.js("toggleTheme(); document.documentElement.dataset.theme")
     a.js("SND_DIRTY = true")
-    a.js("document.querySelectorAll('#win button')[2].click()"); text = dialog(a.pid, 2)      # 用介面自己的關閉按鈕，一樣要先問
+    a.js("document.querySelectorAll('#win button')[3].click()"); text = dialog(a.pid, 2)      # 用介面自己的關閉按鈕，一樣要先問
     check('有還沒存的修改：關閉前先問，按取消就不關', '還沒存' in text and '工作正在跑' not in text and windows(a.pid) and a.js('1') == 1, text)
     a.js("SND_DIRTY = false")
     before = mcl.read_bytes()
@@ -190,13 +239,14 @@ try:
     a.close(); text = dialog(a.pid, 2)
     check('有工作在跑：關閉前先問是哪個工作，按取消就繼續跑', 'model axe' in text and '縮到最小' in text and alive(job) and windows(a.pid), text)
     u.SetWindowPos(w.HWND(main), 0, 140, 90, 1240, 800, 0x14); place = rect(main)
+    a.js(F11); check('只按 F11 不會改掉設定裡的選擇', until(lambda: covered(main), 5) and kept() == 'normal', (rect(main), kept()))
     a.close(); dialog(a.pid, 1)
     check('按確定：停掉工作、關掉視窗、程式結束', a.ended() and not alive(job) and not (SB / 'projects' / '.lock').exists(), a.lines[-8:])
     check('停掉工作後，受保護的檔案改回來了', mcl.read_bytes() == before)
 
     # ---------- 記得位置和設定；被強制結束 ----------
     a = Remote(8860); opened.append(a); a.wait('READY'); main = windows(a.pid)[0]
-    check('下次打開在同樣的位置、同樣的大小', rect(main) == place, (rect(main), place))
+    check('選過「一般視窗」：下次打開就是一般視窗，在同樣的位置、同樣的大小（關閉時是全螢幕也一樣）', rect(main) == place, (rect(main), place))
     check('記得深淺色', a.js("document.documentElement.dataset.theme") == 'light')
     a.js("document.getElementById('intro')?.click(); cmd({cmd: 'model', name: 'axe', rounds: 1}); 1")
     until(lambda: mcl.read_bytes() != before, 40)

@@ -6,6 +6,7 @@ iciici Forge 的獨立視窗：把 server.py 的介面放進自己的視窗，�
 
   - 視窗用 pywebview 套件開，畫面由 Windows 內建的 WebView2 顯示。缺少其中一個就說明原因，改用瀏覽器開（gui.bat）
   - 關掉視窗就結束介面。有工作在跑、或有還沒存的修改，會先問；確定要關才停止工作
+  - 打開時預設是全螢幕，「設定」頁可以改成最大化或一般視窗；F11 隨時切換
   - 視窗位置、介面的設定和紀錄檔放在 %LOCALAPPDATA%/iciici-forge，不放在工具資料夾
 """
 import argparse, ctypes, hashlib, json, os, subprocess, sys, threading, traceback
@@ -29,6 +30,9 @@ k.WaitForMultipleObjects.argtypes = [w.DWORD, ctypes.POINTER(w.HANDLE), w.BOOL, 
 for f in (u.IsIconic, u.SetForegroundWindow):
     f.argtypes = [w.HWND]
 u.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
+u.MonitorFromWindow.restype, u.MonitorFromWindow.argtypes = w.HMONITOR, [w.HWND, w.DWORD]
+u.GetWindowLongPtrW.restype, u.GetWindowLongPtrW.argtypes = ctypes.c_ssize_t, [w.HWND, ctypes.c_int]
+u.SetWindowLongPtrW.restype, u.SetWindowLongPtrW.argtypes = ctypes.c_ssize_t, [w.HWND, ctypes.c_int, ctypes.c_ssize_t]
 
 
 def ask(text, style=OK_CANCEL | WARN, owner=None):
@@ -70,34 +74,61 @@ class Single:
         threading.Thread(target=loop, daemon=True).start()
 
 
-# ---------- 視窗位置 ----------
+# ---------- 視窗位置和打開時的大小 ----------
+OPEN = ('full', 'max', 'normal')             # 打開時：全螢幕、最大化（看得到工作列）、一般視窗
+
+
 class Placement(ctypes.Structure):           # WINDOWPLACEMENT：一般大小時的位置，和現在是不是最大化
     _fields_ = [('length', w.UINT), ('flags', w.UINT), ('show', w.UINT), ('min', w.POINT), ('max', w.POINT), ('rect', w.RECT)]
 
 
+class Monitor(ctypes.Structure):             # MONITORINFO：螢幕的範圍；work 是扣掉工作列之後的
+    _fields_ = [('length', w.DWORD), ('all', w.RECT), ('work', w.RECT), ('flags', w.DWORD)]
+
+
 u.GetWindowPlacement.argtypes = u.SetWindowPlacement.argtypes = [w.HWND, ctypes.POINTER(Placement)]
+u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.POINTER(Monitor)]
+
+
+def saved():
+    """window.json 的內容；沒有或讀不懂就是空的"""
+    try:
+        d = json.loads(PLACE.read_text('utf-8'))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(**new):
+    PLACE.write_text(json.dumps({**saved(), **new}), 'utf-8')
+
+
+def open_as():
+    """打開時的視窗大小。在「設定」選過才會記下來，沒選過（包括 0.1.0 記過視窗位置的）一律是全螢幕"""
+    how = saved().get('open')
+    return how if how in OPEN else 'full'
 
 
 def saved_place():
     """上次的位置 {'rect': [左, 上, 右, 下], 'max': 是否最大化}；沒有或讀不懂就是 None"""
     try:
-        d = json.loads(PLACE.read_text('utf-8'))
+        d = saved()
         r = [int(x) for x in d['rect']]
         return {'rect': r, 'max': bool(d['max'])} if len(r) == 4 and r[2] - r[0] >= 400 and r[3] - r[1] >= 300 else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
 
 
-def save_place(hwnd):
+def now_place(hwnd):
     p = Placement(length=ctypes.sizeof(Placement))
     if u.GetWindowPlacement(hwnd, ctypes.byref(p)):
         r = p.rect
-        PLACE.write_text(json.dumps({'rect': [r.left, r.top, r.right, r.bottom], 'max': p.show == 3 or bool(p.show == 2 and p.flags & 2)}), 'utf-8')     # 縮到最小時看 flags：還原後會不會最大化
+        return {'rect': [r.left, r.top, r.right, r.bottom], 'max': p.show == 3 or bool(p.show == 2 and p.flags & 2)}     # 縮到最小時看 flags：還原後會不會最大化
 
 
-def set_place(hwnd, d):
+def set_place(hwnd, d, show=0):
     """放回上次的位置。那個螢幕已經不在的話，Windows 會自動移到看得到的地方"""
-    p = Placement(length=ctypes.sizeof(Placement), show=0, rect=w.RECT(*d['rect']))                     # show=0：先不顯示
+    p = Placement(length=ctypes.sizeof(Placement), show=show, rect=w.RECT(*d['rect']))                  # show=0：先不顯示；1：一般大小；3：最大化
     u.SetWindowPlacement(hwnd, ctypes.byref(p))
 
 
@@ -120,12 +151,18 @@ class Bare:
         from System.Reflection import BindingFlags
         from System.Windows.Forms import BoundsSpecified, Form
         self.form, self.hwnd, self.on = form, hwnd, True
+        self.back = None                     # 全螢幕時：離開後要回到的位置；不是全螢幕就是 None
         self.keep, self.none = clr.GetClrType(Form).GetField('restoredWindowBoundsSpecified', BindingFlags.NonPublic | BindingFlags.Instance), getattr(BoundsSpecified, 'None')
         self.proc = Proc(self.handle)        # 要留著，不然會被回收，Windows 呼叫時就當掉
         com.SetWindowSubclass(hwnd, self.proc, 1, 0)
         self.refresh()
 
     def handle(self, hwnd, msg, wp, lp, *_):
+        if msg == 0x83 and wp and self.back:       # 全螢幕：內容就是整個視窗
+            return 0
+        if msg in (0x7E, 0x2E0) and self.back:     # 螢幕解析度或縮放比例變了：等 Windows 調整完，再蓋滿一次
+            from System import Action
+            self.form.BeginInvoke(Action(self.cover))
         if msg == 0x83 and wp and self.on:   # WM_NCCALCSIZE
             r = ctypes.cast(lp, ctypes.POINTER(w.RECT))[0]
             top = r.top
@@ -133,7 +170,9 @@ class Bare:
             dpi = u.GetDpiForWindow(hwnd)    # 放到最大時，視窗上緣會超出螢幕一個邊框，要補回來
             r.top = top + (u.GetSystemMetricsForDpi(33, dpi) + u.GetSystemMetricsForDpi(92, dpi) if u.IsZoomed(hwnd) else 0)
             return 0
-        if msg == 0x5 and wp == 0 and self.keep:      # WM_SIZE，變回一般大小。.NET 會照「有標題列」重算大小，每次多出一條標題列的高度；清掉它記的值，就照 Windows 還原的大小
+        # 變回一般大小（WM_WINDOWPOSCHANGED、WM_SIZE）。.NET 會照「有標題列」重算大小，每次多出一條標題列的高度；清掉它記的值，就照 Windows 還原的大小。
+        # 兩個都要清：從最小化叫回來時，.NET 偶爾在 WM_SIZE 之前就先算了
+        if self.keep and (msg == 0x5 and wp == 0 or msg == 0x47 and not u.IsIconic(hwnd) and not u.IsZoomed(hwnd)):
             self.keep.SetValue(self.form, self.none)
         if msg == 0x82:                      # WM_NCDESTROY：視窗沒了
             com.RemoveWindowSubclass(hwnd, self.proc, 1)
@@ -146,6 +185,43 @@ class Bare:
         if self.on != on:
             self.on = on; self.refresh()
 
+    # 全螢幕：拿掉邊框，蓋滿整個螢幕，工作列會自己讓開。都要在視窗自己的執行緒上呼叫
+    EDGE = 0xC00000 | 0x40000 | 0x10000            # 標題列、可以拖的邊框、可以放到最大
+
+    def full(self, on):
+        if on == bool(self.back):
+            return
+        style = u.GetWindowLongPtrW(self.hwnd, -16)
+        if on:
+            back = now_place(self.hwnd)
+            if not back:
+                return
+            if u.IsIconic(self.hwnd) or u.IsZoomed(self.hwnd):
+                u.ShowWindow(self.hwnd, 9)         # 先還原成一般大小，不然 Windows 還當它是最大化
+                if u.IsZoomed(self.hwnd):          # 從最小化還原，回到的是最大化
+                    u.ShowWindow(self.hwnd, 9)
+            self.back = back
+            self.corner(False)
+            u.SetWindowLongPtrW(self.hwnd, -16, style & ~self.EDGE & ~0x21000000)          # 0x21000000：最小化、最大化的記號
+            self.cover()
+        else:
+            back, self.back = self.back, None
+            self.corner(True)
+            u.SetWindowLongPtrW(self.hwnd, -16, style | self.EDGE)
+            set_place(self.hwnd, back, 3 if back['max'] else 1)
+            self.refresh()
+
+    def corner(self, on):
+        """Windows 11 會把視窗的四個角變圓、加一條細邊；全螢幕時要拿掉，不然角落會透出後面的桌面。Windows 10 沒有這兩個設定，呼叫了也沒事"""
+        for what, value in ((33, 0 if on else 1), (34, 0xFFFFFFFF if on else 0xFFFFFFFE)):       # 33：角的形狀，1 是方的；34：邊線的顏色，FFFFFFFE 是不要。0 和 FFFFFFFF 是照 Windows 原本的
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(w.HWND(self.hwnd), what, ctypes.byref(w.DWORD(value)), 4)
+
+    def cover(self):
+        m = Monitor(length=ctypes.sizeof(Monitor))
+        if self.back and not u.IsIconic(self.hwnd) and u.GetMonitorInfoW(u.MonitorFromWindow(self.hwnd, 2), ctypes.byref(m)):      # 2：離視窗最近的螢幕
+            r = m.all
+            u.SetWindowPos(self.hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x34)                             # 0x34：不改前後順序、不搶焦點、重算邊框
+
 
 # ---------- 視窗 ----------
 class App:
@@ -154,9 +230,9 @@ class App:
         self.server, self.single = server, single
         self.ok = self.asking = False        # ok：已經確定要關；asking：正在問，連按關閉不會重複問
         self.failed = None                   # WebView2 啟動失敗的原因
-        self.place = saved_place()
+        self.place, self.open = saved_place(), open_as()
         webview.settings['ALLOW_DOWNLOADS'] = True
-        self.win = webview.create_window(TITLE, url + '#app', width=1360, height=860, min_size=(900, 600), maximized=bool(self.place and self.place['max']),
+        self.win = webview.create_window(TITLE, url + '#app', width=1360, height=860, min_size=(900, 600), maximized=self.open == 'max',
                                          background_color='#1b1c21', text_select=True, zoomable=True)
         self.win.events.before_show += self.prepare
         self.win.expose(self.window_do)
@@ -177,6 +253,11 @@ class App:
             form.StartPosition = FormStartPosition.Manual
             set_place(self.hwnd, self.place)
         self.bare = Bare(form, self.hwnd)
+        if self.open == 'full':
+            form.StartPosition = FormStartPosition.Manual
+            self.bare.full(True)
+            if self.place and self.place['max']:
+                self.bare.back['max'] = True       # 上次是最大化：離開全螢幕就回到最大化
         form.FormClosing += self.closing
         form.Resize += self.resized
         form.webview.CoreWebView2InitializationCompleted += self.ready
@@ -198,26 +279,51 @@ class App:
         core.ScriptDialogOpening += self.dialog
 
     def window_do(self, what):
-        """網頁右上角的按鈕和視窗上緣。照 Windows 標題列按鈕的方式送出，關閉時一樣會先問"""
+        """網頁右上角的按鈕、F11、視窗上緣和「設定」的「打開時的視窗大小」（open-full、open-max、open-normal）。
+        縮小、放大、關閉照 Windows 標題列按鈕的方式送出，關閉時一樣會先問"""
+        from System import Action
+        if what == 'full':
+            self.form.BeginInvoke(Action(self.flip))
+            return
+        if what in ['open-' + x for x in OPEN]:
+            self.open = what[5:]
+            save(open=self.open)
+            self.form.BeginInvoke(Action(self.apply))
+            return
         code = {'min': 0xF020, 'max': 0xF120 if u.IsZoomed(self.hwnd) else 0xF030, 'close': 0xF060, 'top': 0xF003}.get(what)
         if code:
             if what == 'top':
-                from System import Action
                 self.form.BeginInvoke(Action(u.ReleaseCapture))
             u.PostMessageW(self.hwnd, 0x112, code, 0)
 
+    def flip(self):
+        """切換全螢幕"""
+        self.bare.full(not self.bare.back)
+        self.resized()
+
+    def apply(self):
+        """在「設定」選了視窗大小：現在的視窗馬上變成那樣"""
+        self.bare.full(self.open == 'full')
+        if self.open != 'full':
+            u.ShowWindow(self.hwnd, 3 if self.open == 'max' else 9)
+        self.resized()
+
     def resized(self, *_):
+        """告訴網頁現在是全螢幕、最大化還是一般大小，和「設定」裡選的是哪一個"""
         core = self.form.webview.CoreWebView2
         if core and not u.IsIconic(self.hwnd):
-            core.ExecuteScriptAsync(f"typeof winMax === 'function' && winMax({'true' if u.IsZoomed(self.hwnd) else 'false'})")
+            now = 'full' if self.bare.back else 'max' if u.IsZoomed(self.hwnd) else 'normal'
+            core.ExecuteScriptAsync(f"typeof winState === 'function' && winState('{now}', '{self.open}')")
 
     def loaded(self, _, args):
-        self.bare.set(args.IsSuccess)        # 網頁載入失敗就沒有按鈕可按，把 Windows 的標題列放回來
+        if not args.IsSuccess:               # 網頁載入失敗就沒有按鈕可按：離開全螢幕，把 Windows 的標題列放回來
+            self.bare.full(False)
+        self.bare.set(args.IsSuccess)
         self.resized()
 
     def crashed(self, *_):
         print('網頁當掉了，重新載入', flush=True)
-        self.bare.set(False)
+        self.bare.full(False); self.bare.set(False)
         self.form.webview.CoreWebView2.Reload()
 
     def menu(self, _, args):
@@ -262,7 +368,8 @@ class App:
     def closing(self, _, args):
         from System.Windows.Forms import CloseReason
         if self.ok or args.CloseReason == CloseReason.WindowsShutDown:       # 關機時不擋：沒做完的工作，下次開始時會先還原
-            return save_place(self.hwnd)
+            place = self.bare.back or now_place(self.hwnd)
+            return save(**place) if place else None
         args.Cancel = True                   # 先不關，另外開一條執行緒去問：在這裡等網頁回答的話，視窗會卡住
         if not self.asking:
             self.asking = True

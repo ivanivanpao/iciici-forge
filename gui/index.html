@@ -59,16 +59,21 @@ header{grid-area:top;display:flex;align-items:center;gap:10px;padding:9px 16px;b
 .proj{display:flex;align-items:center;gap:8px;padding-left:16px;border-left:1px solid var(--line);color:var(--muted);font-size:13px}
 .proj select{min-width:160px;font-weight:600}
 
-/* 獨立視窗（gui/app.py）：沒有 Windows 的標題列，由頂列代替。拖頂列移動視窗，雙擊放到最大或還原；右上角是縮小、放大、關閉 */
+/* 獨立視窗（gui/app.py）：沒有 Windows 的標題列，由頂列代替。拖頂列移動視窗，雙擊放到最大或還原；右上角是全螢幕、縮小、放大、關閉。
+   全螢幕時不能拖，按鈕加上文字，第一次用也找得到怎麼離開、怎麼關 */
 #win,#win-top{display:none}
-.app header{app-region:drag;padding-right:150px}
+.app header{app-region:drag;padding-right:196px}
+.full header{app-region:no-drag;padding-right:336px}
 .app header :is(button,select,label,a){app-region:no-drag}
 .app #win{display:flex;position:fixed;top:0;right:0;z-index:1001;app-region:no-drag}
 #win button{width:46px;height:36px;border:0;padding:0;background:transparent;color:var(--text);display:grid;place-items:center;cursor:default}
 #win button:hover{background:var(--hover)}#win button:last-child:hover{background:#c42b1c;color:#fff}
 #win svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}
+#win span{display:none}
+.full #win button{display:flex;align-items:center;gap:8px;width:auto;padding:0 14px;font-size:13px}.full #win #win-big{display:none}.full #win span{display:inline}
+#win-open{display:none;margin-bottom:16px}.app #win-open{display:block}#win-open label{display:block;margin:5px 0}
 .app:has(#intro) #win button{color:#e2e5e9}.app:has(#intro) #win button:not(:last-child):hover{background:#323843}      /* 啟動動畫的底色固定是深色 */
-.app:not(.max) #win-top{display:block;position:fixed;inset:0 0 auto;height:5px;z-index:1002;cursor:ns-resize;app-region:no-drag}      /* 視窗上緣，拖它改高度 */
+.app:not(.max,.full) #win-top{display:block;position:fixed;inset:0 0 auto;height:5px;z-index:1002;cursor:ns-resize;app-region:no-drag}      /* 視窗上緣，拖它改高度 */
 
 /* 啟動動畫：底色跟影片的背景一樣，影片四周再淡出，看不出邊框 */
 #intro{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow:hidden;background:#1b1c21;cursor:pointer;transition:opacity .6s}
@@ -396,16 +401,26 @@ if (location.hash === '#app') document.documentElement.classList.add('app');    
 </script>
 <div id="win-top" onmousedown="if (event.button === 0) win('top')"></div>
 <div id="win">
-  <button onclick="win('min')" title="縮到最小" aria-label="縮到最小"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
-  <button onclick="win('max')" title="放到最大或還原" aria-label="放到最大或還原"><svg viewBox="0 0 10 10"><path id="win-max" d="M.5.5h9v9h-9z"/></svg></button>
-  <button onclick="win('close')" title="關閉" aria-label="關閉"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  <button id="win-full" onclick="win('full')" title="全螢幕（F11）" aria-label="全螢幕"><svg viewBox="0 0 10 10"><path id="win-fit" d="M.5 3.5v-3h3M6.5.5h3v3M9.5 6.5v3h-3M3.5 9.5h-3v-3"/></svg><span>離開全螢幕（F11）</span></button>
+  <button onclick="win('min')" title="縮到最小" aria-label="縮到最小"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg><span>縮小</span></button>
+  <button id="win-big" onclick="win('max')" title="放到最大或還原" aria-label="放到最大或還原"><svg viewBox="0 0 10 10"><path id="win-max" d="M.5.5h9v9h-9z"/></svg></button>
+  <button onclick="win('close')" title="關閉" aria-label="關閉"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg><span>關閉</span></button>
 </div>
 <script>
 const win = what => window.pywebview && pywebview.api.window_do(what);
-function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼叫
-  document.documentElement.classList.toggle('max', on);
-  document.getElementById('win-max').setAttribute('d', on ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z');
+function winState(now, open) {      // 視窗大小變了，gui/app.py 會呼叫。now 是現在的樣子，open 是「設定」裡選的：full、max、normal
+  const full = now === 'full', $ = id => document.getElementById(id);
+  document.documentElement.classList.toggle('max', now === 'max'); document.documentElement.classList.toggle('full', full);
+  $('win-max').setAttribute('d', now === 'max' ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z');
+  $('win-fit').setAttribute('d', full ? 'M3.5.5v3h-3M9.5 3.5h-3v-3M6.5 9.5v-3h3M.5 6.5h3v3' : 'M.5 3.5v-3h3M6.5.5h3v3M9.5 6.5v3h-3M3.5 9.5h-3v-3');
+  $('win-full').title = full ? '離開全螢幕（F11）' : '全螢幕（F11）'; $('win-full').setAttribute('aria-label', full ? '離開全螢幕' : '全螢幕');
+  window.WIN_OPEN = open;
+  const pick = document.querySelector(`#win-open input[value="${open}"]`); if (pick) pick.checked = true;
 }
+addEventListener('keydown', e => {
+  if (e.key !== 'F11' || !document.documentElement.classList.contains('app')) return;      // 用瀏覽器開的時候，F11 是瀏覽器自己的全螢幕
+  e.preventDefault(); if (!e.repeat) win('full');
+}, true);
 </script>
 <header>
   <div class="brand">
@@ -574,6 +589,13 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
       <div class="row" style="margin-top:18px"><button class="b p" onclick="saveSettings()">儲存設定</button><span id="s-msg" class="muted"></span></div>
     </div>
     <div class="card"><h2>介面</h2>
+      <div id="win-open" role="radiogroup" aria-label="打開時的視窗大小">
+        <p style="margin:0 0 6px"><b>打開時的視窗大小</b></p>
+        <label><input type="radio" name="win-open" value="full" onchange="win('open-full')"> <b>全螢幕</b>：蓋滿整個螢幕，不會出現工作列</label>
+        <label><input type="radio" name="win-open" value="max" onchange="win('open-max')"> <b>最大化</b>：放到最大，但留著下面的工作列，方便切換到別的程式（工作列設成自動隱藏的話，滑鼠移到最下面就會出來）</label>
+        <label><input type="radio" name="win-open" value="normal" onchange="win('open-normal')"> <b>一般視窗</b>：可以自己拉大小、移動，下次開在同樣的位置</label>
+        <p class="help">選了馬上變，下次打開也一樣。隨時可以按 <kbd>F11</kbd>，或右上角的按鈕，進入或離開全螢幕；這樣只換這一次，不會改這裡的選擇。</p>
+      </div>
       <label><input type="checkbox" id="intro-on" onchange="saveIntro(this.checked)"> 啟動時播放動畫</label>
       <p class="help">馬上生效，不用按儲存。記在這台電腦上，所有專案共用；獨立視窗和瀏覽器分開記。</p>
       <p>文字大小：按 <kbd>Ctrl</kbd> <kbd>＋</kbd> 放大、<kbd>Ctrl</kbd> <kbd>－</kbd> 縮小，<kbd>Ctrl</kbd> <kbd>0</kbd> 回到 100%。</p>
@@ -1830,6 +1852,7 @@ themeLabel();
 
 // ---------- 啟動動畫的開關 ----------
 function saveIntro(on) { try { localStorage.setItem('gdf-intro', on ? 'on' : 'off'); } catch (e) { alert('這個瀏覽器不能記住設定（可能是無痕模式）'); } }
+if (window.WIN_OPEN) document.querySelector(`#win-open input[value="${WIN_OPEN}"]`).checked = true;      // 打開時的視窗大小：頁面還沒準備好就先通知過的話，在這裡補上
 try { $('intro-on').checked = localStorage.getItem('gdf-intro') !== 'off'; } catch (e) { $('intro-on').checked = true; }
 
 // ---------- 用到的軟體 ----------
