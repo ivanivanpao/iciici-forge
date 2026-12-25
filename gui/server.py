@@ -217,7 +217,7 @@ def latest_game_run(ws, kind):
         st = json.loads((d / 'status.json').read_text('utf-8'))
     except ValueError:
         return None
-    return {'id': d.name, 'state': st.get('state'), 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', [])), 'branch': st.get('branch'), 'base': st.get('base'),
+    return {'id': d.name, 'state': st.get('state'), 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', [])), 'round': st.get('round', 0), 'branch': st.get('branch'), 'base': st.get('base'),
             'integration': any(h.get('integration') for h in st.get('history', []))}
 
 
@@ -531,15 +531,18 @@ def overview():
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
         models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'character': O.is_character(d), 'person': (d / 'person.json').exists(), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
-                       'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', []))} if st else None,
+                       'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', [])), 'round': st.get('round', 0)} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'glb': glb and glb[1][:12], 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
     proj = O.PROJECT
     sp = shots_spec_path()
+    code, run, alive = stage_state(O, 'code'), stage_state(O, 'run'), live_runs(O.PNAME)
+    for name, r in [(f"model-{m['name']}-{m['run']['run_id']}", m['run']) for m in models if m['run']] + [(s['run']['id'], s['run']) for s in (code, run) if s['run']]:
+        r['live'] = alive(name) if r['state'] == 'running' else False
     out.update({
         'models': models, 'uses_models': uses,
         'playtest': playtest_state(O), 'sounds': sounds_state(O),
-        'code': stage_state(O, 'code'), 'run': stage_state(O, 'run'), 'queue': latest_queue(),
+        'code': code, 'run': run, 'queue': latest_queue(),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
         'todo': [f for f in ('prompt.md', 'TASK.md') if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
@@ -557,7 +560,7 @@ def latest_queue():
     except ValueError:                       # 正好寫到一半
         return None
     gone = orch().queue_removed(ds[-1])
-    if q['state'] == 'running' and not job_running() and not orch().busy_note():       # 做到一半被強制結束，紀錄還沒補完
+    if q['state'] == 'running' and live_runs(orch().PNAME)(ds[-1].name) is False:       # 做到一半被強制結束，紀錄還沒補完
         q['state'] = 'stopped'
     return {'id': ds[-1].name, 'state': q['state'], 'error': q.get('error'), 'dry_run': q.get('dry_run'),
             'items': [{**i, 'state': 'removed' if i['state'] == 'waiting' and i['name'] in gone else i['state']} for i in q['items']]}
@@ -595,6 +598,80 @@ def running_jobs():
 def job_running():
     """有沒有工作在跑。試玩只是開遊戲視窗，不算：玩的時候照樣能存檔、開始別的工作"""
     return any(not j['view'] for j in running_jobs())
+
+
+# 別處（例如終端機）也能開始工作，它們都登記在協調器的工作鎖裡（projects/.lock、projects/.jobs/）。
+# 介面讀登記檔和執行紀錄，才知道現在在做什麼、第幾輪。這裡只讀不改，也不能停止別處的工作
+def holders():
+    """登記中、還在跑或判斷不出來的工作 [(狀態, 內容)]，介面自己開的也算。沒有登記檔就馬上回傳，不用拿小鎖"""
+    import orchestrator as O
+    if not O.LOCK_FILE.exists() and not any(O.JOBS_DIR.glob('*.json')):
+        return []
+    with O.lock_mutex():
+        return [(x[0], x[2]) for x in (O.holder_state(O.LOCK_FILE), *O.list_jobs()) if x[0] in ('busy', 'unknown')]
+
+
+def is_outside(d):
+    return d.get('pid') != os.getpid() and d.get('gui') not in (START, *(j['id'] for j in JOBS))
+
+
+READ = {}                                    # 讀過的 status.json：{資料夾: (檔案時間, 內容)}
+
+
+def read_status(folder):
+    """網頁每 1.5 秒問一次，檔案有變才重讀：Windows 上正在讀的檔案，別的程式換不掉，讀得越少越不會擋到正在跑的工作"""
+    f = folder / 'status.json'
+    t = f.stat().st_mtime_ns
+    if READ.get(folder, (0,))[0] != t:
+        if len(READ) > 20:
+            READ.clear()
+        READ[folder] = (t, json.loads(f.read_text('utf-8')))
+    return READ[folder][1]
+
+
+def work_now(d):
+    """登記的工作 d 做到哪裡，從執行紀錄看：(這次工作的紀錄名稱, 進度說明, 最近那一份 status.json)。找不到就是 ([], '', {})"""
+    import orchestrator as O
+    kind, *names = d['cmd'].split()
+    head = {'model': f'model-{names[0]}-' if len(set(names)) == 1 else 'queue-', 'code': 'code-', 'run': '', 'export': 'export-', 'feedback': 'feedback-', 'find': 'find-'}.get(kind)
+    if head is None:
+        return [], '', {}
+    try:
+        ws, pat = O.project_path(d['project']) / 'workspace', re.compile(re.escape(head) + r'(\d{8}-\d{6})(?:-(\d+))?')
+        found = [(m[1], int(m[2] or 1), m[0]) for m in map(pat.fullmatch, os.listdir(ws)) if m and m[1] >= re.sub(r'[-:]', '', d['since']).replace(' ', '-')]
+        name = max(found)[2]                 # 開工之後才建的紀錄，最新的那一份
+        st = read_status(ws / name)
+        if st.get('kind') == 'queue':
+            n, item = next(((n, i) for n, i in enumerate(st['items'], 1) if i['state'] == 'running'), (0, {}))
+            text, run = f"第 {n}／{len(st['items'])} 個模型：{item['name']}" if n else '', item.get('run')
+            if run and (ws / run / 'status.json').is_file():
+                st = read_status(ws / run)
+                return [name, run], '，'.join(filter(None, (text, round_text(ws / run, st)))), st
+            return [name], text, st
+        return [name], round_text(ws / name, st), st
+    except (OSError, ValueError, KeyError):  # 還沒寫第一份紀錄、正好寫到一半，或專案的資料夾不在
+        return [], '', {}
+
+
+def round_text(folder, st):
+    n = st.get('round')
+    return '' if not n else f'第 {n} 輪' + ('，AI 開發者做完了，正在檢查和審查' if (folder / 'messages' / f'r{n:02d}-dev.md').exists() else '')
+
+
+def live_runs(project):
+    """回傳一個函式：給紀錄名稱，回答它是真的在跑（True）、做到一半被中斷（False），還是判斷不出來（None）"""
+    held = holders()
+    names = {n for state, d in held if state == 'busy' and d['project'] == project for n in work_now(d)[0]}
+    return lambda name: True if name in names else None if any(state == 'unknown' for state, _ in held) else False
+
+
+def outside_job(d, names, text, st):
+    """別處開的工作，欄位跟介面自己開的一樣。後面三個是 work_now 的結果"""
+    lines = ['這個工作不是從這個介面開始的（例如從終端機），所以這裡只有進度，沒有完整的輸出。要停止，請到開始它的地方按 Ctrl+C。', '',
+             f"開始時間：{d['since']}", '進度：' + (text or '還讀不到')] + ([f"執行紀錄：{'、'.join(names)}"] if names else []) + \
+            [f"第 {h['round']} 輪：" + ('客觀檢查通過' if h.get('gate') else '客觀檢查沒過') for h in st.get('history', []) if 'gate' in h]
+    return {'id': f"out-{d['pid']}-{re.sub(r'[^0-9]', '', d['since'])}", 'cmd': d['cmd'] + (f"（專案 {d['project']}）" if d['project'] else ''), 'running': True, 'view': False, 'rc': None,
+            'started': d['since'].replace(' ', 'T'), 'ended': None, 'outside': True, 'progress': text, 'lines': lines}
 
 
 def child_env(**more):
@@ -654,11 +731,16 @@ def find_job(jid):
 
 def job_info(jid, since):
     import orchestrator as O          # 不用 orch()：目前專案的資料夾不見了，也要看得到輸出
+    held = [(d, work_now(d)) for state, d in holders() if state == 'busy']
+    outs = [outside_job(d, *now) for d, now in held if is_outside(d)]
     j = find_job(jid)
-    d = {'id': j['id'], 'running': is_running(j), 'cmd': j['cmd'], 'rc': j['rc'], 'started': j['started'], 'ended': j['ended'], 'total': len(j['log']), 'lines': j['log'][since:]} if j else \
+    out = next((x for x in outs if x['id'] == jid), None) if jid else outs[0] if outs and not (j and is_running(j)) else None      # 沒指定：先看介面自己開的，沒有在跑的才看別處的
+    d = {**out, 'total': 0} if out else {'id': j['id'], 'running': is_running(j), 'cmd': j['cmd'], 'rc': j['rc'], 'started': j['started'], 'ended': j['ended'], 'total': len(j['log']), 'lines': j['log'][since:]} if j else \
         {'id': None, 'running': False, 'cmd': None, 'rc': None, 'started': None, 'ended': None, 'total': 0, 'lines': []}
     # own_copy：現在是「每個工作改自己的副本」，你在介面存檔不會被還原
-    return {**d, 'own_copy': O.BASE_DIR.exists(), 'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'view': x['view'], 'rc': x['rc'], 'started': x['started']} for x in JOBS]}
+    # step：所有工作做到哪裡，變了網頁才重讀總覽
+    return {**d, 'own_copy': O.BASE_DIR.exists(), 'step': [now[:2] for _, now in held],
+            'jobs': [{'id': x['id'], 'cmd': x['cmd'], 'running': is_running(x), 'view': x['view'], 'rc': x['rc'], 'started': x['started']} for x in JOBS] + [{k: v for k, v in x.items() if k != 'lines'} for x in outs]}
 
 
 def stop_job(jid=None):
@@ -722,7 +804,7 @@ def with_project(args):
 def run_quick(args, timeout=300):
     """短指令（release、unrelease、add-check）直接等它跑完"""
     r = subprocess.run([sys.executable, str(ROOT / 'orchestrator.py'), *with_project(args)], cwd=ROOT, capture_output=True, text=True,
-                       encoding='utf-8', errors='replace', env=child_env(), timeout=timeout)
+                       encoding='utf-8', errors='replace', env=child_env(FLOW_GUI=START), timeout=timeout)
     return {'rc': r.returncode, 'output': (r.stdout or '') + (r.stderr or '')}
 
 
@@ -937,7 +1019,7 @@ def list_runs():
         return []
     if not ws.exists():
         return []
-    runs = []
+    runs, alive = [], live_runs(orch().PNAME)
     for d in ws.iterdir():
         if not d.is_dir() or d.name == 'lab' or not safe_name(d.name):
             continue
@@ -948,7 +1030,7 @@ def list_runs():
             except Exception:
                 pass
         kind = 'model' if d.name.startswith('model-') else 'queue' if d.name.startswith('queue-') else 'gates' if d.name == 'gates-only' else 'code' if d.name.startswith('code-') else 'export' if d.name.startswith('export-') else 'playtest' if d.name.startswith('playtest-') else 'feedback' if d.name.startswith('feedback-') else 'find' if d.name.startswith('find-') else 'run'
-        runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'dry_run': st.get('dry_run'),
+        runs.append({'id': d.name, 'kind': kind, 'state': st.get('state'), 'live': alive(d.name) if st.get('state') == 'running' else False, 'dry_run': st.get('dry_run'),
                      'cost': sum(u.get('cost_usd') or 0 for u in st.get('usage') or []), 'rounds': len(st.get('history', [])), 'mtime': d.stat().st_mtime})
     return sorted(runs, key=lambda r: -r['mtime'])
 

@@ -2,7 +2,7 @@
 // 不跟 Godot、AI 搶顯示卡：平常是一張靜止的畫面，有東西在動（拖曳、滑到模型上、剛立起來）才重畫；貼圖縮小後才放進去；關掉就還回顯示記憶體
 import * as T from './vendor/three.js';
 
-const PAD = 1.6, STEP = 2.1, ROW = 2.75, BIG = 2.4, TOP = 0.2;      // 模型底座的寬、左右間隔、前後間隔（要放名稱）、程式和組合底座的寬、底座的高
+const PAD = 1.6, STEP = 2.1, BIG = 2.4, TOP = 0.2;      // 模型底座的寬、左右間隔、程式和組合底座的寬、底座的高
 const TEXTURE = 512, PIXELS = 2;                          // 貼圖最大邊長、螢幕最多畫幾倍細
 const SHAPES = {                                          // 用方塊排出來的擺設：[x, y, z, 寬, 高, 深, 哪一種顏色]
   code: [[0, .07, 0, 1.1, .1, .5, 'body'], [0, .28, 0, .16, .4, .12, 'body'], [0, .98, 0, 1.7, 1.1, .14, 'body'], [0, .98, .08, 1.52, .92, .02, 'screen'],
@@ -21,8 +21,10 @@ export function createMap(host, {load, pick, go}) {
   const gl = new T.WebGLRenderer({canvas, alpha: true, antialias: true, powerPreference: 'low-power'});
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 400), ray = new T.Raycaster();
-  const home = () => ({turn: -.2, tilt: wide ? .56 : .8, zoom: 1}), view = {}, models = new Map(), shown = new Set(), moves = new Set();
+  const home = () => ({turn: -.2, tilt: wide ? .68 : .8, zoom: 1, off: new T.Vector3()}), view = {}, models = new Map(), shown = new Set(), moves = new Set();
   let board = null, spots = [], path = [], state = null, sig = '', C = {}, hover = null, frame = 0, last = 0, dead = false, wide = null, frames = 0;
+  const mid = new T.Vector3();                            // 整張地圖的中心；view.off 是放大以後，看的地方離中心多遠
+  let reach = 1;
 
   // ---------- 光線 ----------
   const sky = new T.HemisphereLight(0xffffff, 0x445566, 1.1), sun = new T.DirectionalLight(0xffffff, 2.4);
@@ -104,7 +106,8 @@ export function createMap(host, {load, pick, go}) {
     if (board) { for (const s of spots) if (s.item) s.hold.remove(s.item.turn); scene.remove(board); drop(board); }
     colors(); tags.replaceChildren(); spots = []; path = []; hover = null; board = new T.Group(); scene.add(board);
     sky.intensity = C.light ? 1.6 : 1.5; sky.groundColor.set(C.light ? 0xb9c6c1 : 0x39424e);
-    const list = state.models, n = Math.max(list.length, 1), cols = Math.min(n, wide ? Math.ceil(Math.sqrt(n * 1.7)) : Math.max(3, Math.ceil(Math.sqrt(n * .8)))), rows = Math.ceil(n / cols), W = cols * STEP, D = rows * ROW;
+    // 寬的畫面排寬一點、少幾排：前後（ROW）也留空：前排的模型才不會被後排的名稱蓋到
+    const list = state.models, n = Math.max(list.length, 1), most = Math.max(3, Math.ceil(Math.sqrt(n * (wide ? 1.6 * host.clientWidth / host.clientHeight : .8)))), rows = Math.ceil(n / most), cols = wide ? Math.ceil(n / rows) : Math.min(n, most), W = cols * STEP, ROW = wide ? 3.6 : 3, D = rows * ROW;
     const put = (x, z, w, rim, height, el, act) => { const g = slab(w, rim), hold = new T.Group(); g.position.set(x, 0, z); hold.position.y = TOP; g.add(hold); board.add(g); const s = {x, z, w, height, el, act, hold, g}; g.userData.spot = s; spots.push(s); return s; };
     const color = {released: C.key, ready: C.wait, bad: C.bad};
     list.forEach((m, i) => {
@@ -155,7 +158,8 @@ export function createMap(host, {load, pick, go}) {
       at.addScaledVector(side, (a[0] + a[1]) / 2 * tan * cam.aspect).addScaledVector(up, (a[2] + a[3]) / 2 * tan);
       d *= Math.max((a[1] - a[0]) / 2 / room[0], (a[3] - a[2]) / 2 / room[1]);
     }
-    cam.position.copy(at).addScaledVector(dir, d / view.zoom).addScaledVector(up, -8 / h * d * .23); cam.updateMatrixWorld();
+    mid.copy(at); reach = Math.max(...pts.map(p => p.distanceTo(at)));
+    cam.position.copy(at).add(view.off).addScaledVector(dir, d / view.zoom).addScaledVector(up, -8 / h * d * .23 / view.zoom); cam.updateMatrixWorld();
     for (const s of spots) {
       P.set(s.x, s.back ? s.height : 0, s.z).addScaledVector(new T.Vector3(Math.sin(view.turn), 0, Math.cos(view.turn)), s.back ? 0 : s.w * .56).project(cam); const x = (P.x + 1) / 2 * w, y = (1 - P.y) / 2 * h;
       P.set(s.x, 0, s.z).project(cam); const x0 = P.x; P.set(s.x, 0, s.z).addScaledVector(side, STEP).project(cam);
@@ -178,21 +182,38 @@ export function createMap(host, {load, pick, go}) {
     if (s === hover) return;
     hover?.el.classList.remove('hot'); hover?.item?.act(false); hover = s; s?.el.classList.add('hot'); s?.item?.act(true); canvas.style.cursor = s ? 'pointer' : ''; draw();
   }
+  // 放大縮小：spot 是滑鼠指著的那一點，縮放前後都留在滑鼠底下；沒有就用畫面中心。縮回原本大小時，中心也慢慢回到原位
+  function zoom(k, spot) {
+    const next = Math.min(4, Math.max(.6, view.zoom * k)), q = view.zoom / next;
+    if (spot) view.off.multiplyScalar(q).addScaledVector(spot.sub(mid), 1 - q);
+    view.zoom = next; view.off.clampLength(0, reach * Math.max(0, 1 - 1 / next)); draw();
+  }
+  function under(e) {                                     // 滑鼠指著哪一點：模型或底座，沒有就是地板，再沒有（指到遠方）就是畫面中心那個深度
+    const s = hit(e), far = s ? s.far : -ray.ray.origin.y / ray.ray.direction.y, c = P.copy(mid).add(view.off).sub(ray.ray.origin).length();
+    return ray.ray.at(far > 0 && far < c * 2 ? far : c, new T.Vector3());
+  }
   function hit(e) {
     const r = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
     const box = (s, w, y) => { const p = ray.ray.intersectBox(new T.Box3(new T.Vector3(s.x - w / 2, 0, s.z - w / 2), new T.Vector3(s.x + w / 2, y, s.z + w / 2)), P); return p ? p.distanceTo(cam.position) : Infinity; };
     for (const s of spots) if (s.g) s.far = Math.min(box(s, s.w, TOP), box(s, s.item ? s.item.wide * .8 : s.w * .6, TOP + s.height));      // 底座，加上站在上面的東西
     return spots.filter(s => s.g && s.far < Infinity).sort((a, b) => a.far - b.far)[0] || null;
   }
-  let drag = null;
+  let drag = null, two = 0;                               // two：觸控螢幕兩根手指現在的距離
   canvas.onpointerdown = e => { drag = {x: e.clientX, y: e.clientY, moved: false}; canvas.setPointerCapture(e.pointerId); };
   canvas.onpointermove = e => {
-    if (!drag) return over(hit(e));
+    if (two) return; if (!drag) return over(hit(e));
     const x = e.clientX - drag.x, y = e.clientY - drag.y; if (!drag.moved && Math.hypot(x, y) < 6) return;
     Object.assign(drag, {x: e.clientX, y: e.clientY, moved: true}); view.turn -= x * .006; view.tilt = Math.min(1.35, Math.max(.2, view.tilt + y * .005)); draw();
   };
   canvas.onpointerup = e => { const d = drag; drag = null; if (d && !d.moved) hit(e)?.act(); };
   canvas.onpointercancel = () => drag = null; canvas.onpointerleave = () => drag || over(null);
+  const gap = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);      // 觸控螢幕的兩指縮放（觸控板的在 index.html）
+  host.addEventListener('touchstart', e => { if (e.touches.length === 2) { e.preventDefault(); drag = null; two = gap(e.touches); } }, {passive: false});
+  host.addEventListener('touchmove', e => {
+    if (!two || e.touches.length !== 2) return;
+    const g = gap(e.touches), [a, b] = e.touches; e.preventDefault(); zoom(g / two, under({clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2})); two = g;
+  }, {passive: false});
+  host.addEventListener('touchend', () => two = 0); host.addEventListener('touchcancel', () => two = 0);
   tags.addEventListener('pointerover', e => over(spots.find(s => s.el === e.target.closest('button')) || null)); tags.addEventListener('pointerout', () => over(null));
   tags.addEventListener('focusin', e => over(spots.find(s => s.el === e.target) || null)); tags.addEventListener('focusout', () => over(null));
   const size = new ResizeObserver(draw); size.observe(host);
@@ -207,10 +228,14 @@ export function createMap(host, {load, pick, go}) {
       for (const [id, p] of models) if (!keep.has(id)) { models.delete(id); p.then(it => it && drop(it.turn)); }
     },
     theme() { if (state) build(); },
-    zoom(k) { view.zoom = Math.min(4, Math.max(.6, view.zoom * k)); draw(); },
+    zoom: k => zoom(k),
+    // 觸控板兩指縮放：瀏覽器給的 deltaY 是 -100 × ln(手指張開的倍數)，照著還原，地圖就跟著手指走。滑鼠滾輪一格很大（50 以上），固定成 1.28 倍
+    pinch(e) { const d = e.deltaY * (e.deltaMode ? 33 : 1); if (board && frames) zoom(Math.exp(-(Math.abs(d) < 50 ? d : Math.sign(d) * 25) / 100), under(e)); },
     reset() { Object.assign(view, home()); draw(); },
     get frames() { return frames; },                      // 畫過幾次、立起來的有哪些：測試用
     get standing() { return spots.filter(s => s.item).map(s => s.model.name); },
+    get view() { return {zoom: view.zoom, off: view.off.length()}; },
+    at(name) { const r = host.getBoundingClientRect(), s = spots.find(s => s.model?.name === name); P.set(s.x, TOP, s.z).project(cam); return [r.left + (P.x + 1) / 2 * r.width, r.top + (1 - P.y) / 2 * r.height]; },
     get memory() { return {...gl.info.memory, triangles: gl.info.render.triangles}; },
     close() {
       dead = true; cancelAnimationFrame(frame); size.disconnect(); for (const p of models.values()) p.then(it => it && drop(it.turn)); if (board) drop(board);

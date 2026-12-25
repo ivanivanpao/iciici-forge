@@ -191,6 +191,7 @@ class App:
         core.NavigationCompleted += self.loaded
         core.ProcessFailed += self.crashed
         core.Settings.AreBrowserAcceleratorKeysEnabled = True         # Ctrl+F 找字、F5 重新整理
+        # 觸控板兩指縮放由網頁自己處理（index.html 的 wheel）：在 3D 地圖上縮放地圖，其他地方不動。所以不在這裡關 IsPinchZoomEnabled，免得地圖也收不到
         core.Settings.AreDefaultContextMenusEnabled = True            # 右鍵選單，只留文字用得到的
         core.ContextMenuRequested += self.menu
         core.Settings.AreDefaultScriptDialogsEnabled = False          # 網頁的提示和確認改用 Windows 的訊息視窗，標題才不會寫「127.0.0.1 說」

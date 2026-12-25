@@ -625,7 +625,7 @@ class JobLock:
     上次當掉留下的舊鎖會自動清掉，並先把受保護的檔案還原，才開始這次的工作"""
     def __init__(self, cmd, project=None):
         self.info = {'pid': os.getpid(), 'started': proc_state(os.getpid())[1], 'host': platform.node(), 'project': project, 'cmd': cmd,
-                     'since': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+                     'since': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'gui': os.environ.get('FLOW_GUI')}       # gui：從介面開始的是哪一個工作，別處開的是 None
         self.recovered = ([], None)
 
     def take_over(self):
@@ -966,7 +966,7 @@ class ParallelJob(JobLock):
     def __init__(self, cmd, project, resources, exclude=(), counted=True, locks=()):
         super().__init__(cmd, project)
         self.id = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
-        self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, locks=[str(Path(p).resolve()) for p in locks], gui=os.environ.get('FLOW_GUI'))
+        self.info.update(id=self.id, resources=sorted(resources), exclude=[str(Path(p).resolve()) for p in exclude], counted=counted, locks=[str(Path(p).resolve()) for p in locks])
         self.file, self.work, self.seen = JOBS_DIR / f'{self.id}.json', WORK_DIR / self.id, 0
         self.start = BASE_DIR / f'start-{self.id}.json'
         self.held, self.last, self.std = Hold(), None, {}       # 握在手上的快照、上次讀到的共用紀錄、上次看到的驗收標準

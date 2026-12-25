@@ -31,6 +31,7 @@
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 [hidden]{display:none !important}
 html,body{height:100%}
+html{overscroll-behavior-x:none}      /* 觸控板兩指左右滑，不會跳到上一頁、下一頁 */
 /* 整頁版面：上方頂列、左側導覽、中間主畫面、下方輸出面板 */
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 Oxanium,"Segoe UI",system-ui,"Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans TC",sans-serif;
   display:grid;grid-template-columns:224px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"top top" "side main" "con con";height:100vh;height:100dvh;overflow:hidden}
@@ -87,6 +88,7 @@ header{grid-area:top;display:flex;align-items:center;gap:10px;padding:9px 16px;b
 #nav button.on{background:linear-gradient(90deg,var(--accent-soft),transparent 130%),var(--panel-2);border-color:var(--line);color:var(--text);font-weight:700}
 #nav button.on::after{content:"";width:8px;height:8px;margin-left:auto;background:var(--key)}
 #nav button.on svg{color:var(--accent)}
+#nav button.work::after{content:"進行中";width:auto;height:auto;margin-left:auto;padding:0 7px;background:var(--accent-soft);color:var(--ok);border-radius:3px;font-size:12px;font-weight:600}
 .side-foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 0 0}
 .side-foot .nav-label{padding:0 10px 6px}
 #env{display:flex;flex-direction:column;gap:0}
@@ -150,7 +152,8 @@ textarea.ed{display:block;width:100%;min-height:440px;font:13px/1.65 "Cascadia C
 .tag{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:3px;font-size:12.5px;line-height:1.6;background:var(--panel-2);color:var(--muted);border:1px solid var(--line);white-space:nowrap;vertical-align:1px}
 .tag.ok,.tag.warn,.tag.bad{border-color:transparent;font-weight:600}
 .tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.bad{background:var(--bad-soft);color:var(--bad)}
-.tag.ok::before,.tag.warn::before,.tag.bad::before{content:"";width:7px;height:7px;background:currentColor;flex:none}
+.tag.live{border-color:var(--key);color:var(--ok);font-weight:600}
+.tag.live::before,.tag.ok::before,.tag.warn::before,.tag.bad::before{content:"";width:7px;height:7px;background:currentColor;flex:none}
 .dot{width:9px;height:9px;border:1.5px solid var(--faint);flex:none}
 .dot.ok{background:var(--key);border-color:var(--key)}.dot.bad{background:var(--bad);border-color:var(--bad)}.dot.acc{border-color:var(--warn);background:var(--warn)}
 
@@ -198,6 +201,7 @@ th{color:var(--muted);font-weight:600;font-size:13px;background:var(--panel-2)}
 .stage-arrow path{vector-effect:non-scaling-stroke}
 .stage-arrow .on{stroke:var(--key)}
 
+kbd{font:inherit;font-size:.9em;padding:1px 7px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:3px;background:var(--panel-2)}
 /* 地圖切換，和 3D 地圖（map3d.js）：畫面是 canvas，名稱是疊在上面的按鈕 */
 .map-bar{display:flex;width:max-content;margin:0 0 12px auto;border:1px solid var(--line-strong);border-radius:4px;background:var(--panel)}
 @media (min-width:900px){#overview .page-head{padding-right:190px}.map-bar{position:relative;margin-top:-54px}}
@@ -431,7 +435,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
       <div class="map3d" id="ov-map" hidden>
         <div class="map-view" id="map-view"></div>
         <div class="map-tools"><button class="b" onclick="MAP && MAP.zoom(1.25)" title="放大" aria-label="放大">＋</button><button class="b" onclick="MAP && MAP.zoom(.8)" title="縮小" aria-label="縮小">－</button><button class="b" onclick="MAP && MAP.reset()">回到原位</button></div>
-        <div class="map-foot"><span>拖曳可以轉，點模型看細節</span><span id="map-card"></span></div>
+        <div class="map-foot"><span>拖曳可以轉，兩指縮放（滑鼠是 Ctrl＋滾輪），點模型看細節</span><span id="map-card"></span></div>
       </div>
       <div class="grid2">
         <div class="card"><h2>下一步</h2><div id="ov-next"></div></div>
@@ -561,6 +565,7 @@ function winMax(on) {      // 視窗放到最大或還原時，gui/app.py 會呼
     <div class="card"><h2>介面</h2>
       <label><input type="checkbox" id="intro-on" onchange="saveIntro(this.checked)"> 啟動時播放動畫</label>
       <p class="help">馬上生效，不用按儲存。記在這台電腦上，所有專案共用；獨立視窗和瀏覽器分開記。</p>
+      <p>文字大小：按 <kbd>Ctrl</kbd> <kbd>＋</kbd> 放大、<kbd>Ctrl</kbd> <kbd>－</kbd> 縮小，<kbd>Ctrl</kbd> <kbd>0</kbd> 回到 100%。</p>
     </div>
   </section>
 
@@ -805,23 +810,28 @@ $('nav').onclick = e => {
 function goTab(t) { document.querySelector(`#nav button[data-tab="${t}"]`).click(); }
 
 // ---------- 總覽 ----------
+// 紀錄寫著 running 的，可能真的在跑，也可能做到一半被強制結束：伺服器看工作鎖分得出來（live），分不出來是 null
+function liveText(run) { return run.live ? '進行中' + (run.round ? `，第 ${run.round} 輪` : '') : run.live === false ? '做到一半中斷了' : '進行中（或中途被停止）'; }
+function stateTag(run, names) {
+  const on = run.state === 'running', cls = run.state === 'approved' ? 'ok' : !on ? 'bad' : run.live ? 'live' : run.live === false ? 'bad' : 'muted';
+  return `<span class="tag ${cls}">${on ? liveText(run) : names[run.state] || esc(run.state)}</span>`;
+}
+const roundsText = run => run.live ? '' : ` <span class="muted">做完 ${run.rounds} 輪</span>`;
 function runText(run) {
   if (!run) return '<span class="muted">未跑過</span>';
-  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 .blend', shape_ok: '外形通過，等你看過再做動作', need_motion: '外形通過，等你做動作', running: '進行中（或中途被停止）'};
-  const cls = run.state === 'approved' ? 'ok' : (run.state === 'running' ? 'muted' : 'bad');
-  return `<span class="tag ${cls}">${names[run.state] || run.state}</span>` + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') + ` <span class="muted">${run.rounds} 輪</span>`;
+  const names = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', needs_fix: '沒過，等你修改 .blend', shape_ok: '外形通過，等你看過再做動作', need_motion: '外形通過，等你做動作'};
+  return stateTag(run, names) + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') + roundsText(run);
 }
 function relText(r) {
   if (!r) return '<span class="muted">未發布</span>';
   return `<span class="tag ok">v${r.version}</span>` + (r.dry_run ? ' <span class="tag warn">乾跑假發布</span>' : '') +
     (r.tampered ? ' <span class="tag bad">發布檔被改動</span>' : '') + (r.newer ? ' <span class="tag warn">工坊版本比發布版新</span>' : '');
 }
-const RUN_NAMES = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', blocked_on_model: '模型有問題，已退件', error: '出錯停止', running: '進行中（或中途被停止）'};
+const RUN_NAMES = {approved: '通過', max_rounds: '輪數用完仍未通過', stalled: '卡住', blocked_on_model: '模型有問題，已退件', error: '出錯停止'};
 function gameRunText(run) {
   if (!run) return '<span class="muted">未跑過</span>';
-  const cls = run.state === 'approved' ? 'ok' : (run.state === 'running' ? 'muted' : 'bad');
-  return `<span class="tag ${cls}">${RUN_NAMES[run.state] || esc(run.state)}</span>` + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') +
-    (run.integration ? ' <span class="tag warn">有接合問題</span>' : '') + ` <span class="muted">${run.rounds} 輪</span> <a href="#" data-run="${esc(run.id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>`;
+  return stateTag(run, RUN_NAMES) + (run.dry_run ? ' <span class="tag warn">乾跑</span>' : '') +
+    (run.integration ? ' <span class="tag warn">有接合問題</span>' : '') + roundsText(run) + ` <a href="#" data-run="${esc(run.id)}" onclick="openRun(this.dataset.run);return false">看紀錄</a>`;
 }
 // 程式或組合的狀態（總覽與各自的分頁共用）
 function stageHtml(st, okText) {
@@ -868,11 +878,12 @@ const CUBE = icon('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4
 const navIcon = tab => icon(document.querySelector(`#nav [data-tab="${tab}"] svg`).innerHTML);
 function flowStages(o) {
   const uses = o.models.filter(m => m.in_uses), n = uses.length, rel = uses.filter(m => m.released).length;
-  const short = st => st.blocked.length ? '還不能開始' : (st.run ? RUN_NAMES[st.run.state] || st.run.state : '可以開始');
+  const short = st => st.blocked.length ? '還不能開始' : (st.run ? st.run.state === 'running' ? liveText(st.run) : RUN_NAMES[st.run.state] || st.run.state : '可以開始');
+  const now = (st, ok) => st.run && st.run.live ? liveText(st.run) : st.ok ? ok : short(st);
   const stages = [
     ['① 模型', n ? `${rel}／${n} 個已發布` : '遊戲還沒指定要用的模型', n && rel === n ? 'done' : 'active', 'models'],
-    ['② 程式', o.code.ok ? '通過關卡 1B' : short(o.code), o.code.ok ? 'done' : 'active', 'code'],
-    ['③ 組合', o.run.ok ? '通過關卡 2' : short(o.run), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
+    ['② 程式', now(o.code, '通過關卡 1B'), o.code.ok ? 'done' : 'active', 'code'],
+    ['③ 組合', now(o.run, '通過關卡 2'), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
   ];
   return {uses, n, rel, stages};
 }
@@ -884,13 +895,21 @@ function flowStrip(o) {
   return stages.map(([t, d, cls, tab], i) => (i === 2 ? roads : i ? '<span class="stage-plus" aria-hidden="true">＋</span>' : '') +
     `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : navIcon(tab)}</span><span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span>${i ? '' : cells}</button>`).join('');
 }
+// ---------- 觸控板兩指縮放 ----------
+// 瀏覽器把兩指縮放和 Ctrl＋滾輪都送成「帶 ctrlKey 的 wheel」。在 3D 地圖上就縮放地圖，其他地方不動，整個介面不會跟著放大；一般捲動不管。
+// 要放大文字用 Ctrl ＋、－、0，那是瀏覽器自己的功能，不會經過這裡
+addEventListener('wheel', e => {
+  if (!e.ctrlKey || (e.deltaY > 0 && visualViewport.scale > 1.01)) return;      // 後面那個：畫面已經被放大過，讓它縮得回來
+  e.preventDefault();
+  if (MAP && e.target.closest('#ov-map')) MAP.pinch(e);
+}, {passive: false});
 // ---------- 3D 地圖（gui/map3d.js）：切過去才載入，切回平面就關掉，不佔顯示卡 ----------
 let MAP = null, mapOn = false;
 try { mapOn = localStorage.getItem('gdf-map') === '3d'; } catch (e) {}
 function mapState(o) {
   const {uses, stages: [m, c, r]} = flowStages(o);
-  const of = x => x.reopen ? ['bad', '被退件'] : x.released ? (x.released.tampered ? ['bad', '檔案被改過'] : ['released', x.released.dry_run ? '乾跑' : x.released.newer ? '發布後改過' : '']) :
-    !x.run ? ['todo', '還沒做'] : x.run.state === 'approved' ? ['ready', '等你發布'] : x.run.state === 'running' ? ['running', '還在做'] : ['bad', '還沒過'];
+  const of = x => x.run && x.run.live ? [x.released && !x.reopen ? 'released' : 'running', liveText(x.run)] : x.reopen ? ['bad', '被退件'] : x.released ? (x.released.tampered ? ['bad', '檔案被改過'] : ['released', x.released.dry_run ? '乾跑' : x.released.newer ? '發布後改過' : '']) :
+    !x.run ? ['todo', '還沒做'] : x.run.state === 'approved' ? ['ready', '等你發布'] : x.run.state === 'running' ? (x.run.live === false ? ['bad', '中斷了'] : ['running', '還在做']) : ['bad', '還沒過'];
   return {models: uses.map(x => { const [state, note] = of(x); return {name: x.name, state, note, file: x.glb && ['released', 'ready'].includes(state) ? x.glb : ''}; }),
     done: m[2] === 'done', text: m[1], code: {done: c[2] === 'done', text: c[1]}, run: {done: r[2] === 'done', text: r[1]}};
 }
@@ -926,9 +945,7 @@ async function fillThumbs() {
     if (url) { el.style.backgroundImage = `url("${url}")`; el.classList.add('has'); }
   }
 }
-let ovAt = 0;
 async function loadOverview() {
-  ovAt = Date.now();
   try { OV = await api('/api/overview'); } catch (e) { $('ov-error').innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; $('ov-body').hidden = true; return; }
   $('env').innerHTML = envBadges(OV.env || {});
   $('proj').innerHTML = (OV.project ? '' : '<option value="">（還沒有專案）</option>') +
@@ -947,6 +964,9 @@ async function loadOverview() {
   SHOWN = OV.project;
   $('ov-error').innerHTML = '';
   $('ov-flow').innerHTML = flowStrip(OV);
+  for (const [tab, on] of [['models', OV.models.some(m => m.run && m.run.live)], ['code', OV.code.run && OV.code.run.live], ['combine', OV.run.run && OV.run.run.live]]) {
+    const b = document.querySelector(`#nav [data-tab="${tab}"]`); b.classList.toggle('work', !!on); b.title = on ? '有工作在跑' : '';
+  }
   renderMap();
   $('ov-next').innerHTML = nextSteps(OV);
   $('ov-models').innerHTML = OV.models.length ? '<div class="mgrid">' + OV.models.map(m => `<button class="mcard" data-name="${esc(m.name)}" onclick="pickModel(this.dataset.name);goTab('models')">
@@ -1565,7 +1585,8 @@ async function okToWrite(verb, what) {
   let job = null; try { job = await api('/api/job?since=999999999'); } catch (e) {}
   const busy = job && job.jobs.find(j => j.running && !j.view);                 // view：試玩的遊戲視窗，不會還原你存的檔案
   if (!busy || job.own_copy) return true;      // own_copy：每個工作改自己的副本，你存的檔案不會被還原；工作正在用的規格和清單，伺服器會擋下並說明
-  return confirm(`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n下方輸出最後一段已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
+  const see = busy.outside ? '這個工作不是從這個介面開始的，看開始它的地方：最後一段' : '下方輸出最後一段';
+  return confirm(`目前有工作在跑：${busy.cmd}\n\nAI 開發者工作中的話，你現在${what}會在那一輪結束時被還原（協調器分不出是你改的還是 AI 偷改的）。\n${see}已經是「關卡」或「審查者」（開發者這一輪做完了）再${verb}就安全；最保險是等工作結束。\n\n確定現在${verb}？`);
 }
 async function cmd(body) {
   try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
@@ -1580,7 +1601,8 @@ async function stopJob() {
     (own ? '' : '\n\n如果停的是「寫程式」或「組合」：遊戲資料夾會暫時停在 AI 的 auto/ 分支，下次開始時會自動切回你原本的分支。') + '\n如果停的是排隊：剩下的模型不會再開始。')) return;
   await api('/api/job/stop', {id: j.id}); pollJob();
 }
-let polling = false;
+let polling = false, STEP = '[]';
+function ranFor(t) { const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000)); return m < 1 ? '剛開始' : '已經跑了 ' + (m < 60 ? '' : Math.floor(m / 60) + ' 小時 ') + (m % 60 || m < 60 ? m % 60 + ' 分鐘' : ''); }
 async function pollJob() {
   if (polling) return;                      // 上一次還沒回來就不重複問，免得同一段輸出印兩次
   polling = true;
@@ -1588,18 +1610,20 @@ async function pollJob() {
   try {
     const j = await api('/api/job?since=' + jobSeen + '&id=' + want);
     if (want === CUR_JOB) {                 // 等待回應時換看別的工作了，就丟掉這一次的
+      if (want && !j.id) { CUR_JOB = ''; jobSeen = 0; $('c-log').textContent = ''; }      // 正在看的是別處開的工作，它結束了：下一次改看最近的
       if (!CUR_JOB && j.id) CUR_JOB = j.id;
-      if (j.lines.length) { const pre = $('c-log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+      if (j.outside) { const t = j.lines.join('\n') + '\n'; if ($('c-log').textContent !== t) $('c-log').textContent = t; }      // 不是輸出，是目前的進度：整段換掉
+      else if (j.lines.length) { const pre = $('c-log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
         pre.textContent += j.lines.join('\n') + '\n'; jobSeen = j.total; if (atEnd) pre.scrollTop = pre.scrollHeight; }
-      const more = j.jobs.filter(x => x.running).length;
-      $('c-state').innerHTML = (j.running ? `<span class="warn">執行中：${esc(j.cmd)}</span>（${esc(j.started)} 開始）` :
-        (j.cmd ? `上一個工作：${esc(j.cmd)}，${j.rc === 0 ? '<span class="ok">結束</span>' : '<span class="bad">結束（回傳碼 ' + j.rc + '）</span>'}` : '沒有工作在跑')) + (more > 1 || (more && !j.running) ? `・共 ${more} 個在跑` : '');
-      $('c-stop').style.display = j.running ? '' : 'none';
+      const more = j.jobs.filter(x => x.running).length, now = j.running ? j : j.jobs.find(x => x.running && !x.view) || j;      // 正在看的已經結束、別的還在跑：這一列先說在跑的
+      $('c-state').innerHTML = (now.running ? `<span class="warn">執行中：${esc(now.cmd)}</span>${now.outside ? '・' + (now.progress ? esc(now.progress) + '・' : '') + '從別處開始的' : ''}（${esc(now.started.slice(5, 16).replace('T', ' '))} 開始，${ranFor(now.started)}）` :
+        (j.cmd ? `上一個工作：${esc(j.cmd)}，${j.rc === 0 ? '<span class="ok">結束</span>' : '<span class="bad">結束（回傳碼 ' + j.rc + '）</span>'}` : '沒有工作在跑')) + (more > 1 ? `・共 ${more} 個在跑` : '');
+      $('c-stop').style.display = j.running && !j.outside ? '' : 'none';          // 別處開的工作，介面停不了它
       $('c-jobs').classList.toggle('many', j.jobs.length > 1);
       $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.cmd.replace(/（專案 .*）$/, ''))}</button>`).join('');
       $('console').classList.toggle('running', more > 0);           // 執行中時輸出面板的指示燈會閃
-      if (more < jobRunning) { loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
-      if (more && OV && OV.queue && OV.queue.state === 'running' && Date.now() - ovAt > 5000) loadOverview();      // 排隊中：順便更新做到哪一個
+      const step = JSON.stringify(j.step);                          // 有工作開始、結束、換下一輪才重讀總覽，不用一直讀
+      if (more < jobRunning || step !== STEP) { STEP = step; loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
       jobRunning = more;
     }
   } catch (e) { $('c-state').textContent = '連不到介面伺服器（是不是關掉了？）'; }
@@ -1613,7 +1637,7 @@ async function loadRuns() {
   const runs = await api('/api/runs');
   const kind = {model: '模型', queue: '模型排隊', code: '寫程式', run: '組合', gates: '只跑關卡', export: '匯出', playtest: '試玩', feedback: '整理意見', find: '找模型'};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
-    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
+    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state === 'running' ? r.live ? '進行中' : r.live === false ? '做到一半中斷了' : 'running' : r.state || '')}${r.dry_run ? '・乾跑' : ''}${r.rounds ? '・' + r.rounds + ' 輪' : ''}${r.cost ? '・約 $' + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : '<p class="muted">還沒有任何紀錄。</p>';
 }
 async function openRun(id) {

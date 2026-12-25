@@ -16,6 +16,19 @@ code = ("import bpy,runpy;bpy.ops.wm.read_factory_settings(use_empty=True);"
 subprocess.run([os.environ['BLENDER'], '--background', '--factory-startup', '--python-expr', code], capture_output=True, stdin=subprocess.DEVNULL)
 orch('model', 'handmade'); orch('release', 'handmade')
 
+# 別處開的工作做到哪裡：從它開工之後才建的紀錄看。排隊要說得出第幾個、那個模型第幾輪；開工前的舊紀錄、別的模型的不算
+sys.path.insert(0, str(SB / 'gui')); import server as S
+ws_ = PJ / 'workspace'; rec = {'queue-20990101-120000': {'kind': 'queue', 'state': 'running', 'items': [{'name': 'q1', 'state': 'approved'}, {'name': 'q2', 'state': 'running', 'run': 'model-q2-20990101-120500'}]},
+                               'model-q2-20990101-120500': {'state': 'running', 'round': 3}, 'model-q2-2-20990101-120600': {'state': 'running', 'round': 9}, 'code-20990101-110000': {'state': 'running', 'round': 7}}
+for n_, st_ in rec.items():
+    (ws_ / n_ / 'messages').mkdir(parents=True); (ws_ / n_ / 'status.json').write_text(json.dumps(st_), 'utf-8')
+(ws_ / 'model-q2-20990101-120500' / 'messages' / 'r03-dev.md').write_text('x', 'utf-8')
+now_ = [S.work_now({'cmd': c_, 'project': 't', 'since': '2099-01-01 12:00:00'})[:2] for c_ in ('model q1 q2', 'model q2', 'code', 'gates')]
+doing = '第 3 輪，AI 開發者做完了，正在檢查和審查'
+check('別處開的工作做到哪裡：排隊到第幾個、第幾輪；舊的紀錄不算', now_ == [(['queue-20990101-120000', 'model-q2-20990101-120500'], '第 2／2 個模型：q2，' + doing), (['model-q2-20990101-120500'], doing), ([], ''), ([], '')], now_)
+for n_ in rec:
+    shutil.rmtree(ws_ / n_)
+
 # workspace 裡放一個網頁檔：介面不能把它提供出去（AI 寫的網頁打開後，能用網址裡的 token 操作介面）
 lab = PJ / 'workspace' / 'lab'; lab.mkdir(parents=True, exist_ok=True)
 (lab / 't.html').write_text('<!doctype html><script>fetch("/api/overview")</script>', 'utf-8')
@@ -52,7 +65,21 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
   goTab('overview'); await setMap(true); await wait(() => !mapOn || MAP && MAP.standing.length); r.map = [mapOn, MAP ? MAP.standing : [], $('ov-map').hidden, $('ov-flow').hidden, $('ov-error').innerText, localStorage.getItem('gdf-map')];
+  // 觸控板兩指縮放：瀏覽器送的是帶 ctrlKey 的 wheel。地圖上只縮放地圖，指著的模型留在原地；別的地方擋下來，一般捲動不擋
+  const pinch = (el, d, ctrl, at = [0, 0]) => { const e = new WheelEvent('wheel', {ctrlKey: ctrl, deltaY: d, clientX: at[0], clientY: at[1], bubbles: true, cancelable: true}); el.dispatchEvent(e); return e.defaultPrevented; };
+  const still = () => new Promise(s => setTimeout(s, 300));
+  r.pinch = [pinch(document.querySelector('header'), -20, true), pinch(document.querySelector('main'), -20, true), pinch(document.querySelector('main'), -20, false), getComputedStyle(document.documentElement).overscrollBehaviorX];
+  if (MAP) {
+    const c = document.querySelector('#map-view canvas'), a = MAP.at('handmade'), z = [MAP.view.zoom];
+    pinch(c, -100 * Math.log(1.5), true, a); await still(); z.push(MAP.view.zoom); const b = MAP.at('handmade'), stay = [Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) / 3), MAP.view.off > 0];
+    pinch(c, -40, false, a); await still(); z.push(MAP.view.zoom); pinch(c, 40, true, a); pinch(c, 40, true, a); await still(); r.mapZoom = [z.map(x => +x.toFixed(2)), stay, MAP.view.off]; MAP.reset();
+  }
   await setMap(false); r.flat = [MAP, $('ov-map').hidden, $('ov-flow').hidden, $('map-view').childElementCount];
+  // 別處在跑工作：輸出列說得出來、沒有停止按鈕、存檔前會提醒；中斷的紀錄說得清楚
+  { const now = api, said = []; confirm = t => { said.push(t); return false; }; const far = {id: 'out-1', cmd: 'code（專案 t）', running: true, view: false, outside: true, progress: '第 2 輪', started: new Date(Date.now() - 65 * 6e4 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19)};
+    api = async (p, b) => p.startsWith('/api/job?') ? {...far, total: 0, lines: ['進度：第 2 輪'], own_copy: false, step: [], jobs: [far]} : now(p, b);
+    await wait(() => !polling); CUR_JOB = ''; await pollJob(); r.outside = [$('c-state').innerText, $('c-stop').style.display, $('c-log').textContent, await okToWrite('存檔', '存的檔案'), said]; api = now; confirm = () => false;
+    r.live = [true, false, null].map(live => gameRunText({id: 'x', state: 'running', rounds: 1, round: 2, live}).replace(/<[^>]*>/g, '').trim()); }
   await loadSettings(); r.settings = $('s-form').innerText; r.errors = perrs;
   $('probe').textContent = JSON.stringify(r);
 })();
@@ -318,6 +345,22 @@ try:
             shutil.rmtree(f.parent, ignore_errors=True)
         return not left()
     check('S1 按停止：檢視器視窗也關掉', wait_for(closed, 10) if os.name == 'nt' else True)
+    # 別處（終端機）開的工作：介面看得到在做什麼、第幾輪，停不了它；被強制結束後說得出是中斷
+    mcl_before = mcl.read_bytes()
+    p_ = start('model', 'axe', '--rounds', '1', scenario='model_slow')
+    axe_ = lambda: next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'axe')['run']
+    try:
+        wait_for(lambda: mcl.read_bytes() != mcl_before)
+        j_, live_, runs_ = api('/api/job')[1], axe_(), api('/api/runs')[1]
+        check('別處開的工作：輸出列看得到是哪個專案的什麼工作、第幾輪', j_['running'] and j_.get('outside') and j_['cmd'] == 'model axe（專案 t）' and j_['progress'] == '第 1 輪' and '進度：第 1 輪' in j_['lines']
+              and [x['cmd'] for x in j_['jobs'] if x['running']] == ['model axe（專案 t）'] and j_['step'] == [[[f"model-axe-{live_['run_id']}"], '第 1 輪']], j_)
+        check('總覽和執行紀錄分得出真的在跑', live_['state'] == 'running' and live_['live'] is True and live_['round'] == 1 and [r['live'] for r in runs_ if r['id'] == f"model-axe-{live_['run_id']}"] == [True], live_)
+        check('別處開的工作不能從介面停止', api('/api/job/stop', {'id': j_['id']})[1] == {'stopped': False} and api('/api/job/stop', {})[1] == {'stopped': False} and p_.poll() is None)
+    finally:
+        kill(p_); p_.communicate()
+    j_, live_ = api('/api/job')[1], axe_()
+    check('別處的工作被強制結束：不再說在跑，紀錄說得出是中斷', not j_['running'] and not any(x['running'] for x in j_['jobs']) and j_['step'] == [] and live_['state'] == 'running' and live_['live'] is False, (j_, live_))
+    orch('add-check', '收拾上一個工作'); check('（收拾）下一個工作把偷改的清單改回來', mcl.read_bytes() == mcl_before)
     code_, ov_ = api('/api/overview')
     check('#16 介面總覽帶出目前專案與專案清單', code_ == 200 and ov_['project'] == 't' and ov_['projects'] == ['t'], ov_ and ov_.get('projects'))
     code_, r_ = api('/api/project/new', {'name': 't2', 'game': 'g2'})
@@ -356,6 +399,12 @@ try:
     # 沒有顯示卡、不能畫 3D 的瀏覽器（在背景跑的 Edge 可能就是）：退回平面，並說明原因
     m3 = r.get('map') or [None] * 6
     check('3D 地圖：發布的模型立起來，切回平面就關掉；這個瀏覽器不能畫 3D 時退回平面', (m3 == [True, ['handmade'], False, True, '', '3d'] or m3[:4] == [False, [], True, False] and '3D 地圖打不開' in m3[4]) and r.get('flat') == [None, True, False, 0], (r.get('map'), r.get('flat')))
+    check('觸控板兩指縮放：整個介面不會被縮放，一般捲動照常，左右滑不會換頁', r.get('pinch') == [True, True, False, 'none'], r.get('pinch'))
+    check('在 3D 地圖上兩指縮放：放大地圖，指著的模型留在原地；一般捲動不縮放；縮回來就回到中間', m3[0] is not True or r.get('mapZoom') == [[1, 1.5, 1.5], [0, True], 0], r.get('mapZoom'))
+    o_ = r.get('outside') or [''] * 4 + [['']]
+    check('別處開的工作：輸出列寫出進度和跑了多久，沒有停止按鈕；存檔前會提醒', '執行中：code（專案 t）' in o_[0] and '第 2 輪' in o_[0] and '從別處開始的' in o_[0] and '1 小時 5 分鐘' in o_[0] and o_[1] == 'none' and '進度：第 2 輪' in o_[2]
+          and o_[3] is False and '不是從這個介面開始的' in o_[4][0], o_)
+    check('紀錄寫著還在做的：真的在跑、中斷了、分不出來，三種說法不同', r.get('live') == ['進行中，第 2 輪 看紀錄', '做到一半中斷了 做完 1 輪 看紀錄', '進行中（或中途被停止） 做完 1 輪 看紀錄'], r.get('live'))
     check('S4 設定頁沒有網頁版的項目', '截圖' in r['settings'] and not re.search('webgpu|瀏覽器|建置|幀時間', r['settings'], re.I), r['settings'][-600:])
     (PJ / 'flow.config.json').write_text(raw_before, 'utf-8')
 finally:
