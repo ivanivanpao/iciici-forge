@@ -67,6 +67,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         ├── flow.config.json    ← 這個遊戲的設定
         ├── prompt.md / TASK.md / human-feedback.md   ← 設計文件／本輪任務／你的意見
         ├── plan.json           ← （選用）開發計畫：拆好的小任務，你確認過才算數
+        ├── plans/<代號>.json   ← （選用）遊戲分成好幾個計畫時，第 2 個以後的放這裡
         ├── checks/
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單
@@ -477,6 +478,17 @@ func run(t) -> void:
 它算不算完成由程式看：已經發布、發布檔沒被改過、接合規格沒再改過，而且列在 `uses_models`。
 
 改了 `do`、`dont`、`files`、`done`、`tests` 就算不同的任務，之前做到一半的不算；只改 `title` 沒關係。進度記在 `workspace/plan-progress.json`，不要手動改。
+
+### 好幾個計畫（plans/<代號>.json）
+
+`plan.json` 是第一個計畫（遊戲本體，指令裡叫 `main`）。其他的放在 `plans/<代號>.json`，格式一樣，進度在 `workspace/plan-progress-<代號>.json`。代號用小寫英文和數字，2～20 個字，第一個是英文。
+
+| 東西 | 規定 |
+|---|---|
+| 試玩場 | `playgrounds/<代號>/try.tscn`，由這個計畫的第一個任務做出來。`playgrounds/<代號>/` 不用寫進 `files`，每個任務都能改 |
+| 情境測試 | 檔名用 `<代號>_` 開頭，例如 `test/scenarios/stack_fall.gd`，工具會在它的試玩場裡跑。遊戲本體的不能用別的計畫的代號開頭 |
+| `files` | 不能跟別的計畫重疊；遊戲本體以外的不能列 `main.gd`、`main.tscn` |
+| 按鍵、文字 | `project.godot` 只能在 `[input]` 加 `<代號>_` 開頭的動作；`texts/texts.csv` 只能加 `<大寫代號>_` 開頭的代號 |
 
 ## 鏡頭清單（shots.json）
 

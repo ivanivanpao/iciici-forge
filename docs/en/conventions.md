@@ -67,6 +67,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         ├── flow.config.json    ← settings for this game
         ├── prompt.md / TASK.md / human-feedback.md   ← design document / this round's task / your notes
         ├── plan.json           ← (optional) the plan: small tasks, only used once you confirm them
+        ├── plans/<ID>.json     ← (optional) when the game is split into several plans, the second and later ones
         ├── checks/
         │   ├── model-checklist.md   ← checklist shared by all models of this game
         │   ├── visual-checklist.md  ← the game's checklist, which only grows
@@ -476,6 +477,17 @@ A model task has `model` instead of `files` and `tests`:
 A program decides whether it's done: the model is released, the released file and the contract haven't changed since, and it's listed in `uses_models`.
 
 Changing `do`, `dont`, `files`, `done` or `tests` makes it a different task, so half-finished work on it no longer counts. Changing only `title` is fine. Progress is kept in `workspace/plan-progress.json`; don't edit it by hand.
+
+### Several plans (plans/<ID>.json)
+
+`plan.json` is the first plan (the main game, called `main` in commands). The others are in `plans/<ID>.json` with the same format, and their progress is in `workspace/plan-progress-<ID>.json`. An ID uses lowercase letters and digits, 2–20 characters, starting with a letter.
+
+| Item | Rule |
+|---|---|
+| Playground | `playgrounds/<ID>/try.tscn`, built by the first task of the plan. `playgrounds/<ID>/` doesn't go in `files`; every task of the plan can change it |
+| Scenario tests | File names start with `<ID>_`, such as `test/scenarios/stack_fall.gd`, and the tool runs them in that playground. The main game can't use another plan's ID as a prefix |
+| `files` | Can't overlap with another plan. Plans other than the main game can't list `main.gd` or `main.tscn` |
+| Inputs and text | In `project.godot`, only actions starting with `<ID>_` under `[input]`; in `texts/texts.csv`, only codes starting with the ID in capitals and `_` |
 
 ## Screenshot list (shots.json)
 

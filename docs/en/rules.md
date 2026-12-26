@@ -70,6 +70,7 @@ Note: while an AI developer works and while a model is checked, files you change
 - The game developer may only change the files this task lists and the tests it has to include. The file guard blocks other files on the spot. If they are changed some other way, the comparison afterwards finds it and the round doesn't pass.
 - The plan (`plan.json`) and the progress (`workspace/plan-progress.json`) are protected. If the AI changes them, they are restored and the round doesn't pass.
 - Tests of finished tasks are locked. If one is missing, the next task can't start. A later task may only change such a test if it lists it in the plan you confirmed.
+- With several plans, the files and tests of other plans and the main scene can't be changed. The program compares the shared input settings and text table, where a plan can only add entries that start with its own ID.
 - Only you can keep a version, and you have to play it first.
 
 ## When it stops

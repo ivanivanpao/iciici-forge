@@ -415,6 +415,33 @@ python orchestrator.py plan stop                                     # 先不照
 - 換成新的計畫時（`--replace`），已經完成的任務一定會留著，舊計畫在 `workspace/plan-<時間>/` 留一份。
 - 計畫的格式見 [conventions.md](conventions.md#開發計畫planjson)。
 
+#### 把遊戲分成好幾個計畫
+
+遊戲變大以後，可以把它分成幾個部分，每個部分一個計畫，例如「遊戲本體」「疊垃圾」「敵人」。各自做、各自試玩，你說可以了才組合。**不是一定要分**：單獨玩得起來的部分才值得，太小的分出來只是多花時間。
+
+1. **第一個計畫就是遊戲本體**：場地、主角、鏡頭。原本的計畫不用動，也不用重新確認。
+2. 在「開發計畫」最上面按「＋ 加一個計畫」，寫名稱和代號（小寫英文和數字，例如 `stack`，之後不能改）。加錯了、還沒有任務完成的，可以拿掉。
+3. 點計畫的卡片切換，下面的任務、確認、開始做都只跟那一個計畫有關。每個計畫各自確認。
+4. 遊戲本體以外的計畫，第一個任務會先做出它的**試玩場**：一個只放這個部分的小場景。你按「試玩」打開的就是它。
+5. 一次還是只有一版等你試玩。決定收下或退回之前，不會做別的計畫的任務。
+
+程式會擋下這些，不是只靠提醒 AI：
+- 一個檔案只能屬於一個計畫。AI 改到別的計畫的檔案會被還原，那一輪算沒過。
+- 主場景只有遊戲本體的任務和組合時能改。
+- 按鍵設定（`project.godot`）和文字表（`texts/texts.csv`）是共用的，只能加自己代號開頭的，不能動別人的。
+- 做任何一個計畫，都會重跑每個計畫已經完成的測試。
+
+```
+python orchestrator.py plan                                          # 好幾個計畫時，列出每一個做到哪裡
+python orchestrator.py plan draft --plan stack --idea "用垃圾疊高塔"   # 寫新的代號，就是加一個計畫
+python orchestrator.py plan confirm --plan stack
+python orchestrator.py plan next --plan stack                        # code 也一樣要加 --plan
+python orchestrator.py plan next --plan main                         # main 是遊戲本體
+python orchestrator.py plan drop --plan stack                        # 拿掉加錯的
+```
+
+只有一個計畫時，`--plan` 都不用寫。
+
 ## 5. 第三段：組合（用已發布的真模型）
 
 ```

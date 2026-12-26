@@ -415,6 +415,33 @@ Also good to know:
 - When you swap the plan (`--replace`), finished tasks always stay, and a copy of the old plan is kept in `workspace/plan-<time>/`.
 - For the format, see [conventions.md](conventions.md#the-plan-planjson).
 
+#### Splitting the game into several plans
+
+When the game gets bigger, you can split it into parts with one plan each, such as "Main game", "Stacking" and "Enemies". Each is built and played on its own, and they are combined only after you say they are good. **You don't have to split**: it is only worth it for parts that can be played on their own. Very small parts just cost more time.
+
+1. **The first plan is the main game**: the place, the player, the camera. Your existing plan stays as it is, and you don't need to confirm it again.
+2. At the top of "Plan", click "+ Add a plan" and enter a name and an ID (lowercase letters and digits, such as `stack`; it can't be changed later). A plan added by mistake can be removed as long as none of its tasks is finished.
+3. Click a plan's card to switch to it. The tasks, confirming and starting below only concern that plan. Each plan is confirmed separately.
+4. For plans other than the main game, the first task builds its **playground**: a small scene with only this part in it. That is what opens when you click "Play".
+5. Still only one version waits for you at a time. Until you keep it or send it back, no other plan's task can start.
+
+The program blocks these, instead of only telling the AI:
+- A file belongs to one plan only. If the AI changes another plan's file, it is restored and the round doesn't pass.
+- Only tasks of the main game, and combining, can change the main scene.
+- The input settings (`project.godot`) and the text table (`texts/texts.csv`) are shared. A plan can only add entries that start with its own ID, and can't touch the others.
+- Work on any plan reruns the finished tests of every plan.
+
+```
+python orchestrator.py plan                                            # with several plans, shows how far each one is
+python orchestrator.py plan draft --plan stack --idea "stack trash into a tower"   # a new ID adds a plan
+python orchestrator.py plan confirm --plan stack
+python orchestrator.py plan next --plan stack                          # code needs --plan too
+python orchestrator.py plan next --plan main                           # main is the main game
+python orchestrator.py plan drop --plan stack                          # remove one added by mistake
+```
+
+With only one plan, you never need `--plan`.
+
 ## 5. Stage three: assemble (with released models)
 
 ```
