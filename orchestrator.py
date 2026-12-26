@@ -2767,8 +2767,8 @@ def cmd_lab(args):
             glb = out / 'model.glb'
         if not glb.exists():
             sys.exit(T('模型匯出失敗，沒有東西可以看。'))
-    log(T('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，有動作的話按數字鍵播放；關掉視窗就結束'))
-    rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json'), ROOT, None, tool_env(), keep=True)
+    log(T('檢視器已開啟：左鍵拖曳旋轉、滾輪縮放，有動作的話在左邊選；關掉視窗就結束'))
+    rc, o = sh(gate_cmd('--view', glb, '--spec', d / 'spec.json', '--game', HOME), ROOT, None, tool_env(), keep=True)
     if rc != 0:
         sys.exit(T('檢視器開啟失敗：') + tail(o, 1500))
 

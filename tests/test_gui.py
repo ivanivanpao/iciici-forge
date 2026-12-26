@@ -84,6 +84,13 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
     OV.engine = {pending: ['Godot：4.7 → 4.8'], lines: ['Godot：4.7 → 4.8'], keep: '', backups: [{file: 'a.zip', at: '2026-01-02T03:04:05', why: '換版本之前', mb: 3}]};
     r.engine = [ready('gates'), $('dlg-engine').open, $('e-title').textContent, $('e-body').innerText, [...document.querySelectorAll('#e-foot button')].map(b => b.innerText)]; $('dlg-engine').close();
     ENGINE_ASKED = ''; askEngine(); r.engine.push($('dlg-engine').open); $('dlg-engine').close(); askEngine(); r.engine.push($('dlg-engine').open); OV.engine = g0; }
+  // 會動的模型：動作還沒做、門、名稱看得懂、看不懂，各是什麼樣子
+  { const m = OV.models.find(m => m.name === 'box'), old = [m.clips, m.controls, OV.game_input], crab = ['idle', 'slide_left', 'slide_right', 'special', 'swing_left', 'swing_right', 'walk', 'walk_forward'];
+    OV.game_input = {actions: [{name: 'dash', label: '空白鍵', taken: [1]}], move: 'W A S D', aim: true};
+    const look = (clips, controls) => { m.clips = clips; m.controls = controls; drawModelHead(m); return document.querySelectorAll('#m-head .steps .card')[1].innerText; };
+    const mine = {...guessControls(crab), player: true}; r.who = [look([], null), look(['close', 'open'], null), look(crab, null), look(crab, mine), mine];
+    pickModel('box'); look(['a', 'b', 'c'], null); m.character = true; setPlayer(true); r.whoAsk = [$('dlg-ctl').open, $('ctl-title').textContent, $('ctl-rows').offsetParent === null]; $('dlg-ctl').close(); m.character = false;
+    [m.clips, m.controls, OV.game_input] = old; drawModelHead(m); }
   goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
@@ -240,6 +247,13 @@ try:
     s3, m3 = json.loads((PJ / 'models' / 'gm3' / 'spec.json').read_text('utf-8')), next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'gm3')
     check('新增模型：勾了做動畫、用素材的，會多出要填的動作、動作說明和 SOURCES.md；沒填好不會開工', '【' in next(iter(s3['contract']['animations'])) and '\n## 動作\n' in (PJ / 'models' / 'gm3' / 'spec.md').read_text('utf-8')
           and m3['motion'] == {'file': 'motion.blend', 'exists': False} and '請先把圖片' in m3['inputs']['problems'][0] and O.spec_problems(PJ / 'models' / 'gm3'), (s3, m3))
+    put = lambda text: api('/api/file', {'path': 'models/gm1/controls.json', 'content': text})[0]
+    one = lambda: next(m for m in api('/api/overview')[1]['models'] if m['name'] == 'gm1')
+    was = (one()['controls'], one()['clips'], m3['clips'])
+    mine = {'player': True, 'idle': 'idle', 'forward': 'walk', 'buttons': []}
+    check('檢視器的操作設定：存得進去、介面讀得到，不會動；沒設定過是空的，還沒取名的動作不列；寫壞的不給存，已經壞掉的也打得開', was == (None, [], []) and put(json.dumps(mine)) == 200 and one()['controls'] == mine and put('{') == 400 and one()['controls'] == mine
+          and (PJ / 'models' / 'gm1' / 'controls.json').write_text('{', 'utf-8') and one()['controls'] == {} and api('/api/overview')[1]['game_input']['move'] == 'W A S D', (was, one()['controls'], api('/api/overview')[1]['game_input']))
+    (PJ / 'models' / 'gm1' / 'controls.json').unlink()
     api('/api/newmodel', {'name': 'gm4', 'style': 'cartoon'})
     s4, ov4 = json.loads((PJ / 'models' / 'gm4' / 'spec.json').read_text('utf-8')), api('/api/overview')[1]
     check('新增模型：可以選風格，沒選就不寫；亂填會被拒絕；介面帶得出名稱和建議', s4['style'] == 'cartoon' and s4['steps'] == {} and 'style' not in gspec and api('/api/newmodel', {'name': 'gm5', 'style': 'x'})[0] == 400 and not (PJ / 'models' / 'gm5').exists()
@@ -424,6 +438,10 @@ try:
     check('「軟體」頁：找不到的說原本在哪裡、什麼不能做；綠色按鈕只有一個；還有遊戲在用的舊版沒有「清掉」', '找不到 Godot、找不到 Git' in s_[0] and '原本在 C:' in s_[0] and '重新安裝…' in s_[0] and s_[0].count('現在不能：') == 1 and '現在不能：甲、乙' in s_[0] and '現在可以：丙' in s_[0] and '搬木箱' in s_[0] and s_[1:] == [1, 0], s_)
     check('要 AI 做、但沒有 Claude Code：說現在找不到，不是壞掉，也說桌面 app 不行，直接給官方說明的連結', '現在找不到' in r['needAi'][0] and '桌面 app 不行' in r['needAi'][0] and r['needAi'][1].startswith('https://code.claude.com/') and r['needAi'][2:] == [False, True], r.get('needAi'))
     check('還缺別的：連結和「到軟體處理」都有', 'Git 到「軟體」可以補裝' in r['needBoth'][0] and r['needBoth'][1:] == [False, False], r.get('needBoth'))
+    who, ask = r.get('who') or [''] * 5, '這是玩家控制的角色嗎？'
+    check('會動的模型：動作還沒做、門都不問；像會走路的才問，預設是「不是」；選「是」會照名稱配好按鍵並列出來', ask not in who[0] + who[1] and '動作' not in who[0] and '點選播放' in who[1] and ask in who[2] and '改按鍵' not in who[2] and '打開檢視器試試看' in who[2]
+          and all(t in ' '.join(who[3].split()) for t in ('W A S D 走路', '空白鍵 衝刺', '左鍵 攻擊', 'E special', '改按鍵')) and (who[4]['idle'], who[4]['forward'], who[4]['side'], who[4]['face']) == ('idle', 'walk_forward', 'walk', 'mouse'), who)
+    check('會動的模型：從名稱看不出站著、走路，才開視窗問，而且只問這兩個', r.get('whoAsk') == [True, '哪個是站著、哪個是走路？', True], r.get('whoAsk'))
     check('「變更…」：先選好「維持現在這樣」，選了別的才能按確定；已經在用的那一個不重複列', r.get('ways') == [['維持現在這樣（完整安裝）', '改用電腦上另一個 Blender 9.9（不用下載）', '換成免安裝版（下載約 400 MB）'], True, False, ['維持現在這樣（完整安裝）', '換回之前下載的免安裝版（不用下載）', '改用電腦上另一個 Blender 9.9（不用下載）']], r.get('ways'))
     check('缺 Blender 時做模型：說「這個需要 Blender」；檢查遊戲用不到就不擋', r.get('need') == [False, '這個需要 Blender', True], r.get('need'))
     e_ = r.get('engine') or [None] * 7

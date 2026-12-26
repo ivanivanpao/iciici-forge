@@ -122,7 +122,7 @@ def shots_spec_path():
     return p if inside(p, p0) and p.suffix == '.json' else None
 
 
-MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md', 'person.json')
+MODEL_EDITABLE = ('spec.md', 'spec.json', 'checklist.md', 'human-feedback.md', 'person.json', 'controls.json')
 MODEL_READONLY = ('build_model.py', 'motion.py', 'reopen.md')
 
 
@@ -198,6 +198,58 @@ UNSAFE_CHARS_RE = re.compile(r'[\'"<>`\\&]')            # 執行紀錄的資料�
 
 def safe_name(s):
     return bool(s) and not UNSAFE_CHARS_RE.search(s)
+
+
+def controls_of(d):
+    """檢視器的操作設定 models/<名稱>/controls.json。沒有這個檔案是 None；讀不懂是空的，重新設定會蓋掉它"""
+    f = d / 'controls.json'
+    if not f.exists():
+        return None
+    try:
+        c = json.loads(f.read_text('utf-8-sig'))
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def clip_names(d):
+    """這個模型現在有哪些動作（名稱照接合規格）。規格寫了、動作還沒做的不算：打開檢視器也看不到"""
+    mf = orch().motion_file(d)
+    if not (mf or orch().source_file(d)).exists():
+        return []
+    try:
+        return [n for n in orch().animations(json.loads((d / 'spec.json').read_text('utf-8-sig'))) if '【' not in n]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+SPARE_KEYS = [(1, 2), (32, 0), (69, 3), (81, 1), (70, 10), (67, 9)]      # 跟 moves.gd 的 SPARE 一樣：左鍵、空白鍵、E、Q、F、C，和手把的按鈕
+
+
+def key_label(kind, code):
+    if kind == 'button_index':
+        return {1: '左鍵', 2: '右鍵', 3: '中鍵'}.get(code, '滾輪' if code in (4, 5) else str(code))
+    return {32: '空白鍵', 4194305: 'Esc', 4194306: 'Tab', 4194309: 'Enter', 4194319: '←', 4194320: '↑', 4194321: '→', 4194322: '↓', 4194325: 'Shift', 4194326: 'Ctrl', 4194328: 'Alt'}.get(code, chr(code) if 32 < code < 127 else '?')
+
+
+def game_input(game):
+    """遊戲的按鍵（project.godot 的 [input]）：actions 是角色的招式（走路、瞄準、暫停、全螢幕和 Godot 內建的不算），label 是鍵的名稱，taken 是用掉了哪幾個備用的鍵"""
+    try:
+        part = re.search(r'(?ms)^\[input\]\s*$(.*?)(?=^\[\w+\]\s*$|\Z)', (Path(game) / 'project.godot').read_text('utf-8'))
+    except OSError:
+        part = None
+    found = {}
+    for name, body in re.findall(r'(?ms)^(\w+)=\{(.*?)^\}', part[1] if part else ''):
+        keys = found[name] = []                              # [(種類, 欄位, 代碼)]
+        for kind, args in re.findall(r'Object\(InputEvent(Key|MouseButton|JoypadButton),([^)]*)\)', body):
+            code = {f: int(v) for f, v in re.findall(r'"(physical_keycode|keycode|button_index)":(\d+)', args)}
+            field = 'button_index' if kind != 'Key' else 'physical_keycode' if code.get('physical_keycode') else 'keycode'
+            keys.append((kind, field, code.get(field, 0)))
+    label = lambda n: next((key_label(f, c) for k, f, c in found.get(n, []) if k != 'JoypadButton'), '')
+    hit = lambda n: [i for i, (a, pad) in enumerate(SPARE_KEYS) if any(c == (pad if k == 'JoypadButton' else a) and (k != 'Key') == (k == 'JoypadButton' or a < 16) for k, f, c in found.get(n, []))]
+    walk = [label(n) for n in ('move_up', 'move_left', 'move_down', 'move_right')]
+    return {'actions': [{'name': n, 'label': label(n) or n, 'taken': hit(n)} for n in found if found[n] and not re.match(r'ui_|move_|aim_|camera_|pause$|fullscreen$', n)],
+            'move': ' '.join(walk) if all(walk) else 'W A S D', 'aim': 'aim_left' in found}
 
 
 def has_placeholder(p):
@@ -585,7 +637,7 @@ def overview():
         mf = O.motion_file(d)
         use, skip = O.ref_images(d)
         refs = [{'file': p.name, 'skip': None} for p in use] + [{'file': f, 'skip': why} for f, why in skip]
-        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'character': O.is_character(d), 'person': (d / 'person.json').exists(), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
+        models.append({'name': name, 'source': O.source_kind(d), 'steps': O.model_steps(d), 'style': (O.model_style(d) or {}).get('name'), 'character': O.is_character(d), 'clips': clip_names(d), 'controls': controls_of(d), 'person': (d / 'person.json').exists(), 'in_uses': name in uses, 'refs': sorted(refs, key=lambda r: r['file']),
                        'run': {'state': st['state'], 'run_id': st['run_id'], 'dry_run': bool(st.get('dry_run')), 'rounds': len(st.get('history', [])), 'round': st.get('round', 0)} if st else None,
                        'source_file': O.source_file(d).name, 'released': r, 'glb': glb and glb[1][:12], 'reopen': (d / 'reopen.md').exists(), 'has_source': O.source_file(d).exists(),
                        'motion': {'file': mf.name, 'exists': mf.exists()} if mf else None, 'inputs': inputs_state(O, d), 'todo': [f for f in ('spec.md', 'spec.json') if has_placeholder(d / f)]})
@@ -595,6 +647,7 @@ def overview():
     for name, r in [(f"model-{m['name']}-{m['run']['run_id']}", m['run']) for m in models if m['run']] + [(s['run']['id'], s['run']) for s in (code, run) if s['run']]:
         r['live'] = alive(name) if r['state'] == 'running' else False
     out['plan'] = plan_state(O, alive)
+    out['game_input'] = game_input(proj)
     out.update({
         'models': models, 'uses_models': uses,
         'playtest': playtest_state(O), 'sounds': sounds_state(O),

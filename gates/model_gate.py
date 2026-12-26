@@ -139,9 +139,13 @@ class Lab:
         drop_temp(self.dir)
 
 
-def view(glb, spec, viewport):
-    """開檢視器視窗給人看，等到視窗關掉。回傳錯誤清單"""
+def view(glb, spec, viewport, game=None):
+    """開檢視器視窗給人看，等到視窗關掉。回傳錯誤清單。
+    規格旁邊有 controls.json（誰是玩家操作、按哪個鍵做哪個動作）就帶進去；game 是遊戲資料夾，用它的按鍵設定"""
     with Lab(glb) as lab:
+        for f, name in ((Path(spec).parent / 'controls.json', 'controls.json'), (Path(game or lab / 'none') / 'project.godot', 'game_input.cfg')):
+            if f.is_file():
+                shutil.copy(f, lab / name)
         imp = run_godot(lab, ['--import'], lab / 'import.log')
         if not imp['ok']:
             return imp['errors']
@@ -233,13 +237,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--source'); ap.add_argument('--spec', required=True); ap.add_argument('--out')
     ap.add_argument('--viewport', default='900x700'); ap.add_argument('--view', metavar='GLB')
+    ap.add_argument('--game', metavar=T('資料夾'), help=T('開檢視器時：遊戲資料夾，操作的按鍵照它的設定'))
     ap.add_argument('--stage', choices=('full', 'shape', 'motion'), default='full', help=T('full 一次檢查全部；shape 只做外形，另存 shape.blend；motion 接著做動作'))
     ap.add_argument('--home', metavar=T('資料夾'), help=T('inputs/ 所在的模型資料夾；沒寫就是 --spec 所在的資料夾'))
     ap.add_argument('--high', metavar='BLEND', help=T('只列出高模裡有什麼，寫進 <out>/high.json'))
     ap.add_argument('--shape', metavar=T('資料夾'), help=T('只做動作時：通過的外形放在哪裡（model.glb、shape.blend）'))
     a = ap.parse_args()
     if a.view:
-        errors = view(a.view, a.spec, a.viewport)
+        errors = view(a.view, a.spec, a.viewport, a.game)
         print('\n'.join(errors))
         return 1 if errors else 0
     if a.high and a.out:

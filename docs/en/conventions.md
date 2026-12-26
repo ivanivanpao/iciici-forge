@@ -85,6 +85,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         │   │     ref*.png/jpg/webp ← (optional) reference pictures for the developer and the visual reviewer in every round; up to 4, at most 5 MB each
         │   │     motion.py or motion.blend  ← only with a skeleton or animation: stage two, a script by the AI or made by you in Blender
         │   │     inputs/       ← (optional) pictures from you or from assets, and SOURCES.md (source, author, license); _old/ holds replaced ones
+        │   │     controls.json ←   (optional) controls in the viewer: whether the player controls it, and which animation goes with which control
         │   │     reopen.md     ←   (created automatically when the game stage sends the model back)
         │   └── _released/<name>/    ← released models: model.glb, spec.md and spec.json (as they were when released), release.json (version, sha256), history.jsonl
         ├── sounds/             ← only in projects with sounds: sounds.json (list, sources, licenses), <name>.wav/ogg/mp3, _released/ (released), _old/ (replaced files)
@@ -293,6 +294,39 @@ The animations are listed in the contract, and **the game's code follows it**. I
 - To fix the weights yourself after the AI added a skeleton: open `workspace/model-<name>-<time>/shots/r<last round>/motion.blend` from that run in Blender, fix it, save it as `models/<name>/motion.blend`, change `rig` and `anim` to `manual` and run it again. The shape isn't redone.
 - If the source is `source.blend`, skeleton and animations are in the same file and checked together.
 - For characters that walk, we suggest `"collision": false`. A collision shape in the model doesn't move with it, so the game should add collision using the size in the contract.
+
+### Characters the player controls (controls.json)
+
+`models/<name>/controls.json` tells the viewer whether the player controls this model, and which animation goes with which control. Normally you just answer “Does the player control this character?” on the model's page. Without this file, or if `player` isn't `true`, the viewer only lets you pick animations. Only the viewer reads it. It has nothing to do with the checks, releasing or the game.
+
+```json
+{
+  "player": true,
+  "idle": "idle", "forward": "walk_forward", "side": "walk_side",
+  "speed": 5, "forward_pace": 1.2, "side_pace": 1.7,
+  "face": "mouse",
+  "buttons": [
+    { "name": "Dash", "clips": ["slide_left", "slide_right"], "input": "dash", "travel": "side", "distance": 3, "cooldown": 2.5 },
+    { "name": "Attack", "clips": ["swing_left", "swing_right"], "input": "attack" }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `idle`, `forward` | The animations for standing and walking forward. Both are required. Walking backward plays `forward` in reverse |
+| `side` | The animation for walking to its own left. Walking right plays it in reverse. Leave it out to use `forward` |
+| `speed` | Full speed in meters per second. Leave it out to estimate it from the size of the model |
+| `forward_pace`, `side_pace` | How many meters per second the walk matches at normal speed. When it walks faster, the animation plays faster too, up to 3 times, so the feet don't slide. Leave it out if full speed matches normal speed |
+| `face` | `move`: faces where it walks (the default). `mouse`: faces where the mouse points (the right stick on a gamepad) |
+| `buttons` | One entry per control. With two `clips`, each press switches to the other one. `input` is the name of the input action in the game's `project.godot`. If the game doesn't have it yet, a key is picked automatically |
+| `key` | Instead of a control from the game, choose one yourself: `left` (left mouse button), `space`, `e`, `q`, `f` or `c` |
+| `travel`, `distance` | How many meters the body moves during it: `forward`, `steer` (where it walks) or `side` (left or right: the first of the `clips` goes left, the second right). Without `distance`, it's 1.5 times the model's longest side |
+| `cooldown` | Seconds before it can be used again. Leave it out for no limit |
+
+Walking uses the game's `move_left`, `move_right`, `move_up` and `move_down`, and aiming uses `aim_left` and the other three. If the game doesn't have them, it's WASD, the arrow keys and the gamepad sticks. Animations the model doesn't have are skipped. Without `idle` or `forward`, the viewer says why and lets you pick animations instead.
+
+### Checks on the animations
 
 The program measures every frame (30 per second). If you set nothing, each limit is the model's longest side times the factor. To change one, write it in `checks.motion`, in meters. Only you can change these:
 

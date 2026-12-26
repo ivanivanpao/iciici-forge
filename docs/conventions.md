@@ -85,6 +85,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         │   │     ref*.png／jpg／webp ← （選填）參考圖：開發者與視覺審查者每輪都會看；最多 4 張、每張 5MB 以內
         │   │     motion.py 或 motion.blend  ← 有勾骨架、動畫才有：第二段，AI 寫的腳本或你在 Blender 做的
         │   │     inputs/       ← （選用）你或素材提供的圖片，和 SOURCES.md（來源、作者、授權）；_old/ 是換掉的舊圖片
+        │   │     controls.json ←   （選用）檢視器的操作設定：是不是玩家操作、哪個動作對應哪個操作
         │   │     reopen.md     ←   （遊戲階段退件時自動產生）
         │   └── _released/<名稱>/    ← 發布區：model.glb、spec.md 與 spec.json（發布當時的規格）、release.json（版本、sha256）、history.jsonl
         ├── sounds/             ← 有音效功能的專案才有：sounds.json（清單、來源、授權）、<名稱>.wav／ogg／mp3、_released/（發布區）、_old/（換掉的舊檔）
@@ -294,6 +295,39 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 - AI 綁好之後想自己修權重：用 Blender 打開那次紀錄的 `workspace/model-<名稱>-<時間>/shots/r<最後一輪>/motion.blend`，修好另存成 `models/<名稱>/motion.blend`，把 `rig`、`anim` 改成 `manual` 再跑一次。外形不會重做。
 - 來源是 `source.blend` 的，骨架和動作都在同一個檔案裡，一次檢查。
 - 會走路的角色建議 `"collision": false`：模型裡的碰撞體不會跟著動，由遊戲照接合規格的尺寸做角色的碰撞。
+
+### 玩家操作的角色（controls.json）
+
+`models/<名稱>/controls.json` 告訴檢視器這個模型是不是玩家操作、哪個動作對應哪個操作。平常在模型頁的「這是玩家控制的角色嗎？」選就好。沒有這個檔案，或 `player` 不是 `true`，檢視器就只有選動作播放。只有檢視器會讀它，跟檢查、發布、遊戲都沒有關係。
+
+```json
+{
+  "player": true,
+  "idle": "idle", "forward": "walk_forward", "side": "walk_side",
+  "speed": 5, "forward_pace": 1.2, "side_pace": 1.7,
+  "face": "mouse",
+  "buttons": [
+    { "name": "橫滑", "clips": ["slide_left", "slide_right"], "input": "dash", "travel": "side", "distance": 3, "cooldown": 2.5 },
+    { "name": "攻擊", "clips": ["swing_left", "swing_right"], "input": "attack" }
+  ]
+}
+```
+
+| 欄位 | 意思 |
+|---|---|
+| `idle`、`forward` | 站著、往前走的動作，一定要有。往後走是把 `forward` 倒著播 |
+| `side` | 往自己的左邊走的動作，往右就倒著播。不寫就用 `forward` |
+| `speed` | 全速每秒走幾公尺。不寫就照模型的大小估 |
+| `forward_pace`、`side_pace` | 這個走路動作照原速播，等於每秒走幾公尺。走得比較快時會跟著播快一點，最多 3 倍，腳才不會滑。不寫就當成全速剛好是原速 |
+| `face` | `move` 面向走的方向（不寫就是這個），`mouse` 面向滑鼠指的地方（手把用右搖桿） |
+| `buttons` | 一個操作一筆。`clips` 寫兩個就每按一次換一個；`input` 是遊戲 `project.godot` 裡的按鍵動作名稱，遊戲還沒有就自動安排一個 |
+| `key` | 不用遊戲的按鍵，自己選一個：`left`（滑鼠左鍵）、`space`、`e`、`q`、`f`、`c` |
+| `travel`、`distance` | 做這個動作時身體移動幾公尺：`forward` 往前、`steer` 往走的方向、`side` 往左或右（`clips` 第一個是往左，第二個是往右）。`distance` 不寫就是模型最長邊的 1.5 倍 |
+| `cooldown` | 隔幾秒才能再按一次。不寫就沒有限制 |
+
+走路的按鍵用遊戲的 `move_left`、`move_right`、`move_up`、`move_down`，瞄準用 `aim_left` 那四個；遊戲沒有就用 WASD、方向鍵和手把的搖桿。模型裡沒有的動作會略過；`idle`、`forward` 沒有的話，檢視器會說明原因，改成選動作播放。
+
+### 動作的檢查
 
 程式逐格量（每秒 30 格）的項目和容許值。不寫就照「模型最長的一邊 × 比例」；要改寫在 `checks.motion`，單位公尺，只有你能改：
 

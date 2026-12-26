@@ -30,6 +30,11 @@ var person_seen := 0.0             # 現在有多清楚：擋到模型時會變�
 var person_back := 0.0             # 打開時為了讓人整個入鏡拉遠了，關掉時回到這個距離
 var front: Node3D                  # 地上標「正面」的箭頭
 var hud: CanvasLayer
+var moves: Node                    # 選動作播放、像遊戲那樣操作（moves.gd）；模型沒有動作就是 null
+var start_box: AABB                # 給人看時：模型一開始的範圍。走動、播動作時鏡頭照這個算，才不會晃
+var front_home: Transform3D
+var floors: Array[MeshInstance3D] = []      # 給人看的兩種畫面的地板
+var track: MeshInstance3D          # 展示畫面操作時才看得到的淡淡格線，不然看不出有在走
 var show_stage: Node3D             # 展示畫面的太陽和地面；只有給人看時才建
 var show_env: Environment
 var sun: DirectionalLight3D
@@ -70,12 +75,17 @@ func _ready() -> void:
 		home[n] = n.transform
 	if not args.has("out"):
 		interactive = true
+		start_box = _aabb()
 		add_child(camera)
 		camera.fov = 40
 		orbit_dist = maxf(_aabb().get_longest_axis_size() * 2.4, 0.2)
 		camera.far = maxf(4000.0, orbit_dist * 20.0)
 		_build_show(float(spec.get("ground_y", 0.0)))
 		_build_look(float(spec.get("ground_y", 0.0)))
+		if player:
+			moves = load("res://moves.gd").new()
+			add_child(moves)
+			moves.setup(self, float(spec.get("ground_y", 0.0)))
 		hud = load("res://hud.gd").new()
 		add_child(hud)
 		hud.setup(self)
@@ -127,21 +137,35 @@ func _ready() -> void:
 
 func _process(_d: float) -> void:
 	if interactive:
-		var c := _aabb().get_center()
+		var gone: Transform3D = model.global_transform * home[model].affine_inverse()      # 從一開始的地方走到哪裡、轉到哪裡
+		var c: Vector3 = start_box.get_center() + model.position - home[model].origin
 		var dir := Vector3(cos(orbit.x) * cos(orbit.y), sin(orbit.y), sin(orbit.x) * cos(orbit.y))
 		camera.look_at_from_position(c + dir * orbit_dist, c)
-		sun.directional_shadow_max_distance = orbit_dist + _aabb().size.length() * 2.0
+		# 左邊有動作面板時，模型往右讓一點，不會被蓋住
+		camera.h_offset = -hud.covered() / 2.0 / get_viewport().get_visible_rect().size.y * 2.0 * tan(deg_to_rad(camera.fov / 2.0)) * orbit_dist
+		sun.directional_shadow_max_distance = orbit_dist + start_box.size.length() * 2.0
 		lamps.rotation.y = PI / 2.0 - orbit.x
 		(lamps.get_child(0) as DirectionalLight3D).directional_shadow_max_distance = sun.directional_shadow_max_distance
 		_place_person(c)
+		front.global_transform = gone * front_home
+		for m: MeshInstance3D in floors:                      # 地板跟著模型走，格線留在原地
+			m.position.x = c.x
+			m.position.z = c.z
+			m.mesh.material.set_shader_parameter("center", _flat(c))
+		track.visible = moves != null and moves.playing
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not interactive:          # 截圖時不理鍵盤和滑鼠：你剛好在打字，才不會被誤判沒過
+		return
+	if moves and moves.handle(e):
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB:
 		_show(not show_stage.visible)
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_H and look_stage.visible:
 		_toggle_person()
+	if e is InputEventKey and e.pressed and e.keycode == KEY_R and moves and moves.playing:
+		moves.back()
+		return
 	if e is InputEventKey and e.pressed and e.keycode in [KEY_LEFT, KEY_RIGHT]:
 		_turn_sun(Vector2(-0.1 if e.keycode == KEY_LEFT else 0.1, 0))
 	if e is InputEventKey and e.pressed and show_stage.visible and e.keycode in [KEY_UP, KEY_DOWN, KEY_R]:
@@ -153,13 +177,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		save.set_value("show", "brightness", brightness)
 		save.save(settings_file)
 		_show(true)
-	if e is InputEventKey and e.pressed and player:
-		var n: int = e.keycode - KEY_0
-		if n == 0:
-			_rest()
-		elif n > 0 and n <= player.get_animation_list().size():
-			player.play(player.get_animation_list()[n - 1])
-	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+	var left_free: bool = moves == null or not moves.uses_mouse(MOUSE_BUTTON_LEFT)      # 左鍵是遊戲的動作時，改用右鍵轉視角
+	if e is InputEventMouseMotion and e.button_mask & (MOUSE_BUTTON_MASK_LEFT if left_free else MOUSE_BUTTON_MASK_RIGHT):
 		orbit += Vector2(e.relative.x, e.relative.y) * 0.01
 		orbit.y = clampf(orbit.y, -1.5, 1.5)
 	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
@@ -694,6 +713,12 @@ func _build_show(ground_y: float) -> void:
 	var ground := _floor("ground", reach * 2.0, {"color": GROUND, "center": _flat(b.get_center()), "reach": reach})
 	ground.position.y = minf(ground_y, b.position.y) - b.get_longest_axis_size() * 0.001      # 低一點點，模型的底面才不會跟地面閃爍；中心在原點的模型不會有一半埋在地下
 	show_stage.add_child(ground)
+	floors.append(ground)
+	track = _floor("floor", reach, {"cell": pow(10.0, floorf(log(b.get_longest_axis_size() * 1.12) / log(10.0))), "center": _flat(b.get_center()), "reach": reach * 0.4, "line_color": Color.WHITE, "x_color": Color.WHITE, "z_color": Color.WHITE})
+	track.position.y = ground.position.y + b.get_longest_axis_size() * 0.0004
+	track.mesh.material.render_priority = 1
+	show_stage.add_child(track)
+	floors.append(track)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.05
@@ -755,6 +780,7 @@ func _build_look(ground_y: float) -> void:
 	grid.position = Vector3(center.x, y + big * 0.0004, center.y)
 	look_stage.add_child(shade)
 	look_stage.add_child(grid)
+	floors.append_array([shade, grid])
 	look_stage.add_child(lamps)
 	# 主燈在你的左上方，有影子；補光在右邊；背後一盞勾出邊緣，深色的模型才不會跟背景黏在一起
 	for lamp: Array in [[Vector3(-48, -38, 0), Color(1.0, 0.975, 0.94), 0.62], [Vector3(-18, 55, 0), Color(0.82, 0.9, 1.0), 0.14], [Vector3(-30, 165, 0), Color(0.86, 0.93, 1.0), 0.3]]:
@@ -794,6 +820,7 @@ func _build_look(ground_y: float) -> void:
 	arrow.mesh = shape
 	arrow.material_override = mat
 	front.add_child(arrow)
+	front_home = front.transform
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.9, PERSON)
 	quad.material = _material("person", {})
@@ -828,7 +855,7 @@ func _floor(shader: String, size: float, values: Dictionary) -> MeshInstance3D:
 
 ## 鏡頭要離多遠，比大小的人才會整個入鏡
 func _person_room() -> float:
-	return (person.position.y + PERSON / 2.0 - _aabb().get_center().y) / tan(deg_to_rad(camera.fov / 2.0)) * 1.25
+	return (person.position.y + PERSON / 2.0 - start_box.get_center().y) / tan(deg_to_rad(camera.fov / 2.0)) * 1.25
 
 func _toggle_person() -> void:
 	person_on = not person_on

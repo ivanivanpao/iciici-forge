@@ -358,7 +358,9 @@ dialog h2{font-size:22px;margin-bottom:16px}
 dialog .row{margin-top:14px}
 dialog .form{align-items:baseline}
 #n-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
-#dlg-new{width:min(612px,92vw)}#dlg-imp{width:min(652px,92vw)}#dlg-proj{width:min(474px,92vw)}#dlg-clips{width:min(640px,92vw)}
+#dlg-new{width:min(612px,92vw)}#dlg-imp{width:min(652px,92vw)}#dlg-proj{width:min(474px,92vw)}#dlg-clips{width:min(640px,92vw)}#dlg-ctl{width:min(620px,94vw)}
+.ask{display:flex;flex-direction:column;gap:6px;align-self:stretch;padding:12px 14px;border:1px solid var(--line);background:var(--bg)}.ask label{white-space:nowrap}.ask .keys{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin:4px 0;padding-left:26px}.ask kbd{font:inherit;font-size:13px;padding:1px 7px;border:1px solid var(--line);border-bottom-width:2px}
+.ctl-row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}.ctl-row label{flex:1 1 150px;min-width:0;font-size:13px;color:var(--muted)}.ctl-row :is(input,select){width:100%;margin-top:3px}.ctl-item{border-top:1px solid var(--line);padding:4px 0 8px}
 #zoom{padding:0;background:#000}
 #zoom img{max-width:88vw;max-height:84vh;display:block}
 @media (prefers-reduced-motion:reduce){section.on,dialog[open]{animation:none}.mcard:hover,#nav button:hover svg{transform:none}}
@@ -684,6 +686,12 @@ addEventListener('keydown', e => {
   <div id="k-list" style="max-width:580px"></div>
   <p class="help">沒有勾的會從 source.blend 拿掉，spec.json 的 contract.animations 也會改成這幾個。現在的 source.blend 會搬到 _old 資料夾，不會刪除；想把拿掉的動作加回來，要重新匯入原本的檔案。改了之後要重新通過檢查才能發布。</p>
   <div class="row"><button class="b p" id="k-go" onclick="keepClips()">只留勾選的</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
+</dialog>
+<dialog id="dlg-ctl">
+  <h2 id="ctl-title"></h2>
+  <p class="help">只是在檢視器裡試，不會改到模型和遊戲。</p>
+  <div id="ctl-form"></div>
+  <div class="row" style="margin-top:14px"><button class="b p" onclick="keepControls()">存檔</button><button class="b" onclick="this.closest('dialog').close()">取消</button></div>
 </dialog>
 <dialog id="dlg-find" style="width:min(1080px,94vw)">
   <h2>找現成的模型</h2>
@@ -1159,7 +1167,7 @@ function drawModelHead(m) {
         <label class="help"><input type="checkbox" id="m-dry"> ${T('乾跑（不呼叫 AI，只測流程，不能發布）')}</label>
         <div class="push"><button class="b p" onclick="runModel()">${m.source === 'manual' ? T('檢查模型') : T('開始做模型')}</button></div></div>
       <div class="card"><div class="step-h"><span class="step-n">2</span><h3>${T('自己看')}</h3></div>
-        <div class="stack"><button class="b" onclick="openLab()">${T('開檢視器視窗（可拖曳旋轉）')}</button><p class="help" style="margin:0">${T('先看到展示畫面（天空、陽光、影子），按 Tab 換成檢查畫面（格線、尺寸、哪邊是正面）。')}</p>
+        <div class="stack">${controlsBox(m)}<button class="b" onclick="openLab()">${asksPlayer(m) ? T('打開檢視器試試看') : T('開檢視器視窗（可拖曳旋轉）')}</button><p class="help" style="margin:0">${T('先看到展示畫面（天空、陽光、影子），按 Tab 換成檢查畫面（格線、尺寸、哪邊是正面）。')}</p>
           ${m.run ? `<button class="b" data-run="model-${esc(m.name)}-${esc(m.run.run_id)}" onclick="openRun(this.dataset.run)">${T('看最近一次的截圖與審查意見')}</button>` : ''}</div></div>
       <div class="card"><div class="step-h"><span class="step-n">3</span><h3>${T('滿意就發布')}</h3></div>
         <p class="help">${T('發布條件：最近一次製作通過、不是乾跑、通過後來源檔、規格、驗收清單、參考圖都沒被改過')}</p>
@@ -1394,6 +1402,90 @@ async function openClips() {
     const r = await api('/api/import/clips', {again: true, name}); if ($('dlg-clips').dataset.name !== name) return;
     clipBoxes($('k-list'), r); $('k-now').textContent = T`模型 ${name} 現在的檔案：`; $('k-go').disabled = !Object.keys(r.clips).length;
   } catch (e) { $('dlg-clips').close(); alert(e.message); }
+}
+// ---------- 檢視器裡怎麼試這個模型（models/<名稱>/controls.json）----------
+let CTL = null;                  // 正在改的內容。這裡沒有列出來的欄位照原樣留著
+const SPARE = () => [['left', T('左鍵')], ['space', T('空白鍵')], ['e', 'E'], ['q', 'Q'], ['f', 'F'], ['c', 'C']];      // 可以自己選的按鍵；沒選的照這個順序補（跟 moves.gd 的 SPARE 一樣）
+const MOVES = () => [[/dash|slide|dodge|roll|evade/i, T('衝刺')], [/attack|swing|slash|punch|kick|strike|shoot|hit|bite/i, T('攻擊')], [/jump|hop/i, T('跳')], [/interact|pick|grab|use/i, T('互動')]];
+// 照動作的名稱先配好。猜不出來的留空，再問
+function guessControls(clips) {
+  const has = (...words) => words.map(w => clips.find(c => c.toLowerCase() === w) || clips.find(c => c.toLowerCase().includes(w))).find(Boolean) || '';
+  const idle = has('idle', 'stand'), forward = has('walk_forward', 'walk', 'run', 'move'), side = has('strafe', 'walk_left', 'walk_side') || (/^walk_forward$/i.test(forward) ? clips.find(c => /^walk$/i.test(c)) || '' : '');
+  const rows = {}, kind = n => MOVES().findIndex(([re]) => re.test(n)), acts = OV.game_input.actions.map(x => x.name), used = new Set();
+  for (const c of clips.filter(c => !/idle|stand|walk|run|move|strafe|^(death|die|dead|hit|hurt)/i.test(c))) (rows[c.replace(/([_-]?(left|right|\d+)|[_-][lr])$/i, '')] ||= []).push(c);      // swing_left、swing_right 是同一招
+  const list = Object.entries(rows).map(([n, c]) => ({n, c: c.slice(0, 2), k: kind(n)})).sort((x, y) => (x.k < 0) - (y.k < 0)).slice(0, 6);
+  return {player: false, idle, forward, side, face: OV.game_input.aim ? 'mouse' : 'move', buttons: list.map(({n, c, k}) => {
+    const input = acts.find(x => !used.has(x) && (x === n || k >= 0 && kind(x) === k)) || ''; used.add(input);
+    const alone = list.filter(x => x.k === k).length === 1;
+    return {name: k >= 0 && alone ? MOVES()[k][1] : n, clips: c, input, ...(k === 0 ? {travel: c.length > 1 ? 'side' : 'steer'} : {})};
+  })};
+}
+// 每一招實際會用哪個鍵：遊戲設定的 → 你選的 → 還沒用掉的照順序補
+function controlKeys(d) {
+  const act = b => OV.game_input.actions.find(x => x.name === b.input), taken = new Set(d.buttons.flatMap(b => act(b) ? act(b).taken : b.key ? [SPARE().findIndex(x => x[0] === b.key)] : []));
+  const rest = SPARE().filter((_, i) => !taken.has(i));
+  return d.buttons.map(b => { if (act(b)) return T(act(b).label); const mine = SPARE().find(x => x[0] === b.key) || rest.shift(); return mine ? mine[1] : ''; });
+}
+const myControls = m => { const c = m.controls && Object.keys(m.controls).length ? JSON.parse(JSON.stringify(m.controls)) : guessControls(m.clips); if (!Array.isArray(c.buttons)) c.buttons = []; return c; };
+const canPlay = (m, d) => m.clips.includes(d.idle) && m.clips.includes(d.forward);
+// 動作做好了、看起來像會走路的才問；門、箱子這種只會播放動作
+const asksPlayer = m => m.clips.length > 0 && (!!m.controls || m.character || !!guessControls(m.clips).forward);
+function controlsBox(m) {
+  if (!m.clips.length) return '';
+  if (!asksPlayer(m)) return `<p class="help" style="margin:0">${T('這個模型有動作，打開後在畫面左邊點選播放。')}</p>`;
+  const d = myControls(m), on = d.player === true && canPlay(m, d), keys = on ? controlKeys(d) : [];
+  return `<div class="ask"><b>${T('這是玩家控制的角色嗎？')}</b>
+      <label><input type="radio" name="ctl-who" ${on ? 'checked' : ''} onchange="setPlayer(true)"> ${T('是，我要操作看看')}</label>
+      <label><input type="radio" name="ctl-who" ${on ? '' : 'checked'} onchange="setPlayer(false)"> ${T('不是，播放動作就好')}</label>
+      ${on ? `<div class="keys"><span><kbd>${esc(T(OV.game_input.move))}</kbd> ${T('走路')}</span>${d.buttons.map((b, i) => keys[i] ? `<span><kbd>${esc(keys[i])}</kbd> ${esc(b.name || b.clips[0])}</span>` : '').join('')}<a href="#" onclick="openControls();return false">${T('改按鍵')}</a></div>` : ''}
+      <p class="help" style="margin:0">${T('只是在檢視器裡試，不會改到模型和遊戲。')}</p></div>`;
+}
+async function setPlayer(on) {
+  const m = OV.models.find(x => x.name === CUR_MODEL), d = myControls(m); d.player = on;
+  if (on && !canPlay(m, d)) { drawModelHead(m); return openControls(d); }      // 猜不出來的才問；沒存就維持原樣
+  if (await saveControls(m.name, d)) loadOverview();
+}
+async function saveControls(name, d) {
+  try { await api('/api/file', {path: `models/${name}/controls.json`, content: JSON.stringify(d, null, 2) + '\n'}); return true; } catch (e) { alert(e.message); return false; }
+}
+function openControls(d) {
+  const m = OV.models.find(x => x.name === CUR_MODEL);
+  CTL = {name: m.name, clips: m.clips, data: d || myControls(m)}; CTL.data.player = true;
+  CTL.ask = !canPlay(m, CTL.data); drawControls(); $('dlg-ctl').showModal();
+}
+function drawControls() {
+  const d = CTL.data, keys = controlKeys(d), opt = (list, v) => list.map(([val, text]) => `<option value="${esc(val)}" ${val === (v || '') ? 'selected' : ''}>${esc(text)}</option>`).join('');
+  const clips = CTL.clips.map(c => [c, c]), pick = (k, v, none, list = clips) => `<select data-k="${k}">${opt(none === null ? list : [['', none], ...list], v)}</select>`;
+  const num = (k, v) => `<input type="number" data-k="${k}" min="0" step="any" value="${esc(v ?? '')}" placeholder="${T('自動')}">`;
+  const press = (b, i) => pick('press', b.input ? 'game:' + b.input : b.key ? 'key:' + b.key : '', keys[i] && !b.input && !b.key ? T`自動（${keys[i]}）` : T('自動'), [...OV.game_input.actions.map(x => ['game:' + x.name, T`${T(x.label)}（遊戲的 ${x.name}）`]), ...SPARE().map(([k, text]) => ['key:' + k, text])]);
+  $('ctl-title').textContent = CTL.ask ? T('哪個是站著、哪個是走路？') : T('改按鍵');
+  $('ctl-form').innerHTML = `${CTL.ask ? `<div class="notice">${T('從動作的名稱看不出來，請選一下。其他的會自動配好按鍵。')}</div>` : ''}
+    <div class="ctl-row" data-main><label>${T('站著不動時播')}${pick('idle', d.idle, T('（請選）'))}</label><label>${T('走路時播')}${pick('forward', d.forward, T('（請選）'))}</label></div>
+    <div ${CTL.ask ? 'hidden' : ''}><div id="ctl-rows">${d.buttons.map((b, i) => `<div class="ctl-item" data-i="${i}"><div class="ctl-row"><label>${T('按這個鍵')}${press(b, i)}</label><label>${T('做這個動作')}${pick('a', (b.clips || [])[0], T('（請選）'))}</label><button class="b" onclick="readControls();CTL.data.buttons.splice(${i},1);drawControls()">${T('拿掉')}</button></div>
+      <details><summary class="muted">${T('更多')}</summary><div class="ctl-row"><label>${T('顯示的名稱')}<input type="text" data-k="name" maxlength="20" value="${esc(b.name || '')}"></label><label>${T('下一次換成')}${pick('b', (b.clips || [])[1], T('同一個動作'))}</label>
+        <label>${T('身體會移動嗎')}${pick('travel', b.travel, T('不會'), [['forward', T('往前')], ['side', T('往左或右')], ['steer', T('往走的方向')]])}</label><label>${T('移動幾公尺')}${num('distance', b.distance)}</label></div></details></div>`).join('')}</div>
+    <button class="b" onclick="readControls();CTL.data.buttons.push({name:'',clips:[]});drawControls()">${T('再加一個按鍵')}</button>
+    <details style="margin-top:12px" data-more><summary class="muted">${T('走路的細節')}</summary><div class="ctl-row"><label>${T('往左右走時播')}${pick('side', d.side, T('跟往前走一樣'))}</label><label>${T('每秒走幾公尺')}${num('speed', d.speed)}</label><label>${T('面向哪裡')}${pick('face', d.face || 'move', null, [['move', T('走的方向')], ['mouse', T('滑鼠指的地方')]])}</label></div></details></div>`;
+}
+function readControls() {
+  const get = (row, o, keys) => { for (const k of keys) { const e = row.querySelector(`[data-k=${k}]`), v = e.value.trim(); if (v === '') delete o[k]; else o[k] = e.type === 'number' ? Number(v) : v; } };
+  const d = CTL.data; get($('ctl-form'), d, ['idle', 'forward', 'side', 'speed', 'face']);
+  for (const row of $('ctl-rows').children) {
+    const b = d.buttons[row.dataset.i], [from, what] = row.querySelector('[data-k=press]').value.split(':'); get(row, b, ['name', 'travel', 'distance']);
+    delete b.input; delete b.key; if (what) b[from === 'game' ? 'input' : 'key'] = what;
+    b.clips = ['a', 'b'].map(k => row.querySelector(`[data-k=${k}]`).value).filter(Boolean);
+  }
+  return d;
+}
+async function keepControls() {
+  const d = readControls(), walk = [d.idle, d.forward];
+  if (CTL.ask) d.buttons = d.buttons.map(b => ({...b, clips: b.clips.filter(c => !walk.includes(c))})).filter(b => b.clips.length);      // 剛選成站著、走路的，不用再配按鍵
+  const keys = controlKeys(d);
+  if (!(d.idle && d.forward)) return alert(T('請先選站著和走路的動作'));
+  if (d.buttons.some(b => !b.clips.length)) return alert(T('有一個按鍵還沒選動作。選一個，或按「拿掉」'));
+  if (new Set(keys.filter(Boolean)).size < keys.filter(Boolean).length) return alert(T('有兩個動作用了同一個鍵，請改掉一個'));
+  for (const b of d.buttons) if (!b.name) b.name = b.clips[0];
+  if (await saveControls(CTL.name, d)) { $('dlg-ctl').close(); loadOverview(); }
 }
 async function keepClips() {
   const clips = clipPick($('k-list')); if (clips === null) return;

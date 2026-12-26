@@ -268,7 +268,14 @@ The viewer has two views. Press **Tab** to switch:
 
 The screenshots the AI reviews have a different look: light gray background, red, green and blue axes, and a gray block figure. That look is fixed and does not follow the viewer.
 
-Switch views with the buttons in the top left corner or Tab. Drag with the left button to turn, use the wheel to zoom, and press number keys to play animations (0 stops). In the display view you can also move the sun by dragging with the right button (left and right for direction, up and down for height) or with ← →. ↑ ↓ changes the brightness (30% to 200%) and R resets both. The brightness is remembered. It only affects the display view, not the inspection view, the review screenshots or the game.
+Switch views with the buttons in the top left corner or Tab. Drag with the left button to turn, and use the wheel to zoom. In the display view you can also move the sun by dragging with the right button (left and right for direction, up and down for height) or with ← →. ↑ ↓ changes the brightness (30% to 200%) and R resets both. The brightness is remembered. It only affects the display view, not the inspection view, the review screenshots or the game.
+
+If the model has animations, both views also have a panel on the left:
+
+- **Animations**: click one to play it, or press 1 to 9. 0 is the rest pose. Space pauses, L turns looping on or off, - and + change the speed (0.1 to 3 times), and dragging the progress bar stops at any frame.
+- **Play**: only for characters the player controls, and shown first when the viewer opens. The keys for walking and moves follow the settings in the game folder and are listed on the panel. A connected gamepad works too. If the left button is one of the moves, drag with the right button to turn the view. R goes back to the start.
+
+You decide whether the player controls a character. Once the animations are made, the “Look at it yourself” box on the model's page asks “Does the player control this character?”. The answer is “No” until you change it, and then you can only pick animations to play. If you choose “Yes”, the tool sets up the keys from the names of the animations and lists them. Press “Change the keys” to change them. It only asks you which animation is standing and which is walking if the names don't say. Models that don't walk, such as a door, don't get the question. The settings are saved in `models/<name>/controls.json`. Only the viewer reads them, so changing them needs no new check and doesn't affect the release. The format is under “Characters the player controls” in [conventions.md](conventions.md).
 
 `release` checks that the latest run passed, that it wasn't a dry run, and that nothing has changed since: the source file (build_model.py or source.blend, plus motion.py or motion.blend if it moves), spec.json, spec.md, the checklists (the model's own and `checks/model-checklist.md`), the files used from `inputs/`, and the reference pictures (adding or removing one counts too). If anything differs, it refuses and lists the files. If you change the spec after it passed, the model has to go through again.
 

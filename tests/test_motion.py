@@ -1,6 +1,7 @@
 """骨架、動畫、檢查動作：每一項故意做壞都要被擋，方塊人和門要能從製作走到遊戲裡播放。需要 GODOT、BLENDER、GUT_DIR"""
 from common import *
 
+import math
 O = load_orch()
 import model_steps as MS
 FIX = REAL / 'tests' / 'fixtures' / 'models'
@@ -142,6 +143,26 @@ def press(name, *args):
         return r, json.loads((out / 'lab.json').read_text('utf-8')) if (out / 'lab.json').exists() else {}
 (quiet, a), (typed, b) = press('no'), press('yes', '-s', 'res://press.gd')
 check('關卡：檢查動作的截圖途中按到鍵盤，不會出錯，量到的動作也一樣', quiet['ok'] and typed['ok'] and a['clips'] == b['clips'], (typed['errors'], a.get('clips'), b.get('clips')))
+
+# 檢視器裡的動作：選動作播放，和像遊戲那樣操作（鍵盤用遊戲的設定，手把用假的訊號）
+see = TMP / 'moves'; see.mkdir()
+with MG.Lab(out_ / 'model.glb') as lab:
+    shutil.copy(REAL / 'tests' / 'fixtures' / 'moves_probe.gd', lab / 'probe.gd')
+    run_godot(lab, ['--import'], see / 'import.log')
+    r = run_godot(lab, ['--resolution', '900x700', '-s', 'res://probe.gd', '--', f"--spec={TMP / 'press-no' / 'spec.json'}", f'--shots={see}'], see / 'probe.log', 'PROBE_OK', window=True)
+P = json.loads((see / 'probe.json').read_text('utf-8')) if (see / 'probe.json').exists() else {}
+def probe(name, test):
+    try: good = r['ok'] and test()
+    except (KeyError, IndexError, TypeError): good = False
+    check(name, good, (r['errors'], P))
+probe('檢視器：會動的模型列出全部動作，沒有標明玩家操作就只有選動作；打開是靜止姿勢', lambda: P['list']['clips'] == ['idle', 'walk', 'wave'] and not P['list']['ready'] and not P['list']['why'] and P['list']['clip'] == '')
+probe('檢視器：選了動作會播；暫停就停住，調慢會變慢；開著循環會從頭再來，關掉就停在最後', lambda: P['walk']['clip'] == 'walk' and P['walk']['pose'] != P['list']['pose'] and abs(P['walk']['at'] - .3) < .001 and P['paused']['at'] == P['walk']['at']
+      and P['paused']['pose'] == P['walk']['pose'] and abs(P['slow']['at'] - .3 - .3 * .75) < .001 and P['looped']['at'] < P['looped']['length'] and P['ended']['at'] == P['ended']['length'] and P['rest']['pose'] == P['list']['pose'])
+probe('檢視器：controls.json 壞掉，或少了站著、往前走的動作：說明原因，照樣可以選動作', lambda: '格式不對' in P['broken']['why'] and '還不能像遊戲那樣操作' in P['missing']['why'] and not (P['broken']['ready'] or P['missing']['ready']) and P['missing']['clips'] == P['list']['clips'])
+probe('檢視器：玩家操作的角色，按方向鍵會走、面向走的方向、播走路；放開會停', lambda: P['start']['playing'] and P['start']['position'] == [0, 0, 0] and P['up']['position'][2] < -.3 and abs(P['up']['position'][0]) < .01 and abs(abs(P['up']['facing']) - 3.14159) < .1 and P['up']['walk'] > .9
+      and P['stop']['walk'] < .1 and P['stop']['position'] == P['stop2']['position'])
+probe('檢視器：招式用遊戲設定的按鍵、你選的鍵，其他自動安排；會播動作、照設定移動；冷卻中再按沒有用；模型沒有的動作不會列出來', lambda: P['start']['buttons'] == [['揮手', ['K']], ['指定', ['左鍵']], ['自動', ['空白鍵']]] and P['wave']['busy'] > 0 and P['waved']['busy'] == 0 and abs(math.dist(P['waved']['position'], P['stop2']['position']) - 2) < .1 and P['again']['busy'] == 0)
+probe('檢視器：手把的搖桿和按鈕也能操作；R 回到原位；換回選動作，模型也回到原位', lambda: P['pad']['position'][0] > .3 and P['padwave']['busy'] > 0 and P['back']['position'] == [0, 0, 0] and not P['listed']['playing'] and P['listed']['position'] == [0, 0, 0])
 
 # ---------- 兩段流程：動作沒過只重做動作 ----------
 dev = TMP / 'dev'
