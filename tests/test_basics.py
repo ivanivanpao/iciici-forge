@@ -90,11 +90,14 @@ check('新專案有基本功檢查，設定會執行它', rc == 0 and (P / 'chec
 # ---------- 整個範本真的跑一次：單元測試、手把操作選單、中英文截圖 ----------
 extra = TMP / 'extra.json'; extra.write_text(json.dumps([f'"{PY}" "{P / "checks" / f}"' for f in ('arch_check.py', 'basics_check.py')]), 'utf-8')
 (D / 'test/scenarios/open_menu.gd').write_text('extends RefCounted\nfunc run(t) -> void:\n\tt.scene().get_node("Pause").set_paused(true)\n\tawait t.frames(5)\n\tt.check(tr_ok(), "語言不對：" + TranslationServer.get_locale())\n\nfunc tr_ok() -> bool:\n\treturn TranslationServer.translate("MENU_QUIT") in ["離開遊戲", "Quit game"]\n', 'utf-8')
-(D / 'shots.json').write_text(json.dumps({'shots': [{'name': 'zh', 'scenario': 'open_menu', 'describe': 'x'}, {'name': 'en', 'scenario': 'open_menu', 'language': 'en', 'describe': 'x'}]}), 'utf-8')
+# 情境測試沒有視窗，切不了；截圖那一輪才有，所以也排進截圖清單
+(D / 'test/scenarios/menu_fullscreen.gd').write_text('extends RefCounted\nfunc run(t) -> void:\n\tvar w: Window = t.get_window()\n\tvar b: Button = t.scene().get_node("PauseMenu").get_node("%Fullscreen")\n\tt.scene().get_node("Pause").set_paused(true)\n\tt.check(b.is_visible_in_tree(), "選單上看不到按鈕")\n'
+    '\tif DisplayServer.get_name() == "headless":\n\t\treturn\n\tfor full: bool in [true, false]:\n\t\tb.pressed.emit()\n\t\tawait t.frames(30)\n\t\tt.check((w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN) == full, "視窗沒有切換")\n\t\tt.check(b.text == ("MENU_WINDOWED" if full else "MENU_FULLSCREEN"), "按鈕的字不對：" + b.text)\n', 'utf-8')
+(D / 'shots.json').write_text(json.dumps({'shots': [{'name': 'zh', 'scenario': 'open_menu', 'describe': 'x'}, {'name': 'en', 'scenario': 'open_menu', 'language': 'en', 'describe': 'x'}, {'name': 'full', 'scenario': 'menu_fullscreen', 'describe': 'x'}]}), 'utf-8')
 user = Path(os.environ['APPDATA']) / 'Godot' / 'app_userdata' / 'fresh'
 r = subprocess.run([PY, str(SB / 'gates/game_gate.py'), '--game', str(D), '--out', str(TMP / 'out'), '--models', 'placeholder', '--viewport', '640x360', '--extra', str(extra)], capture_output=True, env=ENV, timeout=600)
 res = json.loads((TMP / 'out/gate-result.json').read_text('utf-8'))
-check('新專案什麼都還沒改，全部檢查都過', res['ok'] and len(res['shots']) == 2 and any(s['name'] == '情境 pause_menu' for s in res['steps']), res)
+check('新專案什麼都還沒改，全部檢查都過', res['ok'] and len(res['shots']) == 3 and any(s['name'] == '情境 pause_menu' for s in res['steps']), res)
 check('單元測試真的跑了語言、存檔、按鍵三組', all(f'test_{x}.gd' in (TMP / 'out/unit.log').read_text('utf-8') for x in ('language', 'save_file', 'controls')))
 a, b = png_pixels(TMP / 'out/zh.png'), png_pixels(TMP / 'out/en.png')
 check('截圖可以指定語言：中文和英文的選單畫出來不一樣', a[:2] == b[:2] == (640, 360) and a[2] != b[2])

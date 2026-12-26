@@ -1,5 +1,5 @@
 extends Node
-## 全螢幕和視窗的切換：F11 切換、Esc 離開全螢幕、按最大化也直接變成全螢幕（不會留下 Windows 的標題列）。
+## 全螢幕和視窗的切換：F11 切換、按最大化也直接變成全螢幕（不會留下 Windows 的標題列）。
 ## 介面要顯示現在的狀態，就聽 switched；要做切換按鈕，就呼叫 toggle()。
 
 signal switched(full: bool)                   # 視窗狀態可能變了；full 是現在是不是全螢幕
@@ -44,8 +44,6 @@ func refresh() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("fullscreen"):
 		toggle()
-	elif event is InputEventKey and event.is_action_pressed("ui_cancel"):      # 只認鍵盤的 Esc：手把的取消鍵（B）玩的時候常用，不能一按就離開全螢幕
-		leave()
 
 # 下面三個是唯一碰到真正視窗的地方；單元測試沒有視窗，會換成假的
 

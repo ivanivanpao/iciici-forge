@@ -56,7 +56,7 @@ TASK.md 的標題是「這次只做這一個任務」時才適用；不是就略
 
 **按鍵**：用動作名稱（`Input.is_action_pressed("jump")`、`Input.get_vector("move_left", "move_right", "move_up", "move_down")`），不直接讀某個鍵。
 - 新的動作在 `project.godot` 同時綁鍵盤（或滑鼠）和手把（`InputEventJoypadButton`、`InputEventJoypadMotion`），照現有的寫法。確認、取消用 `ui_accept`、`ui_cancel`。
-- 新的選單照 `ui/pause_menu.gd`：打開時讓一個按鈕 `grab_focus()`，按鈕之間用方向鍵走得到，`ui_cancel` 能退出。不能只有滑鼠點得到。
+- 新的選單照 `ui/pause_menu.gd`：打開時讓一個按鈕 `grab_focus()`，按鈕之間用方向鍵走得到，`ui_cancel` 能退出。不能只有滑鼠點得到。Esc 同時是取消（`ui_cancel`）和暫停（`pause`）：選單處理完 `ui_cancel` 要呼叫 `set_input_as_handled()`，不然關掉它的同一下會打開暫停選單。Esc 不離開全螢幕。
 - 提示文字不要只寫鍵盤的鍵。
 
 **存檔**：一律用 `SaveFile`（`core/save_file.gd`，用法寫在檔案開頭），不自己開檔案寫。遊戲進度照 `systems/settings.gd` 另外寫一個系統、存一個檔案；不需要存檔的遊戲不用做。

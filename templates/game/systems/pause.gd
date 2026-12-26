@@ -1,5 +1,5 @@
 extends Node
-## 暫停：按 pause（鍵盤 P、手把 Start）切換。遊戲物件會自己停下來，要在暫停時繼續動的節點把 process_mode 設成 Always。
+## 暫停：按 pause（鍵盤 Esc 或 P、手把 Start）切換。遊戲物件會自己停下來，要在暫停時繼續動的節點把 process_mode 設成 Always。
 
 signal changed(paused: bool)
 

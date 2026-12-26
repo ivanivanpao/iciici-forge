@@ -321,7 +321,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 2. 所有隨機用固定種子的亂數，否則每輪截圖不同。
 3. 模型只從 `core/models.gd` 拿：場景放 `ModelSlot` 節點並填 `model_name`，程式用 `Models.create("名稱")`。播動作用 `Models.play(節點, "walk")`，要等它播完寫 `await Models.play(節點, "wave").animation_finished`；用方塊代替時有同名、同長度的空動作。尺寸從 `Models.contracts["名稱"]` 讀，不要照方塊寫死。
 4. 每個新功能至少一個測試：單元測試 `test/unit/test_*.gd`（GUT），或情境 `test/scenarios/*.gd`。
-5. 新專案的範本已經有全螢幕（`systems/screen.gd`）：匯出的遊戲一打開就是全螢幕，F11 切換，Esc 離開，按視窗的最大化也會變成全螢幕。用編輯器執行、試玩、截圖時先是視窗。以前建立的專案不會自動加上。
+5. 新專案的範本已經有全螢幕（`systems/screen.gd`）：匯出的遊戲一打開就是全螢幕，F11 或暫停選單切換（Esc 是暫停，不離開全螢幕），按視窗的最大化也會變成全螢幕。用編輯器執行、試玩、截圖時先是視窗。以前建立的專案不會自動加上。
 6. 執行時要存檔用 `user://`，不要寫進遊戲資料夾。新專案的範本已經有多語言、手把和存檔的底子，見下面「文字、按鍵、存檔」。
 7. 原始碼照 `prompt.md` 的「程式架構」分層（`core/`、`entities/`、`systems/`、`ui/`，`main.gd` 只做組裝），由 `checks/arch_check.py` 檢查；職責混雜、複製貼上這類程式判斷不了的，交給程式審查者。不限制檔案行數。換架構時，`prompt.md` 那一節和 `arch_check.py` 開頭的 `RULES` 要一起改。
 
@@ -344,11 +344,12 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
 | 移動 `move_left`、`move_right`、`move_up`、`move_down` | WASD、方向鍵 | 左搖桿、十字鍵 |
 | 確認 `ui_accept` | Enter、空白鍵 | A |
 | 取消 `ui_cancel` | Esc | B |
-| 暫停 `pause` | P | Start |
+| 暫停 `pause` | Esc、P | Start |
 | 全螢幕 `fullscreen` | F11 | 沒有，從暫停選單切換 |
 
 - 每個動作都要綁手把，不用的寫進 `RULES` 的 `no_gamepad`。
-- 暫停選單開著時，Esc、B 是關掉選單；沒開時，Esc 照舊是離開全螢幕。
+- Esc 打開和關掉暫停選單，B 只會關掉它。Esc 不會離開全螢幕，要用 F11 或暫停選單裡的「切換成視窗」。
+- Esc 同時是取消和暫停：自己加的選單收到取消要攔下按鍵（照 `ui/pause_menu.gd`），不然關掉它的同一下會打開暫停選單。
 
 **存檔**
 

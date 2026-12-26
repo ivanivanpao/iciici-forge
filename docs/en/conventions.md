@@ -320,7 +320,7 @@ The program can't see a hand going through the body or movement that looks unnat
 2. Everything random uses a fixed seed. Otherwise the screenshots differ each round.
 3. Models only come from `core/models.gd`: put a `ModelSlot` node in a scene and fill in `model_name`, or use `Models.create("name")` in code. Play animations with `Models.play(node, "walk")`. To wait until one ends, write `await Models.play(node, "wave").animation_finished`. Blocks have empty animations with the same names and lengths. Read sizes from `Models.contracts["name"]` instead of copying them from the blocks.
 4. Every new feature needs at least one test: a unit test `test/unit/test_*.gd` (GUT) or a scenario `test/scenarios/*.gd`.
-5. The template for new projects already has full screen (`systems/screen.gd`): an exported game opens in full screen, F11 switches, Esc leaves it, and the window's maximize button enters it. It starts in a window when run from the editor, when you play it from the tool and for screenshots. Projects created earlier don't get this automatically.
+5. The template for new projects already has full screen (`systems/screen.gd`): an exported game opens in full screen, F11 or the pause menu switches (Esc pauses, it does not leave full screen), and the window's maximize button enters it. It starts in a window when run from the editor, when you play it from the tool and for screenshots. Projects created earlier don't get this automatically.
 6. To save things while the game runs, use `user://`, not the game folder. The template for new projects already has the groundwork for languages, gamepads and saving, see “Text, controls and saving” below.
 7. Code is divided into layers as described under “Code structure” in `prompt.md` (`core/`, `entities/`, `systems/`, `ui/`, with `main.gd` only putting things together). `checks/arch_check.py` checks this. What a program can't judge, such as mixed responsibilities or copied code, is left to the code reviewer. There is no limit on file length. If you change the structure, change that section of `prompt.md` and `RULES` at the top of `arch_check.py` together.
 
@@ -343,11 +343,12 @@ The template for new projects already has these, and `checks/basics_check.py` ch
 | Move `move_left`, `move_right`, `move_up`, `move_down` | WASD, arrow keys | left stick, D-pad |
 | Confirm `ui_accept` | Enter, Space | A |
 | Cancel `ui_cancel` | Esc | B |
-| Pause `pause` | P | Start |
+| Pause `pause` | Esc, P | Start |
 | Full screen `fullscreen` | F11 | none, use the pause menu |
 
 - Every action needs a gamepad button. List the ones that don't under `no_gamepad` in `RULES`.
-- While the pause menu is open, Esc and B close it. Otherwise Esc leaves full screen, as before.
+- Esc opens and closes the pause menu, B only closes it. Esc does not leave full screen. Use F11 or “Switch to window” in the pause menu.
+- Esc is both cancel and pause. A menu you add must mark the cancel event as handled (see `ui/pause_menu.gd`), or the press that closes it also opens the pause menu.
 
 **Saving**
 

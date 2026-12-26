@@ -9,8 +9,8 @@ Visual style: 【for example: low-poly, soft light, distant fog.】
 - Technology: Godot 4.8 standard version, GDScript. No C#, no other add-ons.
 - Only models released from the model workshop and only sounds from the sound list may be used. Other assets (images): 【no outside files / allowed, with source and license noted】.
 - All random numbers use a fixed seed. The same seed must create the same world.
-- Fullscreen is already done (systems/screen.gd): the exported game opens in fullscreen, F11 (input action fullscreen) switches, Esc leaves fullscreen. If Esc also has to do something else (such as a pause menu), the player must still be able to leave fullscreen.
-- Input actions: the template already has moving (move_left, move_right, move_up, move_down), confirm (ui_accept), cancel (ui_cancel) and pause (pause). Others: 【for example: jump = Space, gamepad A】. Every action needs both a key (or mouse button) and a gamepad button. The acceptance scenarios use these names to simulate key presses.
+- Fullscreen is already done (systems/screen.gd): the exported game opens in fullscreen, F11 (input action fullscreen) or the pause menu switches. Esc pauses, it does not leave fullscreen.
+- Input actions: the template already has moving (move_left, move_right, move_up, move_down), confirm (ui_accept), cancel (ui_cancel) and pause (pause: Esc or P, gamepad Start). Others: 【for example: jump = Space, gamepad A】. Every action needs both a key (or mouse button) and a gamepad button. The acceptance scenarios use these names to simulate key presses.
 - Languages of the game: Traditional Chinese and English must be complete. 【Add Simplified Chinese, Japanese or Korean?】
 
 ## 3. How to check it

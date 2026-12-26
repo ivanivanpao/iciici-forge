@@ -36,5 +36,5 @@ func _refresh() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if visible and event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()      # Esc 也是暫停鍵：不攔下來，同一下又會把選單打開
 		resume_pressed.emit()
