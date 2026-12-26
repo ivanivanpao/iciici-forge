@@ -656,6 +656,10 @@ def overview():
     for name, r in [(f"model-{m['name']}-{m['run']['run_id']}", m['run']) for m in models if m['run']] + [(s['run']['id'], s['run']) for s in (code, run) if s['run']]:
         r['live'] = alive(name) if r['state'] == 'running' else False
     out['plans'] = plan_states(O, alive)
+    try:
+        out['join'] = {'rows': O.join_states(), 'clash': O.key_clash(O.plan_ids()[1:]), 'cubes': O.cube_models()} if O.plan_ids()[1:] else None
+    except Exception as e:                   # 紀錄壞掉也要看得到其他頁面
+        out['join'] = {'rows': [], 'clash': [], 'cubes': [], 'error': str(e)}
     out['game_input'] = game_input(proj)
     out.update({
         'models': models, 'uses_models': uses,
@@ -1043,6 +1047,10 @@ def do_cmd(b):
         return {'started': True, 'id': start_job(['person', name], f'person {name}', [name])}
     if cmd in ('code', 'run'):
         args = [cmd] + rounds_arg(b.get('rounds')) + (['--dry-run'] if b.get('dry') else [])
+        if cmd == 'run' and b.get('plans') is not None:             # 組合好幾個計畫：畫面上勾的
+            if not (isinstance(b['plans'], list) and all(i in orch().plan_ids()[1:] for i in b['plans'])):
+                raise ValueError(T('找不到這個計畫，請重新整理'))
+            args += ['--plans', ','.join(b['plans']) or 'main'] + (['--same-keys'] if b.get('same_keys') else [])
         return {'started': True, 'id': start_job(args, ' '.join(args))}
     if cmd == 'plan':
         return plan_cmd(b)
@@ -1064,7 +1072,10 @@ def do_cmd(b):
         v, ver = b.get('verdict'), b.get('version')
         if v not in orch().PLAY_TEXT or not re.fullmatch(r'[0-9a-f]{12}', str(ver)):
             raise ValueError(T('試玩的決定不正確'))
-        return run_quick(['playtest', v, '--version', ver] + (['--raw'] if b.get('raw') else []))         # 意見用已經存好的草稿
+        back = b.get('back') or ''
+        if back and back not in ('join', 'main', *orch().plan_ids()):
+            raise ValueError(T('找不到這個計畫，請重新整理'))
+        return run_quick(['playtest', v, '--version', ver] + (['--raw'] if b.get('raw') else []) + (['--back', back] if back else []))         # 意見用已經存好的草稿
     if cmd == 'feedback':
         act, fid, num, pick = b.get('action') or 'draft', b.get('id'), b.get('numbers') or '', b.get('pick') or ''
         if act == 'draft':

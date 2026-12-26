@@ -2913,9 +2913,20 @@ def released_problems():
     return [p for m in CFG.get('uses_models', []) for p in [released_problem(m, now[m])] if p]
 
 
+def cube_models():
+    """組合時先用方塊的模型：遊戲分成好幾個計畫時，還沒發布的不擋下，可以先組合一部分。匯出的條件不變，還是要全部發布"""
+    return [m for m in CFG.get('uses_models', []) if not released_info(m)] if plan_ids()[1:] else []
+
+
+def combine_problems():
+    """組合用的 released_problems：先用方塊的不算"""
+    now, cubes = contracts(), cube_models()
+    return [p for m in CFG.get('uses_models', []) if m not in cubes for p in [released_problem(m, now[m])] if p]
+
+
 def verify_models(game):
     """遊戲裡的 .glb 要跟發布的一模一樣"""
-    bad = released_problems()
+    bad = combine_problems()
     for m in CFG.get('uses_models', []):
         info, f = released_info(m), Path(game) / 'assets' / 'models' / m / 'model.glb'
         if info and (not f.exists() or sha256(f) != info['sha256']):
@@ -2945,6 +2956,23 @@ def gate_game(game, out, mode):
     if not f.exists():                                     # 沒過也會有結果檔（回傳碼 1）；沒有結果檔才是關卡本身出錯
         return {'ok': False, 'errors': [T('遊戲關卡當掉：') + tail(o, 1500)], 'steps': [], 'shots': []}
     return gate_result(f)
+
+
+def gate_mixed(out):
+    """只組合一部分：發布了的模型用真的，還沒發布的用方塊。改的是暫存副本裡選模型的那一行，遊戲資料夾不動"""
+    tmp = own_temp('flow-mixed-')
+    try:
+        game = tmp / 'game'
+        shutil.copytree(PROJECT, game, ignore=shutil.ignore_patterns('.git', 'build'))
+        f = game / 'core' / 'models.gd'
+        if read(f).count(BLOCK_IF) != 1:
+            return {'ok': False, 'errors': [T('core/models.gd 被改過，看不懂它怎麼選模型。請先把還沒發布的模型發布：{x}', x=T('、').join(cube_models()))], 'steps': [], 'shots': []}
+        f.write_text(read(f).replace(BLOCK_IF, MIXED_IF), 'utf-8', newline='\n')
+        for m in cube_models():
+            shutil.rmtree(game / 'assets' / 'models' / m, ignore_errors=True)
+        return gate_game(game, out, 'placeholder')
+    finally:
+        drop_temp(tmp)
 
 
 def extra_cmd(c):
@@ -2977,7 +3005,7 @@ def check_game(kind, out):
     ph_ok, shots, integration = put(T('程式（方塊）'), g['errors']), g['shots'], False
     if kind == 'run' and ph_ok:
         log(T('關卡（組合檢查）：在 Godot 裡執行，用真模型…'))
-        g = gate_game(PROJECT, out, 'real')
+        g = gate_mixed(out) if cube_models() else gate_game(PROJECT, out, 'real')
         integration, shots = not put(T('整體（真模型）'), g['errors']), g['shots']
     return {'ok': all(i['ok'] for i in items), 'items': items, 'shots': shots, 'integration': integration}
 
@@ -2990,8 +3018,8 @@ def models_context(kind='run'):
         acts = contracts()[m].get('animations')
         if acts:
             use += f"；播動作用 Models.play(節點, 名稱)，有：{'、'.join(n + ('（循環）' if a['loop'] else '') for n, a in acts.items())}"
-        if kind == 'code':
-            parts.append(f"## 模型 {m}（{use}）\n" + read(MODELS / m / 'spec.md') + f"\n接合規格：{json.dumps(contracts()[m], ensure_ascii=False)}")
+        if kind == 'code' or m in cube_models():
+            parts.append(f"## 模型 {m}（{'還沒發布，先用方塊；' if kind != 'code' else ''}{use}）\n" + read(MODELS / m / 'spec.md') + f"\n接合規格：{json.dumps(contracts()[m], ensure_ascii=False)}")
             continue
         info = released_info(m)
         if info:
@@ -3835,7 +3863,7 @@ def save_approval(kind, status):
     assets = PROJECT / 'assets' / 'models'
     d = {'run_id': status['run_id'], 'branch': status['branch'], 'base': status['base'], 'commit': git_ok('rev-parse', 'HEAD'),
          'code': code_fingerprint(), 'contracts': json.loads(read(assets / 'contracts.json')), 'dry_run': status['dry_run'],
-         'models': {m: sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {}, 'sounds': game_sounds(PROJECT),
+         'models': {m: None if m in cube_models() else sha256(assets / m / 'model.glb') for m in CFG.get('uses_models', [])} if kind == 'run' else {}, **({'join': status['join']} if kind == 'run' and status.get('join') else {}), 'sounds': game_sounds(PROJECT),
          'approved_at': datetime.datetime.now().isoformat(timespec='seconds')}
     write_json(approval_file(kind, status['dry_run']), d)
 
@@ -4025,7 +4053,7 @@ def git_finish(base, branch):
 KIND_TEXT = {'code': T('寫程式（模型用方塊代替）'), 'run': T('組合（用已發布的真模型）')}
 
 
-def game_problems(kind):
+def game_problems(kind, final=False):
     """開工前的檢查：任何一項不符就不開始，回傳原因清單"""
     if not PROJECT.is_dir():
         return [T('找不到遊戲資料夾 {project}。請到介面的「設定」確認遊戲資料夾（flow.config.json 的 project_dir）', project=PROJECT)]
@@ -4049,7 +4077,7 @@ def game_problems(kind):
         except ValueError as e:
             bad.append(str(e))
     if kind == 'run' and not bad:
-        bad += released_problems() + released_sound_problems()
+        bad += (released_problems() if final else combine_problems()) + released_sound_problems()
     return bad
 
 
@@ -4106,10 +4134,14 @@ def cmd_code(args):
 def cmd_run(args):
     if not plans_on():
         return game_flow('run', args)
-    if plan_wait():
-        print(T('還不能開始：'), plan_wait(), sep='\n')
+    try:
+        if plan_wait():
+            raise RuntimeError(plan_wait())
+        scope = join_scope(args) if plan_ids()[1:] else plan_scope(None, plan_load(), plan_progress())
+    except (RuntimeError, ValueError) as e:
+        print(T('還不能開始：'), e, sep='\n')
         return 3
-    return game_flow('run', args, plan_scope(None, plan_load(), plan_progress()))
+    return game_flow('run', args, scope)
 
 
 def game_flow(kind, args, scope=None, task=None, resume=None):
@@ -4150,6 +4182,8 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
     status = {'kind': kind, 'run_id': run_id, 'state': 'running', 'round': 0, 'history': [], 'base': base, 'branch': branch, 'dry_run': bool(dry)}
     if scope:
         scope['base'] = git_ok('rev-parse', base)
+        if scope.get('join'):
+            status['join'] = scope['join']
     if task:
         status['task'] = {'id': task['id'], 'n': task['n'], 'title': task['title'], 'print': task_print(task), **({'plan': scope['plan']} if scope['plan'] else {})}
         if not dry:
@@ -4184,7 +4218,7 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
         sync_sounds(PROJECT)
         sync_parts(PROJECT, scope)
         if kind == 'run':
-            sync_models(PROJECT)
+            sync_models(PROJECT, [m for m in CFG.get('uses_models', []) if m not in cube_models()])
         git_save(T('放入接合規格') + (T('和已發布的模型') if kind == 'run' else ''))
         for rnd in range(1, rounds + 1):
             status['round'] = rnd; save()
@@ -4192,7 +4226,7 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
             entry = {'round': rnd}
             if JOB:
                 JOB.start_round()
-            if kind == 'run' and rnd == 1:
+            if kind == 'run' and rnd == 1 and not (scope or {}).get('join'):      # 有新的部分要接：主場景還沒接，直接檢查一定不會過
                 entry['check_only'] = True             # 兩邊都各自過關了，先直接檢查，過了就不用叫遊戲 AI
             before = git_ok('rev-parse', 'HEAD')
             reverted, added = [], []
@@ -4217,7 +4251,7 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
                 (ws / 'messages' / f'r{rnd:02d}-dev.md').write_text(dev_out, 'utf-8')
                 quarantine(added, ws / 'removed' / f'r{rnd:02d}')
                 git_ok('add', '-A'); git_ok('commit', '-m', f'round {rnd}', '--allow-empty')
-                asks = PLAN_ASK_RE.findall(dev_out) if task else []
+                asks = PLAN_ASK_RE.findall(dev_out) if task or status.get('join') else []
                 if asks:                               # 它說做不下去：停下來問你，不要硬做，也不花額度審查
                     entry['approved'] = False
                     status['history'].append(entry)
@@ -4227,7 +4261,7 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
             # 給審查者看的差異：不含 Godot 自動產生的檔案和工具放進去的東西
             diff = git_ok('diff', before, 'HEAD', '--', '.', *(f':(exclude,glob)**/*{x}' for x in sorted(GENERATED)), ':(exclude)addons/gut', ':(exclude)assets/models', *([':(exclude)assets/audio'] if sounds_on() else []))
             entry['changed'] = bool(diff)
-            if task:                                   # 審查者要看整個任務改了什麼，不能只看這一輪：前幾輪檢查沒過時沒有審過
+            if task or status.get('join'):              # 審查者要看整個任務改了什麼，不能只看這一輪：前幾輪檢查沒過時沒有審過
                 diff = git_ok('diff', scope['base'], 'HEAD', '--', '.', *(f':(exclude,glob)**/*{x}' for x in sorted(GENERATED)), ':(exclude)addons/gut', ':(exclude)assets/models', *([':(exclude)assets/audio'] if sounds_on() else []))
 
             if prev and get_inputs() == prev['inputs'] and not reverted and not prev['reverted']:      # 上一輪有還原過就沒有審查，不能沿用
@@ -4253,6 +4287,10 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
                 entry['gate'] = chk['ok']
                 if chk['integration']:
                     entry['integration'] = True
+                    if scope and scope.get('join') and '**' not in scope['files']:       # 各部分接好了，剩下跟真模型接不起來：跟平常的組合一樣，程式都可以改（完成的測試照樣鎖住）
+                        scope['files'] = ['**']
+                if status.get('join') and not chk['ok']:
+                    entry['blame'] = join_blame([e for i in chk['items'] for e in i['errors']], chk['integration'])
                 vis_out, code_out = game_review(kind, ws, rnd, entry, chk, diff, checklist(), dry) if chk['ok'] and not reverted else ('', '')
 
             if JOB:                                          # 審查期間也可能有別的工作偷改了清單
@@ -4281,6 +4319,8 @@ def game_flow(kind, args, scope=None, task=None, resume=None):
                 fb += [T('- 警告：你在不能改的地方新增了檔案（{str}）。只能改遊戲資料夾裡的程式。', str=T('、').join(map(str, added))), '']
             if unknown_tags:
                 fb += [T('- 審查者把缺陷標成模型（{unknown_tags}）的問題，但這一階段不會退回模型工坊；這些缺陷請當成遊戲的問題處理。', unknown_tags=T('、').join(sorted(unknown_tags))), '']
+            if entry.get('blame'):
+                fb += [T('**問題比較可能在**：') + T('；').join(entry['blame']), '']
             if entry.get('integration'):
                 fb += [T('- **接合問題**：同一套檢查用方塊會過，換成真模型就沒過。遊戲多半是照方塊的樣子寫死了，或用到接合規格沒寫的東西。請改遊戲去配合真模型；如果是接合規格漏寫了約定，請在報告裡說明，由人類改規格。不要用縮放或位移去補模型。'), '']
             fb.append(T('## 客觀關卡'))
@@ -4363,6 +4403,12 @@ def write_report(ws, status):
                  T('、').join(h.get('model_defects', [])) or '—', c(h['approved'])]) + ' |')
     if any(h.get('integration') for h in status['history']):
         L += ['', T('**有接合問題**：同一套檢查用方塊會過，換成真模型就沒過。多半是遊戲照方塊的樣子寫死了；如果是接合規格漏寫了約定，請你改 spec.json 或 spec.md。')]
+    if status.get('join'):
+        L += ['', T('這次接進遊戲的計畫：') + T('、').join(plan_name(i) for i in status['join'])]
+        if cube_models():
+            L += [T('還沒發布、先用方塊的模型：') + T('、').join(cube_models()) + T('。全部發布、再組合一次之後才能匯出')]
+        if state != 'approved' and status['history'] and status['history'][-1].get('blame'):
+            L += ['', T('**問題比較可能在**：') + T('；').join(status['history'][-1]['blame'])]
     unknown = sorted({m for h in status['history'] for m in h.get('unknown_model_tags', [])})
     if unknown:
         L += ['', T('注意：審查者把缺陷標成這個階段不能退件的模型（{unknown}），沒有退件。請看 messages/ 裡的審查意見，自己判斷要不要手動退件。', unknown=T('、').join(unknown))]
@@ -4463,7 +4509,7 @@ def cmd_gates(args):
 
 def cmd_export(args):
     """匯出成 .exe。只有通過關卡 2、之後沒再改過的版本才能匯出。在暫時副本裡做，成功才放進遊戲資料夾的 build/<時間>/，不會蓋掉以前匯出的"""
-    problems = game_problems('run')
+    problems = game_problems('run', final=True)
     if not problems:
         try:
             if user_ref() != 'HEAD':
@@ -5101,6 +5147,165 @@ def plan_ready_tasks():
     return out
 
 
+def joined_file():
+    return WS / 'plan-joined.json'
+
+
+def joined():
+    """哪些計畫已經接進遊戲（你收下過那一版組合） {代號: 紀錄}，和你對接線的意見"""
+    try:
+        d = json.loads(read(joined_file(), '{}'))
+    except ValueError:
+        raise ValueError(T('計畫的進度檔 workspace/{name} 壞掉了，請把它還原，或改名後重新確認計畫', name=joined_file().name))
+    return {'plans': d.get('plans') or {}, 'notes': d.get('notes') or []}
+
+
+def join_test(pid):
+    return f'test/scenarios/join_{pid}.gd'
+
+
+def join_states():
+    """遊戲本體以外的計畫 [{id, name, state, needs}]。state：joined 接進遊戲了、again 接過但有新的任務還沒做完、ready 可以組合、wait 還沒做完"""
+    out, done = [], joined()['plans']
+    for pid in plan_ids()[1:]:
+        with on_plan(pid):
+            try:
+                v = plan_view()
+                fine = v['on'] and v['total'] and not v['current'] and v['done'] == v['total']
+                needs = [k.split('.')[0] for k in v['plan'].get('needs', [])] if v['plan'] else []
+            except ValueError:
+                fine, needs = False, []
+            out.append({'id': pid, 'name': plan_name(pid), 'needs': sorted({i for i in needs if i != BODY}), 'state': ('joined' if fine else 'again') if pid in done else 'ready' if fine else 'wait'})
+    return out
+
+
+def key_clash(pids):
+    """要接在一起的計畫，有沒有兩個動作搶同一個按鍵。ui_ 開頭的是選單共用的，不算"""
+    owner, bad = {}, []
+    for (part, name), text in setting_rows(read(PROJECT / 'project.godot')).items():
+        if part == 'input' and not name.startswith('ui_'):
+            pre = name.split('_')[0]
+            who = pre if pre in plan_ids() else ''
+            if who and who not in pids:
+                continue
+            for k in {*re.findall(r'"(?:physical_keycode|keycode)":([1-9]\d*)', text), *('鈕' + b for b in re.findall(r'InputEventJoypadButton.*?"button_index":(\d+)', text))}:
+                if k in owner and owner[k][0] != who:
+                    bad.append(T('「{a}」的 {x} 和「{b}」的 {y} 用了同一個按鍵', a=plan_name(owner[k][0]), x=owner[k][1], b=plan_name(who), y=name))
+                owner.setdefault(k, (who, name))
+    return list(dict.fromkeys(bad))
+
+
+def join_pick(args):
+    """這次要接哪些計畫 [代號]。不能組合就丟出 RuntimeError"""
+    rows = {x['id']: x for x in join_states()}
+    old = [i for i, x in rows.items() if x['state'] in ('joined', 'again')]
+    ready = [i for i, x in rows.items() if x['state'] == 'ready']
+    if getattr(args, 'plans', None) is None:
+        if ready:
+            raise RuntimeError(T('這幾個計畫可以組合了，請用 --plans 說這次要接哪幾個（用逗號分開；只檢查現在的遊戲就寫 main）：') + T('、').join(f"{rows[i]['name']}（{i}）" for i in ready))
+        want = []
+    else:
+        want = [i for i in dict.fromkeys(x.strip() for x in args.plans.split(',')) if i and i != BODY]
+    for i in want:
+        if i not in rows:
+            raise RuntimeError(T('沒有代號是「{pid}」的計畫。現在有：{ids}', pid=i, ids=T('、').join([BODY, *rows])))
+        if rows[i]['state'] not in ('ready', 'joined'):
+            raise RuntimeError(T('「{name}」還有任務沒做完，或你還沒收下，不能組合', name=rows[i]['name']))
+    want = [i for i in want if i not in old]
+    miss = [(i, n) for i in [*old, *want] for n in rows[i]['needs'] if n not in old and n not in want]
+    if miss:
+        raise RuntimeError(T('「{a}」需要「{b}」，要一起組合，或先組合「{b}」', a=rows[miss[0][0]]['name'], b=plan_name(miss[0][1])))
+    clash = key_clash([*old, *want]) if want and not getattr(args, 'same_keys', False) else []
+    if clash:
+        raise RuntimeError(T('；').join(clash) + T('。接在一起會同時觸發。請到其中一個計畫加任務換掉按鍵；本來就要這樣的話，加上 --same-keys'))
+    return want, old
+
+
+def join_scope(args):
+    """組合好幾個計畫時的限制和說明：只能改主場景，把各部分接起來"""
+    want, old = join_pick(args)
+    scope = plan_scope(None, plan_load(), plan_progress()) if plan_load() else {'text': '# 這次把做好的部分接進遊戲\n', 'files': ['**'], 'tests': [], 'locked': {x.lower() for x in tests_done()}, 'base': None, 'plan': '', 'try': '', 'shared': []}
+    scope['locked'] |= {join_test(i).lower() for i in old}
+    scope['joined'] = [*old, *want]
+    if not want:
+        return scope
+    every, parts = parts_all(), []
+    for i in want:
+        with on_plan(i):
+            p = plan_load()
+            parts.append(f"### {plan_name(i)}（代號 {i}）\n{p['goal']}\n- 它的程式：{'、'.join(x for x in plan_owned(i, p) if not x.startswith(('playgrounds/', 'test/')))}\n- 單獨試玩時是這樣擺的（照著看怎麼接，不能引用）：`playgrounds/{i}/`\n- 組合後的測試：`{join_test(i)}`" +
+                         ''.join(f'\n- 需要 `{k}`：{part_say(every[k])}' for k in p.get('needs', []) if k in every))
+    notes = joined()['notes']
+    scope.update(join=want, files=list(PLAN_MAIN), tests=[join_test(i) for i in want], text='# 這次把做好的部分接進遊戲\n每個部分都單獨做好、人類也試玩過了。你只負責**接線**：在主場景把它們放進去、把彼此需要的東西交過去。不加新功能，不改玩法，也不能改任何部分自己的程式。\n\n## 要接的部分（照這個順序，一個接好、測試過了再接下一個）\n' + '\n\n'.join(parts) +
+                 '\n\n## 規則\n- 只能動：' + '、'.join([*PLAN_MAIN, *scope_tests(want)]) + '。\n- 需要別的部分時用 `const Parts := preload("res://core/parts.gd")`、`Parts.create("代號.名稱")`，這裡拿到的都是真的。沒有寫成約定的，直接用那個部分自己的場景。試玩場和替身不能用。\n- 每個部分附一個測試，在主場景裡操作，驗到「它真的出現在遊戲裡、用得到、需要別人的地方真的接上了」。\n- 以前的測試全部照樣通過。\n- 非改某個部分的程式不可、或約定少寫了東西，**不要繞過去**：在報告裡單獨寫一行，工具會停下來問人類：`需要人類決定：（哪一個部分、缺什麼）`' +
+                 ('\n\n## 人類對上一次組合的意見（新的在下面，一定要處理）\n' + '\n'.join(f"- {n['at'][:16].replace('T', ' ')}：{n['note']}" for n in notes) if notes else '') +
+                 ('\n\n## 已經接好的部分（不能弄壞）\n' + '\n'.join(f'- {plan_name(i)}（測試：{join_test(i)}）' for i in old) if old else '') + '\n')
+    return scope
+
+
+def scope_tests(pids):
+    return [join_test(i) for i in pids]
+
+
+def join_checks():
+    """組合好幾個計畫時多檢查的：試玩場和替身沒有跟進來、部分之間沒有直接互相用、主場景真的接上了每一個部分"""
+    cross, miss, text = [], [], '\n'.join(read(PROJECT / f) for f in PLAN_MAIN)
+    for i in ['', *SCOPE['joined']]:
+        with on_plan(i):
+            plan = plan_load()
+            if plan:
+                cross += crossing(plan)
+                if i and not (re.search(rf'create\s*\(\s*["\']{i}\.', text) or any(paths_meet(p, x) for p in re.findall(r'res://([^"\'\s]+)', text) for x in plan_owned(i, plan) if not x.startswith(('playgrounds/', 'test/')))):
+                    miss.append(T('主場景還沒有接上「{name}」', name=plan_name(i)))
+    return [(T('計畫之間的界線'), list(dict.fromkeys(cross))), (T('接進遊戲'), miss)]
+
+
+def join_blame(errors, integration):
+    """組合沒過時，問題比較可能在哪裡 [說明]。照沒過的是哪一種測試分：它自己的測試沒過是那個計畫，只有接在一起的測試沒過是接線"""
+    pids, own, wire = plan_ids()[1:], [], []
+    for e in errors:
+        e = re.split('[：:]', e)[0]                     # 前面是哪一項檢查，後面是說明
+        m = re.search(r'(?<!\w)(?:try-)?(join|part|[a-z][a-z0-9]{1,19})_\w+', e) or re.search(r'(?<![\w.])([a-z][a-z0-9]{1,19})\.[a-z]\w*', e)
+        who = m[1] if m else ''
+        if integration:
+            own.append(T('用方塊會過、換成真模型才沒過：看模型和程式怎麼接'))
+        elif who in pids or who == BODY and '.' in m[0]:
+            own.append(T('「{name}」自己的測試就沒過：回到那個計畫修', name=plan_name(who if who != BODY else '')))
+        else:
+            wire.append(T('每個部分自己的測試都過，接在一起才壞：問題在主場景的接線'))
+    return list(dict.fromkeys(own or wire))
+
+
+def join_verdict(t, verdict, note, back):
+    """你對一版組合的決定。收下：記下哪些計畫接進遊戲了。要改：交給接線，或在你選的計畫加一個「修正」任務（要你確認才會做）"""
+    d, now = joined(), datetime.datetime.now().isoformat(timespec='seconds')
+    if verdict in ('good', 'change'):
+        for i in t['join']:
+            d['plans'][i] = {'at': now, 'run': t['run_id'], 'commit': t['commit']}
+        d['notes'] = []
+    if verdict != 'good' and back in (None, 'join'):
+        d['notes'].append({'at': now, 'note': note, 'run': t['run_id']})
+    write_json(joined_file(), d)
+    if verdict == 'good':
+        log(T('接進遊戲了：') + T('、').join(plan_name(i) for i in t['join']))
+    elif back not in (None, 'join'):
+        plan_fix('' if back == BODY else back, note)
+    else:
+        log(T('意見留給接線：下一次組合時 AI 會照著改'))
+
+
+def plan_fix(pid, note):
+    """組合之後發現是某個部分的問題：在那個計畫最後加一個「修正」任務。是草稿，你看過、確認才會做；完成的任務不動"""
+    with on_plan(pid):
+        plan, first = plan_load(), ' '.join(note.split())
+        n = 1 + sum(t['title'].startswith(T('修正：')) for t in plan_tasks(plan))
+        files = [x for t in plan_tasks(plan) for x in t['files']]
+        plan['stages'][-1]['tasks'].append({'id': '', 'title': T('修正：') + first[:20], 'do': [T('組合之後人類說：{note}', note=first), T('找出原因並修好')], 'dont': [T('不加新功能')], 'files': list(dict.fromkeys(files)),
+                                            'done': [T('人類說的問題不再發生，而且有測試量得到')], 'tests': [f"test/scenarios/{pid + '_' if pid else ''}fix{n}.gd"]})
+        plan_write(plan_clean(plan, plan_progress()['tasks']))
+        log(T('已在「{name}」加上一個修正任務。請到開發計畫看過、改好，確認之後再做', name=plan_name(pid)))
+
+
 def plan_wait():
     """還不能組合的原因：有任務等你試玩。沒有就是空字串"""
     return T('任務「{title}」等你試玩。先決定收下還是退回，再組合', title=plan_ready_tasks()[0][1]['title']) if plan_ready_tasks() else ''
@@ -5253,7 +5458,7 @@ def plan_checks():
     """照計畫做時多檢查的幾項 [(名稱, 沒過的原因)]"""
     if not SCOPE:
         return []
-    miss, more = [], []
+    miss, more = [], join_checks() if SCOPE.get('joined') else []
     if SCOPE.get('try'):
         more.append((T('試玩場'), [] if (PROJECT / SCOPE['try']).is_file() else [T('還沒有 {x}：這個部分要能單獨打開來玩', x=SCOPE['try'])]))
     if SCOPE.get('shared'):
@@ -5691,7 +5896,7 @@ def play_id(a):
 
 def play_real(t):
     """試玩 t 這一版時，哪些模型看得到真的：組合的全部都是；寫程式的，要已經發布，而且接合規格跟這一版用的一樣（乾跑的假發布不算）"""
-    return sorted(t['contracts']) if t['kind'] == 'run' else sorted(m for m, c in t['contracts'].items() if not released_problem(m, c) and not released_info(m).get('dry_run'))
+    return sorted(m for m in t['contracts'] if t['models'].get(m)) if t['kind'] == 'run' else sorted(m for m, c in t['contracts'].items() if not released_problem(m, c) and not released_info(m).get('dry_run'))
 
 
 def play_target(kind=None):
@@ -5726,7 +5931,7 @@ def play_state(kind=None):
         merged = play_merged(t)
     except RuntimeError:
         merged = False
-    return {'id': t['id'], 'kind': t['kind'], 'plan': plan_of(t), 'branch': t['branch'], 'base': t['base'], 'played': bool(mine), 'errors': mine[-1]['errors'] if mine else [], 'real': play_real(t),
+    return {'id': t['id'], 'kind': t['kind'], 'plan': plan_of(t), 'join': t.get('join'), 'cubes': [m for m, h in t['models'].items() if h is None], 'branch': t['branch'], 'base': t['base'], 'played': bool(mine), 'errors': mine[-1]['errors'] if mine else [], 'real': play_real(t),
             'verdict': rec['verdict'] if rec else None, 'merged': merged}
 
 
@@ -5766,6 +5971,7 @@ def play_copy(t, game):
     f.write_text(s, 'utf-8')
 
 
+MIXED_IF = '\tif placeholder and not ResourceLoader.exists(DIR + model + "/model.glb"):\n'      # 有真的就用真的，沒有才用方塊
 BLOCK_IF = '\tif placeholder:\n'                      # core/models.gd 裡決定要不要用方塊的那一行
 
 
@@ -5781,7 +5987,7 @@ def play_models(t, game):
         return []
     if real:
         sync_models(game, real)
-        f.write_text(text.replace(BLOCK_IF, '\tif placeholder and not ResourceLoader.exists(DIR + model + "/model.glb"):\n'), 'utf-8', newline='\n')
+        f.write_text(text.replace(BLOCK_IF, MIXED_IF), 'utf-8', newline='\n')
     return real
 
 
@@ -5824,8 +6030,15 @@ def play_window(t, tmp, blocks=False):
     game, env = tmp / 'game', tool_env()
     exe = env.get('GODOT') or shutil.which('godot')
     play_copy(t, game)
-    real = sorted(t['contracts']) if mode == 'real' else [] if blocks else play_models(t, game)
-    looks = T('已發布的真模型') if mode == 'real' else T('這些用真模型：{real}；還沒發布的用方塊', real=T('、').join(real)) if real else T('方塊代替模型')
+    cubes = [m for m, h in t['models'].items() if h is None] if mode == 'real' else []
+    if cubes:                                         # 只組合一部分的那一版
+        f = game / 'core' / 'models.gd'
+        f.write_text(read(f).replace(BLOCK_IF, MIXED_IF), 'utf-8', newline='\n')
+        for m in cubes:
+            shutil.rmtree(game / 'assets' / 'models' / m, ignore_errors=True)
+        mode = 'placeholder'
+    real = sorted(set(t['contracts']) - set(cubes)) if t['kind'] == 'run' else [] if blocks else play_models(t, game)
+    looks = T('已發布的真模型') if t['kind'] == 'run' and not cubes else T('這些用真模型：{real}；還沒發布的用方塊', real=T('、').join(real)) if real else T('方塊代替模型')
     _, ws = new_run_dir('playtest-')
     log(T('準備試玩 {branch}（{x}）…', branch=t['branch'], x=looks))
     for _ in range(2):                                # Godot 匯入時偶爾會自己當掉，再跑一次就好（見 godot_common 的 run_godot）
@@ -5882,7 +6095,14 @@ def cmd_playtest(args):
         task = plan_waiting(t)
         if task and args.verdict == 'good' and not (play_state() or {}).get('played'):
             raise RuntimeError(T('還沒試玩過這一版。照計畫做的時候，要玩過才能收下：先按「試玩」（play）'))
-        if task and args.verdict == 'reject' and not note:
+        back = getattr(args, 'back', None)
+        if back and not t.get('join'):
+            raise RuntimeError(T('--back 只有組合好幾個計畫的那一版才用得到'))
+        if back and back not in ('join', BODY, *plan_ids()):
+            raise RuntimeError(T('沒有代號是「{pid}」的計畫。現在有：{ids}', pid=back, ids=T('、').join(['join', BODY, *plan_ids()[1:]])))
+        if t.get('join') and args.verdict == 'good' and not (play_state() or {}).get('played'):
+            raise RuntimeError(T('還沒試玩過這一版。照計畫做的時候，要玩過才能收下：先按「試玩」（play）'))
+        if (task or t.get('join')) and args.verdict == 'reject' and not note:
             raise RuntimeError(T('請寫下哪裡不行。AI 會從頭重做，沒有你的意見多半會做出一樣的'))
         if args.verdict in ('good', 'change'):
             play_accept(t)
@@ -5890,17 +6110,20 @@ def cmd_playtest(args):
         print(T('沒有完成：{e}', e=e))
         return 3
     now = datetime.datetime.now()
-    if args.verdict == 'change' and not args.raw:
+    if args.verdict == 'change' and not args.raw and not t.get('join'):
         play_draft().write_text(note, 'utf-8')                      # 留著給 feedback 整理
-    if args.verdict == 'change' and args.raw and not task:                # 照計畫做時，意見跟著那個任務走，不會一直留到後面的任務
+    if args.verdict == 'change' and args.raw and not task and not t.get('join'):                # 照計畫做時，意見跟著那個任務走，不會一直留到後面的任務
         f = P / 'human-feedback.md'
         with user_write(f), f.open('a', encoding='utf-8', newline='') as h:
             h.write(T('\n## 試玩意見（{now:%Y-%m-%d %H:%M}）\n\n{note}\n', now=now, note=note))
     write_json(WS / 'playtest.json', play_records() + [{'id': t['id'], 'kind': t['kind'], 'commit': t['commit'], 'branch': t['branch'], 'verdict': args.verdict,
                                                          'note': note if args.verdict != 'skip' else '', 'at': now.isoformat(timespec='seconds')}])
-    if args.verdict in ('good', 'reject') or args.raw:
+    if args.verdict in ('good', 'reject') or args.raw or t.get('join') and args.verdict == 'change':
         play_draft().unlink(missing_ok=True)
     log(T('已記下：{play_text}', play_text=PLAY_TEXT[args.verdict]))
+    if t.get('join') and args.verdict != 'skip':
+        join_verdict(t, args.verdict, note, back)
+        return 0
     if task and args.verdict != 'skip':
         plan_verdict(task, t, args.verdict, note if args.verdict != 'good' else '')
         if args.verdict == 'good' or args.raw or args.verdict == 'reject':
@@ -6373,10 +6596,14 @@ def main():
         r = sub.add_parser(k, parents=[common]); r.add_argument('--rounds', type=rounds_number); r.add_argument('--dry-run', action='store_true')
         if k == 'code':
             r.add_argument('--plan', help=T('有好幾個計畫時：做哪一個的下一個任務'))
+        else:
+            r.add_argument('--plans', help=T('有好幾個計畫時：這次要接進遊戲的，用逗號分開。main 是只檢查現在的遊戲'))
+            r.add_argument('--same-keys', action='store_true', help=T('兩個部分本來就要用同一個按鍵時加上'))
     sub.add_parser('gates', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), default='placeholder', help=T('placeholder 用方塊（預設）、real 用已發布的模型'))
     sub.add_parser('export', parents=[common])
     sub.add_parser('play', parents=[common]).add_argument('--models', choices=('placeholder', 'real'), help=T('placeholder 全部用方塊、real 組合好的真模型版；不寫就是最近通過的那一版，已經發布的模型用真的'))
     pt = sub.add_parser('playtest', parents=[common]); pt.add_argument('verdict', choices=tuple(PLAY_TEXT)); pt.add_argument('--note', help=T('你的意見；不寫就用介面存的草稿'))
+    pt.add_argument('--back', help=T('組合好幾個計畫的那一版要改時，意見交給誰：計畫的代號（main 是遊戲本體），或 join 是接線。不寫就是接線'))
     pt.add_argument('--raw', action='store_true', help=T('選 change 時：不整理成驗收條件，把你的話原樣寫進 human-feedback.md'))
     fb = sub.add_parser('feedback', parents=[common]); fb.add_argument('action', nargs='?', choices=('draft', 'try', 'apply'), default='draft'); fb.add_argument('--note', help=T('你的意見；不寫就用介面存的草稿'))
     fb.add_argument('--pick', help=T('採用第幾條，例如 1,3')); fb.add_argument('--numbers', help=T('改數字，例如 "1.min_height=2.5"')); fb.add_argument('--id', help=T('介面用：畫面上看到的是哪一份草稿'))

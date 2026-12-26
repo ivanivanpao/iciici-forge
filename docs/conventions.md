@@ -107,6 +107,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
             ├── find-<時間>/    ← 找模型：status.json（候選）、previews/（預覽圖）、REPORT.md
             ├── plan-<時間>/    ← 拆任務、匯入計畫：plan.json（整理出來的草稿）、換掉的舊計畫、messages/、REPORT.md
             ├── plan-progress.json ← 開發計畫做到哪裡、你說過的意見，由工具寫，不要改
+            ├── plan-progress-<代號>.json、plan-joined.json ← 有好幾個計畫時：其他計畫的進度、哪些接進遊戲了，由工具寫，不要改
             ├── export-<時間>/  ← 匯出的紀錄：export.log、run.log、export-result.json
             ├── queue-<時間>/   ← 模型排隊：status.json、REPORT.md（總表）
             ├── code-approved.json、game-approved.json  ← 最近一次通過的是哪一份程式、接合規格和模型

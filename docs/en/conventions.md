@@ -107,6 +107,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
             ├── find-<time>/    ← searching for models: status.json (results), previews/ (pictures), REPORT.md
             ├── plan-<time>/    ← making or importing a plan: plan.json (the draft), the plan it replaced, messages/, REPORT.md
             ├── plan-progress.json ← how far the plan is and what you said, written by the tool, don't change it
+            ├── plan-progress-<ID>.json, plan-joined.json ← with several plans: progress of the others, and which ones are joined to the game, written by the tool, don't change them
             ├── export-<time>/  ← exporting: export.log, run.log, export-result.json
             ├── queue-<time>/   ← a model queue: status.json, REPORT.md (summary)
             ├── code-approved.json, game-approved.json  ← which code, contracts and models passed last

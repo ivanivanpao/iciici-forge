@@ -506,6 +506,7 @@ addEventListener('keydown', e => {
           <button class="b" id="pt-change" onclick="verdict('change')">收下這一版，但要改（用 AI 整理）</button>
           <button class="b" id="pt-raw" onclick="verdict('change', true)" title="不整理成驗收條件，你的話原樣交給下一次寫程式的 AI">不用整理，原話交給 AI</button>
           <button class="b" id="pt-reject" onclick="verdict('reject')">這一版不要</button>
+          <label id="pt-back" hidden>哪裡不對 <select id="pt-back-to"></select></label>
           <span id="pt-saved" class="muted"></span></div>
         <p class="help" id="pt-help" style="margin-top:10px">「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。</p>
       </div>
@@ -582,6 +583,7 @@ addEventListener('keydown', e => {
   <section id="combine">
     <div class="page-head"><h2>③ 組合</h2><p>把已發布的真模型放進遊戲，同一套檢查再跑一次。第 1 輪先直接檢查，過了就不用叫 AI 改程式；沒過才讓 AI 修。</p></div>
     <div id="r-status"></div>
+    <div class="card" id="r-join" hidden></div>
     <div class="card">
       <div class="card-head"><h2>執行</h2></div>
       <div class="row">
@@ -1101,6 +1103,7 @@ async function loadOverview() {
     <dt>${T('遊戲資料夾')}</dt><dd><code>${esc(g.project_dir)}</code> ${g.project_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('不存在')}</span>`}</dd>
     <dt>${T('截圖清單')}</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('找不到')}</span>`}</dd></dl>`;
   $('c-status').innerHTML = stageCard(OV.code, T('目前分支上的程式通過了檢查'));
+  renderJoin();
   $('r-status').innerHTML = stageCard(OV.run, T('目前的程式和模型一起通過了檢查'));
   const uses = OV.models.filter(m => m.in_uses);
   $('r-models').innerHTML = uses.length ? '<dl class="kv">' + uses.map(m => `<dt>${esc(m.name)}</dt><dd>${relText(m.released)}</dd>`).join('') + '</dl>'
@@ -1603,17 +1606,21 @@ function renderPlay() {
   const pt = OV.playtest, v = pt.now, ta = $('pt-text'), key = OV.project + '/' + (v ? v.id : '');
   $('pt-card').hidden = !v;
   if (!v) return;
-  $('pt-now').innerHTML = `<span class="tag">${v.kind !== 'code' ? T('真模型版') : v.real.length ? T`真模型：${v.real.map(esc).join(T('、'))}；還沒發布的用方塊` : T('方塊版')}</span> ${v.played ? `<span class="tag ok">${T('玩過了')}</span>` : `<span class="tag warn">${T('還沒試玩')}</span>`}
+  $('pt-now').innerHTML = `<span class="tag">${v.kind !== 'code' ? (v.cubes || []).length ? T`組合版，${v.cubes.length} 個模型還是方塊` : v.join ? T('組合版') : T('真模型版') : v.real.length ? T`真模型：${v.real.map(esc).join(T('、'))}；還沒發布的用方塊` : T('方塊版')}</span> ${v.played ? `<span class="tag ok">${T('玩過了')}</span>` : `<span class="tag warn">${T('還沒試玩')}</span>`}
     ${v.merged ? `<span class="tag ok">${T('已收下')}</span>` : ''} ${v.verdict ? esc({good: T('你選了：好玩'), change: T('你選了：收下但要改'), reject: T('你選了：不要'), skip: T('你選了：這一版不用提醒')}[v.verdict]) : ''}
     ${v.errors.length ? `<div class="notice bad">${T`上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}`}</div>` : ''}`;
   if (draftFor !== key) { ta.value = pt.draft; draftFor = key; }       // 同一版就不動輸入框，免得蓋掉你正在打的字
   $('pt-reject').disabled = v.merged;
+  const join = v.join && !v.merged && !v.verdict; $('pt-back').hidden = !join;      // 組合好幾個計畫的那一版：要改時選是哪裡不對
+  if (join) { const s = $('pt-back-to'), was = s.value; s.innerHTML = [['join', T('接在一起的地方')], ...OV.plans.map(p => [p.id || 'main', planTitle(p)])].map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join(''); if (was) s.value = was; }
+  $('pt-change').hidden = !!v.join;
   const plan = !!planPlaying(OV);             // 照計畫做：玩過才能收下，收下就是這個任務完成
   $('pt-good').disabled = plan && !v.played; $('pt-go').classList.toggle('p', !plan || !v.played); $('pt-good').classList.toggle('p', !plan || v.played && !v.verdict); $('pt-change').style.order = plan ? 1 : ''; $('pt-good').title = plan && !v.played ? T('先玩過才能收下') : '';
   $('pt-good').textContent = plan ? T('可以，收下，這個任務完成') : T('好玩，收下這一版');
-  $('pt-raw').textContent = plan ? T('大致可以，照我的話再改') : T('不用整理，原話交給 AI');
+  if (join) $('pt-good').disabled = !v.played;
+  $('pt-raw').textContent = plan || v.join ? T('大致可以，照我的話再改') : T('不用整理，原話交給 AI');
   $('pt-reject').textContent = plan ? T('不要這一版，從頭重做') : T('這一版不要');
-  $('pt-help').textContent = plan ? T('「收下」和「再改」都會把這一版放進你的遊戲；「再改」會留在同一個任務，照你寫的繼續改。「不要」＝你的遊戲維持原樣，AI 照你寫的從頭重做。要改或不要，都請先寫下哪裡不行。') : T('「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。');
+  $('pt-help').textContent = v.join ? T('「收下」和「再改」都會把這一版放進你的遊戲。要改或不要，先寫下哪裡不行，再選是哪裡不對：選某個計畫，會在那裡加一個修正任務，你確認才會做；選「接在一起的地方」，下一次組合時照著改。') : plan ? T('「收下」和「再改」都會把這一版放進你的遊戲；「再改」會留在同一個任務，照你寫的繼續改。「不要」＝你的遊戲維持原樣，AI 照你寫的從頭重做。要改或不要，都請先寫下哪裡不行。') : T('「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。');
   $('pt-change').textContent = v.verdict === 'change' ? T('整理意見（用 AI）') : plan ? T('大致可以，但先把意見整理成驗收條件（用 AI）') : T('收下這一版，但要改（用 AI 整理）');
   const last = pt.feedback ? pt.feedback.last : [];
   $('pt-last').innerHTML = last.length ? `<div class="notice"><b>${T('你上次說的，這一版改好了嗎？')}</b>` + last.map(i => `<div class="row" style="margin-top:6px"><span>${T`「${esc(i.said)}」`}<span class="muted">${esc(i.line)}</span></span>
@@ -2004,14 +2011,15 @@ async function verdict(v, raw) {
   const id = OV.playtest.now.id, text = $('pt-text').value.trim();
   if (v === 'change' && !text) return alert(T('先寫下哪裡要改'));
   const plan = !!planPlaying(OV);
-  if (plan && v === 'reject' && !text) return alert(T('先寫下哪裡不行。AI 會從頭重做，沒有你的意見多半會做出一樣的'));
+  const join = OV.playtest.now.join && v !== 'good' && v !== 'skip';
+  if ((plan || join) && v === 'reject' && !text) return alert(T('先寫下哪裡不行。AI 會從頭重做，沒有你的意見多半會做出一樣的'));
   const ask = plan && v === 'good' ? T('收下，這個任務就完成了？\n\n你的遊戲會換成這一版。這個任務的測試以後每次都會重跑，AI 不能改。接著就可以做下一個任務。') : plan && v === 'reject' ? T('不要這一版？\n\n你的遊戲維持原樣。這個任務會照你寫的意見從頭重做，要你按了才開始。')
     : plan && raw ? T('收下這一版，再照你的話改？\n\n會留在同一個任務，改好再讓你玩。要你按了才開始。') : {good: T('收下這一版？\n\n你的遊戲會換成這一版（把 AI 的修改接到你原本的分支後面），之後都以它為底。'), change: T('收下這一版，') + (raw ? T('並把你的話原樣交給下一次「寫程式」？') : T('再呼叫 Claude 把意見整理成驗收條件？\n\n通常呼叫 1 次，最多 4 次，會花用量。整理完會先試跑，再讓你逐條確認。')) + T('\n\n會以這一版為底繼續改，不會從頭來過。'),
     reject: T('不要這一版？\n\n你的遊戲維持原樣，下一次「寫程式」會重做。')}[v];
   if (ask && !confirm(ask)) return;
   try {
     if (v !== 'skip') await saveDraft();
-    const r = await api('/api/cmd', {cmd: 'playtest', verdict: v, version: id, raw: !!raw});
+    const r = await api('/api/cmd', {cmd: 'playtest', verdict: v, version: id, raw: !!raw, ...(join ? {back: $('pt-back-to').value} : {})});
     if (r.rc !== 0) alert((r.output || '').trim()); else if (v !== 'skip') draftFor = null;
     if (r.rc === 0 && v === 'change' && !raw) await cmd({cmd: 'feedback'});
   } catch (e) { alert(e.message); }
@@ -2020,11 +2028,31 @@ async function verdict(v, raw) {
 const playHint = k => OV && OV.playtest && OV.playtest[k] ? T`提醒：${OV.playtest[k]}。\n按「確定」照樣開始。\n\n` : '';
 
 // ---------- 程式與組合 ----------
+// 組合好幾個計畫：勾哪幾個要接進遊戲。勾選記在 JOIN，總覽定時更新時才不會跳掉
+const JOIN = {pick: null, project: ''};
+function renderJoin() {
+  const j = OV.join, box = $('r-join'); box.hidden = !j; if (!j) return;
+  if (JOIN.project !== OV.project) { JOIN.project = OV.project; JOIN.pick = null; }
+  const pick = JOIN.pick || new Set(j.rows.filter(x => x.state === 'ready').map(x => x.id));
+  const say = {joined: ['ok', T('接進遊戲了')], again: ['warn', T('接進遊戲了，有新的任務還沒做完')], ready: ['ok', T('可以組合')], wait: ['', T('還沒做完，先不接')]};
+  const name = id => (j.rows.find(x => x.id === id) || {name: id}).name;
+  box.innerHTML = `<h2>${T('這次要把哪些部分接進遊戲')}</h2><p class="help">${T('不用等全部做好，可以先接一部分。你都玩過、收下的才能勾。遊戲本體一定在裡面。')}</p>
+    ${j.error ? `<div class="notice bad">${esc(j.error)}</div>` : ''}
+    ${j.rows.map(x => `<div class="row"><label><input type="checkbox" data-id="${x.id}" onchange="joinPick(this)" ${x.state !== 'ready' && x.state !== 'wait' || x.state === 'ready' && pick.has(x.id) ? 'checked' : ''} ${x.state === 'ready' ? '' : 'disabled'}> ${esc(x.name)}</label>
+      <span class="tag ${say[x.state][0]}">${say[x.state][1]}</span>${x.needs.length && x.state !== 'joined' ? `<span class="muted">${T`需要「${x.needs.map(name).map(esc).join('」「')}」`}</span>` : ''}</div>`).join('')}
+    ${j.clash.length ? `<div class="notice"><b>${T('有按鍵撞在一起')}</b><br>${j.clash.map(esc).join('<br>')}<br><label><input type="checkbox" id="r-same"> ${T('本來就要用同一個按鍵')}</label></div>` : ''}
+    ${j.cubes.length ? `<div class="notice">${T`有 ${j.cubes.length} 個模型還沒發布，組合時先用方塊：${j.cubes.map(esc).join(T('、'))}。全部發布、再組合一次之後才能匯出。`}</div>` : ''}`;
+}
+function joinPick(e) {
+  JOIN.pick = JOIN.pick || new Set(OV.join.rows.filter(x => x.state === 'ready').map(x => x.id));
+  JOIN.pick[e.checked ? 'add' : 'delete'](e.dataset.id);
+}
 async function runGame(kind) {
   const p = kind === 'code' ? 'g' : 'r', dry = $(p + '-dry').checked;
-  const what = kind === 'code' ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : T('第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次');
+  const join = kind === 'run' && OV.join ? OV.join.rows.filter(x => x.state === 'ready' && (JOIN.pick || new Set([x.id])).has(x.id)).map(x => x.id) : null;
+  const what = join && join.length ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : kind === 'code' ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : T('第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次');
   if (!dry && !confirm(T`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
-  await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry});
+  await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry, ...(join ? {plans: join, same_keys: !!($('r-same') && $('r-same').checked)} : {})});
 }
 async function buildGameEditor() {
   let shots = null; try { shots = (await api('/api/config')).shots_spec; } catch (e) {}

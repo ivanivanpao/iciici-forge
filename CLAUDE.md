@@ -154,6 +154,8 @@
 - 有兩個以上時，`plan` 的動作和 `code` 都要加 `--plan <代號>`；`plan` 不加就列出每一個的進度。
 - 拿掉加錯的：`plan drop --plan stack`，先問。
 - 一次只有一版等使用者試玩。他決定之前，別的計畫也不能開始。
+- 組合：問使用者這次要接哪幾個，再 `run --plans stack,foe`（`--plans main` 是只檢查現在的遊戲）。可以先接一部分。按鍵撞在一起時問他要不要換，不要自己加 `--same-keys`。
+- 他玩過組合版說要改：問是哪個部分不對，用 `playtest change --note "原話" --back stack`（不要就 `reject`）。不確定、或接在一起才壞，寫 `--back join`。加出來的「修正」任務要他看過才 `plan confirm`。
 
 ### 組合和匯出
 
