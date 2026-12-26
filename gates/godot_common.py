@@ -3,7 +3,7 @@
 為什麼不能只看回傳碼：Godot 4 在腳本壞掉、場景載不起來時，常常還是回傳 0。
 所以要同時符合：回傳碼 0、log 有預期的標記、log 沒有錯誤、沒有逾時。
 """
-import atexit, contextlib, itertools, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
+import atexit, contextlib, itertools, json, os, re, secrets, shutil, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import language
 from language import T
@@ -75,7 +75,8 @@ def own_temp(prefix, keep=False, name=None):
             return d
         d.mkdir()
     else:
-        d = Path(tempfile.mkdtemp(prefix=prefix))
+        d = Path(tempfile.gettempdir()) / (prefix + secrets.token_hex(4))  # 只用英數字：mkdtemp 的亂數會有底線，審查的 AI 抄路徑時會寫成連字號，變成讀別的資料夾而被擋下
+        d.mkdir(mode=0o700)                                                # 已經有同名的就出錯，不會用到別人的
     f = open(d / TEMP_MARK, 'w', encoding='utf-8')
     json.dump({'by': 'game-dev-flow', 'keep': keep}, f); f.flush()         # 工具的舊名。改名後照用：換掉的話，舊版留下的暫存資料夾就認不得、不會清
     _marks[d] = f

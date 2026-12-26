@@ -141,6 +141,8 @@ r = fake_import('crash ok', ('--quit-after', '1')); check('不是匯入（例如
 tdir = (TMP / 'systemp').resolve(); tdir.mkdir(); tenv = {'TEMP': str(tdir), 'TMP': str(tdir)}       # 用自己的暫存區，不碰真的
 make = f"import sys, time; sys.path.insert(0, r'{SB / 'gates'}'); import godot_common as G; d = G.own_temp('flow-%s-', keep=%s); (d / 'x.txt').write_text('x'); print(d, flush=True); time.sleep(%s)"
 made = lambda kind, keep=False: Path(subprocess.run([PY, '-c', make % (kind, keep, 0)], capture_output=True, text=True, env=dict(os.environ, **tenv)).stdout.strip())
+names = [d.name for d in (GC.own_temp('flow-lab-') for _ in range(40)) if GC.drop_temp(d) or True]
+check('暫存資料夾的名稱：開頭之後只有英數字（有底線的話，AI 抄路徑會抄錯而被擋下），而且不重複', all(re.fullmatch(r'flow-lab-[0-9a-f]{8}', n) for n in names) and len(set(names)) == 40, names[:3])
 dead, kept, old = made('lab'), made('test', True), made('test', True)
 os.utime(old / GC.TEMP_MARK, (time.time() - 2 * 86400,) * 2)
 live_p = subprocess.Popen([PY, '-c', make % ('game', False, 60)], stdout=subprocess.PIPE, text=True, env=dict(os.environ, **tenv)); live = Path(live_p.stdout.readline().strip())
