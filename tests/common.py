@@ -11,7 +11,9 @@ REAL = Path(__file__).resolve().parents[1]                  # 專案根目錄
 TOWER = REAL / 'tests' / 'fixtures' / 'models' / 'tower'    # 範例塔：真的能走完整個流程的模型
 FIXTURE_GAME = REAL / 'tests' / 'fixtures' / 'game'         # 按空白鍵計數、中間放一座塔的小遊戲（疊在遊戲範本上）
 PY = os.environ['FAKE_PY'] = sys.executable                  # 批次檔用 %FAKE_PY%：直接寫路徑的話，路徑有中文、Windows 不是中文版時存不進去
+os.environ['FORGE_LANG'] = 'zh-Hant'                         # 測試比對中文訊息，不管這台電腦選了什麼語言。要在匯入工具的程式之前設好
 sys.path.insert(0, str(REAL / 'gates'))
+import language
 from godot_common import drop_temp, leash_self, own_temp
 leash_self()                                                # 測試開的程式（包括檢視器視窗）跟著測試一起結束，測試失敗、中斷也一樣
 _tmp = own_temp('flow-test-', keep=True); TMP = _tmp.resolve()  # 這次測試的暫存資料夾。沒過會留著，一天後的下一次測試或工作會自動清掉
@@ -21,8 +23,8 @@ SB = TMP / 'sb'                                             # 工具副本
 PJ = SB / 'projects' / 't'                                  # 副本裡的測試專案
 GAME = PJ / 'game'
 LOG = TMP / 'fake-log.jsonl'      # 假 claude 的呼叫紀錄；放在副本外面，否則會被「保護檔案」機制當成偷改而還原
-os.environ['FORGE_LANG'] = 'zh-Hant'                         # 測試比對中文訊息，不管這台電腦選了什麼語言
 os.environ['FORGE_LANG_FILE'] = str(TMP / 'language.txt')    # 選的語言也記在自己的檔案
+language.SAVED = TMP / 'language.txt'                        # 上面已經匯入了，位置要另外改：不然會寫到你真正的設定，同時跑的別組也會跟著換語言
 os.environ['FORGE_TOOLS'] = str(TMP / 'tools')                # 一律用環境變數指定的 Godot、Blender，測試才換得掉（run_tests.py 已經填好）
 os.environ['FORGE_SOFTWARE'] = str(TMP / 'software.json')    # 軟體的紀錄也用自己的，不讀、不改這台電腦的
 results = []

@@ -727,7 +727,9 @@ def outside_job(d, names, text, st):
     lines = [T('這個工作不是從這個介面開始的（例如從終端機），所以這裡只有進度，沒有完整的輸出。要停止，請到開始它的地方按 Ctrl+C。'), '',
              T('開始時間：{since}', since=d['since']), T('進度：') + (text or T('還讀不到'))] + ([T('執行紀錄：{names}', names=T('、').join(names))] if names else []) + \
             [T('第 {round} 輪：', round=h['round']) + (T('客觀檢查通過') if h.get('gate') else T('客觀檢查沒過')) for h in st.get('history', []) if 'gate' in h]
-    return {'id': f"out-{d['pid']}-{re.sub(r'[^0-9]', '', d['since'])}", 'label': d['cmd'], 'cmd': d['cmd'] + (T('（專案 {project}）', project=d['project']) if d['project'] else ''), 'running': True, 'view': False, 'rc': None,
+    import orchestrator as O
+    words = O.job_words(d['cmd'])
+    return {'id': f"out-{d['pid']}-{re.sub(r'[^0-9]', '', d['since'])}", 'label': words, 'cmd': words + (T('（專案 {project}）', project=d['project']) if d['project'] else ''), 'running': True, 'view': False, 'rc': None,
             'started': d['since'].replace(' ', 'T'), 'ended': None, 'outside': True, 'progress': text, 'lines': lines}
 
 
@@ -736,11 +738,12 @@ def child_env(**more):
 
 
 def start_job(args, label, names=(), after=None):
-    """在背景跑協調器的指令，回傳工作編號。after：跑完（或被停止）之後要做的事"""
+    """在背景跑協調器的指令，回傳工作編號。label：這個工作的指令，畫面上會換成白話（job_words）。after：跑完（或被停止）之後要做的事"""
     with LOCK:
         if CLOSING:
             raise RuntimeError(T('介面正在關閉，不能開始新的工作'))
         O = orch()
+        label = O.job_words(label)
         needs = O.job_needs(args[0], list(names), O.PNAME)
         view = args[0] == 'play'
         if view:

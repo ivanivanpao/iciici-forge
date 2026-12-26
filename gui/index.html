@@ -342,7 +342,7 @@ audio{height:36px;max-width:100%}
 #console.open .chev{transform:rotate(180deg)}
 #console pre{margin:0;max-height:36vh;overflow:auto;padding:12px 18px 16px;font:12.5px/1.65 "Cascadia Code",Consolas,monospace;display:none;white-space:pre-wrap;background:var(--code);border-top:1px solid var(--line);color:var(--text)}
 #console.open pre{display:block}
-#c-jobs{display:none;padding:2px 18px 8px;margin:0;flex-wrap:wrap}
+#c-jobs{display:none;padding:2px 18px 8px;margin:0;flex-wrap:wrap}#c-jobs small{color:var(--muted);margin-left:4px}
 #console.open #c-jobs.many{display:flex}
 
 /* 設定表單與對話框 */
@@ -1900,6 +1900,8 @@ async function cmd(body) {
   try { const r = await api('/api/cmd', body); showJob(r.id || ''); }
   catch (e) { alert(e.message); }
 }
+// 開始的時間：今天的只寫幾點幾分，其他的加上日期
+const atTime = t => (t.slice(0, 10) === new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) ? '' : t.slice(5, 10) + ' ') + t.slice(11, 16);
 function showJob(id) { CUR_JOB = id; jobSeen = 0; $('c-log').textContent = ''; $('console').classList.add('open'); pollJob(); }
 async function stopJob() {
   let j; try { j = await api('/api/job?since=999999999&id=' + CUR_JOB); } catch (e) { return alert(e.message); }
@@ -1928,7 +1930,7 @@ async function pollJob() {
         (j.cmd ? T`上一個工作：${esc(j.cmd)}，${j.rc === 0 ? `<span class="ok">${T('結束')}</span>` : `<span class="bad">${T('結束（回傳碼')} ` + j.rc + `${T('）')}</span>`}` : T('沒有工作在跑'))) + (more > 1 ? T`・共 ${more} 個在跑` : '');
       $('c-stop').style.display = j.running && !j.outside ? '' : 'none';          // 別處開的工作，介面停不了它
       $('c-jobs').classList.toggle('many', j.jobs.length > 1);
-      $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.label)}</button>`).join('');
+      $('c-jobs').innerHTML = j.jobs.slice().reverse().map(x => `<button class="b ${x.id === j.id ? 'on' : ''}" data-id="${esc(x.id)}" onclick="showJob(this.dataset.id)">${x.running ? '▶ ' : x.rc === 0 ? '✓ ' : '✗ '}${esc(x.label)} <small>${esc(atTime(x.started))}</small></button>`).join('');
       $('console').classList.toggle('running', more > 0);           // 執行中時輸出面板的指示燈會閃
       const step = JSON.stringify(j.step);                          // 有工作開始、結束、換下一輪才重讀總覽，不用一直讀
       if (more < jobRunning || step !== STEP) { STEP = step; loadOverview(); if ($('runs').classList.contains('on')) loadRuns(); }
@@ -1941,18 +1943,26 @@ async function pollJob() {
 setInterval(pollJob, 1500);
 
 // ---------- 執行紀錄 ----------
+// 紀錄資料夾的名稱（例如 model-axe-20261226-101232）換成白話和時間：['做模型 axe', '12-26 10:12']。看不懂的照原樣
+function runName(id) {
+  const m = id.match(/^(?:(model|queue|code|export|playtest|feedback|find|plan)-)?(?:(.+)-)?\d{4}(\d\d)(\d\d)-(\d\d)(\d\d)\d\d(?:-\d+)?$/);
+  if (id === 'gates-only') return [T('檢查遊戲'), ''];
+  if (!m) return [id, ''];
+  return [m[1] === 'model' ? T`做模型 ${m[2] || ''}` : {queue: T('排隊做模型'), code: T('寫遊戲'), export: T('匯出遊戲'), playtest: T('試玩'), feedback: T('整理意見'), find: T('找現成的模型'), plan: T('整理計畫')}[m[1]] || T('組合遊戲'), `${m[3]}-${m[4]} ${m[5]}:${m[6]}`];
+}
+const RUN_STATES = {...Q_NAMES, ...RUN_NAMES, done: T('做完了'), draft: T('整理好了'), applied: T('已採用'), imported: T('已匯入')};      // 紀錄的結果代號換成白話
 async function loadRuns() {
   const runs = await api('/api/runs');
-  const kind = {model: T('模型'), queue: T('模型排隊'), code: T('寫程式'), run: T('組合'), gates: T('只跑關卡'), export: T('匯出'), playtest: T('試玩'), feedback: T('整理意見'), find: T('找模型'), plan: T('整理計畫')};
   $('r-list').innerHTML = runs.length ? runs.map(r => `<button class="b ${r.id === CUR_RUN ? 'on' : ''}" data-run="${esc(r.id)}" onclick="openRun(this.dataset.run)">
-    <span class="li-name">${esc(r.id)}</span><span class="li-sub"><span class="tag">${kind[r.kind]}</span> ${esc(r.state === 'running' ? r.live ? T('進行中') : r.live === false ? T('做到一半中斷了') : 'running' : r.state || '')}${r.dry_run ? T('・乾跑') : ''}${r.rounds ? '・' + T`${r.rounds} 輪` : ''}${r.cost ? T('・約 $') + r.cost.toFixed(2) : ''}</span></button>`).join('')
+    <span class="li-name">${esc(runName(r.id)[0])}</span><span class="li-sub">${runName(r.id)[1] ? esc(runName(r.id)[1]) + '・' : ''}${esc(r.state === 'running' ? r.live ? T('進行中') : r.live === false ? T('做到一半中斷了') : T('進行中') : RUN_STATES[r.state] || r.state || '')}${r.dry_run ? T('・乾跑') : ''}${r.rounds ? '・' + T`${r.rounds} 輪` : ''}${r.cost ? T('・約 $') + r.cost.toFixed(2) : ''}</span></button>`).join('')
     : `<p class="muted">${T('還沒有任何紀錄。')}</p>`;
 }
 async function openRun(id) {
   CUR_RUN = id; goTab('runs');
   let r; try { r = await api('/api/run?id=' + encodeURIComponent(id)); } catch (e) { $('r-detail').innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; return; }
   const f = r.files, base = id + '/';
-  let h = `<h2>${esc(id)}</h2>`;
+  const [name, at] = runName(id), top = `<h2>${esc(name)}　<small class="muted">${esc(at)}</small></h2><p class="muted">${T('紀錄資料夾：')}<code>workspace/${esc(id)}</code></p>`;
+  let h = top;
   if (f.includes('REPORT.md')) h += `<div class="card md">${md(await (await fetch(wsUrl(base + 'REPORT.md'))).text())}</div>`;
   const msgs = f.filter(x => x.startsWith('messages/'));
   if (msgs.length) h += `<div class="card"><h2>${T('每一輪的訊息')}</h2><div class="tabs">${msgs.map(m => `<button class="b" data-rel="${esc(base + m)}" onclick="showMsg(this,this.dataset.rel)">${esc(m.replace('messages/', ''))}</button>`).join('')}</div><div id="r-msg" class="md"></div></div>`;
@@ -1970,7 +1980,7 @@ async function openRun(id) {
       return `<figure><img src="${wsUrl(base + x)}" alt="${esc(n)}" onclick="zoom(this.src)"><figcaption><b>${esc(n)}</b><br><span class="muted">${esc(desc[n] || '')}</span></figcaption></figure>`;
     }).join('') + '</div></div>';
   }
-  if (h === `<h2>${esc(id)}</h2>`) h += `<p class="muted">${T('這筆紀錄沒有報告或截圖（可能中途被停止）。')}</p>`;
+  if (h === top) h += `<p class="muted">${T('這筆紀錄沒有報告或截圖（可能中途被停止）。')}</p>`;
   $('r-detail').innerHTML = h;
   loadRuns();
 }

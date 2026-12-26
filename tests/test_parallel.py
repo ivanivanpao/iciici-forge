@@ -49,13 +49,13 @@ ps = {'tower': start('model', 'tower', '--rounds', '1', scenario='par'), 'p2': s
 together = wait_for(lambda: all(map(here, ps)), 90)
 check('S6 兩個模型和一個寫程式同時在做', together and len(job_files()) == 3, [p.poll() for p in ps.values()])
 check('S6 做的時候你的檔案沒有被動到：模型還沒搬回來，遊戲資料夾還在你的分支', not src('tower').exists() and not src('p2').exists() and g('rev-parse', '--abbrev-ref', 'HEAD') == 'main' and not g('status', '--porcelain'), g('status'))
-rc, out = orch('model', 'tower', '--dry-run'); check('S6 同一個模型啟動第二次 → 擋下，說明是哪個工作', rc == 4 and 'model tower' in out and '同一個東西' in out, out[-400:])
+rc, out = orch('model', 'tower', '--dry-run'); check('S6 同一個模型啟動第二次 → 擋下，說明是哪個工作', rc == 4 and '做模型 tower' in out and '同一個東西' in out, out[-400:])
 rc, out = orch('run', '--dry-run'); check('S6 同一個遊戲已經在寫程式，不能同時組合', rc == 4 and '同一個東西' in out, out[-400:])
-rc, out = orch('release', 'tower'); check('S6 正在做的模型不能發布', rc == 4 and 'model tower' in out, out[-400:])
+rc, out = orch('release', 'tower'); check('S6 正在做的模型不能發布', rc == 4 and '做模型 tower' in out, out[-400:])
 rc, out = orch('model', 'p3', '--dry-run'); check('S6 已經有 3 個在做 → 第 4 個擋下', rc == 4 and '最多跑 3 個' in out, out[-400:])
 p3cl = PJ / 'models' / 'p3' / 'checklist.md'
 rc, out = orch('add-check', '途中加的規則', '--model', 'p3'); check('S6 有工作在做時可以替沒在做的模型加規則', rc == 0 and '途中加的規則' in p3cl.read_text('utf-8'), out)
-rc, out = orch('add-check', '途中加的規則'); check('S6 工作正在用的驗收清單途中不能改 → 擋下，說明是哪個工作', rc == 4 and 'code' in out and 'visual-checklist.md' in out and vcl.read_bytes() == clean[vcl], out)
+rc, out = orch('add-check', '途中加的規則'); check('S6 工作正在用的驗收清單途中不能改 → 擋下，說明是哪個工作', rc == 4 and '寫遊戲' in out and 'visual-checklist.md' in out and vcl.read_bytes() == clean[vcl], out)
 set_cfg(max_parallel_jobs=1); rc, out = orch('model', 'p3', '--dry-run')
 check('S6 途中把設定改回 1：新的工作要等全部做完', rc == 4 and '都結束' in out, out[-400:]); set_cfg(max_parallel_jobs=3)
 go('tower', 'p2', 'game')
@@ -194,9 +194,9 @@ try:
         ids[who] = api('/api/cmd', body)[1].get('id')
         assert wait_for(lambda: here(who), 60), api('/api/job')
     c, r = api('/api/job?id=' + ids['p2'])
-    check('S6 介面看得到三個工作，可以分別看輸出', len(set(ids.values())) == 3 and [j['running'] for j in r['jobs']] == [True] * 3 and 'model p2' in r['cmd'] and r['own_copy'], r)
+    check('S6 介面看得到三個工作，可以分別看輸出', len(set(ids.values())) == 3 and [j['running'] for j in r['jobs']] == [True] * 3 and '做模型 p2' in r['cmd'] and r['own_copy'], r)
     dom = page_dom(url, 8); chips = re.search(r'<div id="c-jobs".*?</div>', dom, re.S)[0]
-    check('S6 介面的輸出面板列出三個工作，看得出有幾個在跑', chips.count('▶') == 3 and 'model p2' in chips and '共 3 個在跑' in dom, chips)
+    check('S6 介面的輸出面板列出三個工作，看得出有幾個在跑', chips.count('▶') == 3 and '做模型 p2' in chips and '共 3 個在跑' in dom, chips)
     c, r = api('/api/cmd', {'cmd': 'model', 'name': 'p2'})
     check('S6 介面：同一個模型再按一次 → 擋下', c == 400 and '同一個東西' in r['error'], r)
     task_was, p3_md = (PJ / 'TASK.md').read_bytes(), PJ / 'models' / 'p3' / 'spec.md'

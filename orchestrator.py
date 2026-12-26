@@ -939,11 +939,31 @@ def lock_mutex():
                     f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def job_words(cmd):
+    """把工作的指令（例如 model axe --rounds 3）換成給人看的話（做模型 axe）。不認得的照原樣顯示"""
+    head, _, rest = cmd.partition(' ')
+    if head == 'find':
+        return T('找現成的模型') + (T('：') + rest if rest else '')
+    words = rest.split()
+    pair = {'plan next': T('做下一個任務'), 'plan draft': T('請 AI 拆計畫'), 'plan import': T('整理計畫'), 'plan confirm': T('確認計畫'), 'feedback try': T('試試看意見的數字'), 'feedback apply': T('採用整理好的意見'),
+            'engine upgrade': T('換成新版的 Godot、Blender'), 'engine restore': T('回到換版本前的備份'), 'person --list': T('看有哪些人物素材')}.get(' '.join([head, *words[:1]]))
+    if pair:
+        return pair
+    names = [w for before, w in zip([''] + words, words) if not w.startswith('-') and before not in ('--rounds', '--models')]
+    who = T('{name} 等 {n} 個', name=names[0], n=len(names)) if len(names) > 3 else T('、').join(names)
+    text = {'model': T('做模型 {who}', who=who), 'lab': T('看模型 {who}', who=who), 'person': T('產生人物 {who}', who=who), 'import': T('匯入模型 {who}', who=who), 'release': T('發布模型 {who}', who=who),
+            'unrelease': T('撤回模型 {who}', who=who), 'sound': T('處理音效 {who}', who=who), 'new-project': T('建立專案 {who}', who=who), 'use': T('切換到專案 {who}', who=who), 'code': T('寫遊戲'), 'run': T('組合遊戲'),
+            'gates': T('檢查遊戲'), 'play': T('試玩'), 'playtest': T('收下或退回遊戲'), 'export': T('匯出遊戲'), 'feedback': T('整理意見'), 'plan': T('開發計畫'), 'engine': T('換 Godot、Blender 的版本'), 'add-check': T('加入檢查規則')}.get(head)
+    if text is None:
+        return cmd
+    return text.strip() + (T('（真模型）') if head == 'gates' and 'real' in words else '') + (T('（乾跑）') if '--dry-run' in words else '')
+
+
 def holder_state(path):
     """看一個登記檔（鎖或工作）是誰的，回傳 (狀態, 說明, 內容)。狀態：free 沒有這個檔案、stale 是當掉留下的、busy 還在跑、unknown 判斷不出來"""
     try:
         d = json.loads(Path(path).read_text('utf-8'))
-        who = T('專案 {project} 的 {cmd}（{since} 開始，程序編號 {pid}）', project=d['project'] or T('（不分專案）'), cmd=d['cmd'], since=d['since'], pid=d['pid'])
+        who = T('專案 {project}：{cmd}（{since} 開始，程序編號 {pid}）', project=d['project'] or T('（不分專案）'), cmd=job_words(d['cmd']), since=d['since'], pid=d['pid'])
         if d['host'] != platform.node():
             return 'unknown', T('鎖是另一台電腦（{host}）留下的：{who}', host=d['host'], who=who), d
         alive, started = proc_state(d['pid'])

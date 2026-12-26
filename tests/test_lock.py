@@ -27,7 +27,7 @@ try:
     check('S2 鎖：記下專案、指令、程序編號、開始時間', info['project'] == 't' and info['cmd'] == 'model axe' and info['pid'] and info['started'] and info['since'], info)
     for a in (('model', 'axe'), ('model', 'm2', '--project', 't2'), ('code',), ('run',), ('gates',), ('release', 'axe'), ('unrelease', 'axe'), ('add-check', 'x'), ('use', 't2'), ('new-project', 'zz')):
         rc, out = orch(*a)
-        check(f"S2 鎖：工作在跑時從終端機啟動 {' '.join(a)} → 擋下，說明是哪個工作", rc == 4 and 'model axe' in out and info['since'] in out, (rc, out[-300:]))
+        check(f"S2 鎖：工作在跑時從終端機啟動 {' '.join(a)} → 擋下，說明是哪個工作", rc == 4 and '做模型 axe' in out and info['since'] in out, (rc, out[-300:]))
     check('S2 鎖：被擋下的都沒有叫 AI、沒有動到檔案', len(fake_calls()) == n and mcl.read_bytes() != mcl_before and not (SB / 'projects' / 'zz').exists())
     rc, out = orch('status')
     check('S2 鎖：status 不受影響', rc == 0, out)

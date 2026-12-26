@@ -237,7 +237,7 @@ try:
     check('（準備）工作跑起來了，假開發者改了受保護的清單', until(lambda: mcl.read_bytes() != before, 40), a.js("$('c-log').textContent"))
     job = O.json.loads((SB / 'projects' / '.lock').read_text('utf-8'))['pid']
     a.close(); text = dialog(a.pid, 2)
-    check('有工作在跑：關閉前先問是哪個工作，按取消就繼續跑', 'model axe' in text and '縮到最小' in text and alive(job) and windows(a.pid), text)
+    check('有工作在跑：關閉前先問是哪個工作，按取消就繼續跑', '做模型 axe' in text and '縮到最小' in text and alive(job) and windows(a.pid), text)
     u.SetWindowPos(w.HWND(main), 0, 140, 90, 1240, 800, 0x14); place = rect(main)
     a.js(F11); check('只按 F11 不會改掉設定裡的選擇', until(lambda: covered(main), 5) and kept() == 'normal', (rect(main), kept()))
     a.close(); dialog(a.pid, 1)
@@ -248,8 +248,9 @@ try:
     a = Remote(8860); opened.append(a); a.wait('READY'); main = windows(a.pid)[0]
     check('選過「一般視窗」：下次打開就是一般視窗，在同樣的位置、同樣的大小（關閉時是全螢幕也一樣）', rect(main) == place, (rect(main), place))
     check('記得深淺色', a.js("document.documentElement.dataset.theme") == 'light')
+    check('（準備）總覽的資料讀回來了', until(lambda: a.js('!!OV'), 40))      # 還沒讀回來就按，網頁不知道有哪些模型，工作不會開始
     a.js("document.getElementById('intro')?.click(); cmd({cmd: 'model', name: 'axe', rounds: 1}); 1")
-    until(lambda: mcl.read_bytes() != before, 40)
+    check('（準備）工作又跑起來了', until(lambda: mcl.read_bytes() != before, 40), a.js("$('c-log').textContent"))
     job = O.json.loads((SB / 'projects' / '.lock').read_text('utf-8'))['pid']
     subprocess.run(['taskkill', '/F', '/PID', str(a.pid)], capture_output=True)      # 只結束介面自己，不含它開的程式
     check('介面被強制結束：工作也跟著結束，不會留在背景', until(lambda: not alive(job), 15))

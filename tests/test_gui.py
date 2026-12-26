@@ -29,6 +29,14 @@ check('別處開的工作做到哪裡：排隊到第幾個、第幾輪；舊的�
 for n_ in rec:
     shutil.rmtree(ws_ / n_)
 
+# 畫面上的工作名稱：介面和終端機開得出來的每一種指令都要有白話，不能直接顯示指令
+words_ = {'plan next': '做下一個任務', 'play': '試玩', 'model axe --rounds 3 --dry-run': '做模型 axe（乾跑）', 'model a b c': '做模型 a、b、c', 'model a b c d': '做模型 a 等 4 個', 'gates --models real': '檢查遊戲（真模型）', 'gates --models placeholder': '檢查遊戲',
+          'find low poly barrel': '找現成的模型：low poly barrel', 'person --list': '看有哪些人物素材', 'person joe': '產生人物 joe', 'feedback': '整理意見', 'sound jump': '處理音效 jump', 'code': '寫遊戲', 'something new': 'something new'}
+check('工作名稱換成白話；不認得的照原樣', {k: O.job_words(k) for k in words_} == words_, {k: O.job_words(k) for k in words_})
+src_ = (SB / 'orchestrator.py').read_text('utf-8')
+raw_cmds = [c for c in re.findall(r"add_parser\('([\w-]+)'", src_) if c != 'status' and O.job_words(c + ' x') == c + ' x']
+check('每一種指令都有白話的名稱（status 只看狀態，不會變成工作）', not raw_cmds and len(re.findall(r"add_parser\('", src_)) > 10, raw_cmds)
+
 # workspace 裡放一個網頁檔：介面不能把它提供出去（AI 寫的網頁打開後，能用網址裡的 token 操作介面）
 lab = PJ / 'workspace' / 'lab'; lab.mkdir(parents=True, exist_ok=True)
 (lab / 't.html').write_text('<!doctype html><script>fetch("/api/overview")</script>', 'utf-8')
@@ -91,9 +99,9 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
   }
   await setMap(false); r.flat = [MAP, $('ov-map').hidden, $('ov-flow').hidden, $('map-view').childElementCount];
   // 別處在跑工作：輸出列說得出來、沒有停止按鈕、存檔前會提醒；中斷的紀錄說得清楚
-  { const now = api, said = []; confirm = t => { said.push(t); return false; }; const far = {id: 'out-1', cmd: 'code（專案 t）', running: true, view: false, outside: true, progress: '第 2 輪', started: new Date(Date.now() - 65 * 6e4 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19)};
+  { const now = api, said = []; confirm = t => { said.push(t); return false; }; const far = {id: 'out-1', cmd: '寫遊戲（專案 t）', label: '寫遊戲', running: true, view: false, outside: true, progress: '第 2 輪', started: new Date(Date.now() - 65 * 6e4 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19)};
     api = async (p, b) => p.startsWith('/api/job?') ? {...far, total: 0, lines: ['進度：第 2 輪'], own_copy: false, step: [], jobs: [far]} : now(p, b);
-    await wait(() => !polling); CUR_JOB = ''; await pollJob(); r.outside = [$('c-state').innerText, $('c-stop').style.display, $('c-log').textContent, await okToWrite('存檔', '存的檔案'), said]; api = now; confirm = () => false;
+    await wait(() => !polling); CUR_JOB = ''; await pollJob(); r.chip = $('c-jobs').innerText; r.names = ['model-my-axe-20261226-101232', 'code-20261226-101232-2', '20261226-101232', 'gates-only', 'playtest-20261226-101232', 'other'].map(runName); r.states = ['approved', 'max_rounds', 'stalled', 'needs_fix', 'shape_ok', 'need_motion', 'blocked_on_model', 'error', 'stopped', 'done', 'draft', 'applied', 'imported'].filter(x => !RUN_STATES[x]); r.outside = [$('c-state').innerText, $('c-stop').style.display, $('c-log').textContent, await okToWrite('存檔', '存的檔案'), said]; api = now; confirm = () => false;
     r.live = [true, false, null].map(live => gameRunText({id: 'x', state: 'running', rounds: 1, round: 2, live}).replace(/<[^>]*>/g, '').trim()); }
   await loadSettings(); r.settings = $('s-form').innerText; r.errors = perrs;
   $('probe').textContent = JSON.stringify(r);
@@ -367,8 +375,8 @@ try:
     try:
         wait_for(lambda: mcl.read_bytes() != mcl_before)
         j_, live_, runs_ = api('/api/job')[1], axe_(), api('/api/runs')[1]
-        check('別處開的工作：輸出列看得到是哪個專案的什麼工作、第幾輪', j_['running'] and j_.get('outside') and j_['cmd'] == 'model axe（專案 t）' and j_['progress'] == '第 1 輪' and '進度：第 1 輪' in j_['lines']
-              and [x['cmd'] for x in j_['jobs'] if x['running']] == ['model axe（專案 t）'] and j_['step'] == [[[f"model-axe-{live_['run_id']}"], '第 1 輪']], j_)
+        check('別處開的工作：輸出列看得到是哪個專案的什麼工作、第幾輪', j_['running'] and j_.get('outside') and j_['cmd'] == '做模型 axe（專案 t）' and j_['progress'] == '第 1 輪' and '進度：第 1 輪' in j_['lines']
+              and [x['cmd'] for x in j_['jobs'] if x['running']] == ['做模型 axe（專案 t）'] and j_['step'] == [[[f"model-axe-{live_['run_id']}"], '第 1 輪']], j_)
         check('總覽和執行紀錄分得出真的在跑', live_['state'] == 'running' and live_['live'] is True and live_['round'] == 1 and [r['live'] for r in runs_ if r['id'] == f"model-axe-{live_['run_id']}"] == [True], live_)
         check('別處開的工作不能從介面停止', api('/api/job/stop', {'id': j_['id']})[1] == {'stopped': False} and api('/api/job/stop', {})[1] == {'stopped': False} and p_.poll() is None)
     finally:
@@ -429,7 +437,9 @@ try:
     check('觸控板兩指縮放：整個介面不會被縮放，一般捲動照常，左右滑不會換頁', r.get('pinch') == [True, True, False, 'none'], r.get('pinch'))
     check('在 3D 地圖上兩指縮放：放大地圖，指著的模型留在原地；一般捲動不縮放；縮回來就回到中間', m3[0] is not True or r.get('mapZoom') == [[1, 1.5, 1.5], [0, True], 0], r.get('mapZoom'))
     o_ = r.get('outside') or [''] * 4 + [['']]
-    check('別處開的工作：輸出列寫出進度和跑了多久，沒有停止按鈕；存檔前會提醒', '執行中：code（專案 t）' in o_[0] and '第 2 輪' in o_[0] and '從別處開始的' in o_[0] and '1 小時 5 分鐘' in o_[0] and o_[1] == 'none' and '進度：第 2 輪' in o_[2]
+    check('工作和紀錄的名稱是白話，加上開始時間', re.fullmatch(r'▶ 寫遊戲 (\d\d-\d\d )?\d\d:\d\d', r.get('chip', '').strip()) and r.get('names') == [['做模型 my-axe', '12-26 10:12'], ['寫遊戲', '12-26 10:12'], ['組合遊戲', '12-26 10:12'], ['檢查遊戲', ''], ['試玩', '12-26 10:12'], ['other', '']], (r.get('chip'), r.get('names')))
+    check('執行紀錄的結果都有白話，不會顯示英文代號', r.get('states') == [], r.get('states'))
+    check('別處開的工作：輸出列寫出進度和跑了多久，沒有停止按鈕；存檔前會提醒', '執行中：寫遊戲（專案 t）' in o_[0] and '第 2 輪' in o_[0] and '從別處開始的' in o_[0] and '1 小時 5 分鐘' in o_[0] and o_[1] == 'none' and '進度：第 2 輪' in o_[2]
           and o_[3] is False and '不是從這個介面開始的' in o_[4][0], o_)
     check('紀錄寫著還在做的：真的在跑、中斷了、分不出來，三種說法不同', r.get('live') == ['進行中，第 2 輪 看紀錄', '做到一半中斷了 做完 1 輪 看紀錄', '進行中（或中途被停止） 做完 1 輪 看紀錄'], r.get('live'))
     check('S4 設定頁沒有網頁版的項目', '截圖' in r['settings'] and not re.search('webgpu|瀏覽器|建置|幀時間', r['settings'], re.I), r['settings'][-600:])

@@ -62,7 +62,7 @@ try:
     p = start('model', 'axe', '--rounds', '1', scenario='model_slow', FAKE_SB=str(E)); wait_for(lambda: mcl.read_bytes() != before)
     a = [api('/api/cmd', {'cmd': 'code', 'dry': True}), api('/api/cmd', {'cmd': 'model', 'name': 'axe'}), api('/api/project/use', {'name': 't'})]
     kill(p); p.communicate()
-    check('S2 鎖：終端機有工作在跑，介面啟動工作、切換專案都被擋，說明是哪個工作', all(c == 400 and 'model axe' in r['error'] for c, r in a), a)
+    check('S2 鎖：終端機有工作在跑，介面啟動工作、切換專案都被擋，說明是哪個工作', all(c == 400 and '做模型 axe' in r['error'] for c, r in a), a)
     run('add-check', '清鎖')
 
     # 介面按停止之後，馬上能再開始別的工作

@@ -70,6 +70,7 @@ for c in CODES:
 check('其他語言的專案範本跟原文一樣完整', not bad, bad)
 
 # ---------- 選哪一種 ----------
+check('測試不會寫到這台電腦真正的語言設定', W.L.SAVED == TMP / 'language.txt', W.L.SAVED)
 have = W.L.languages()
 check('Windows 是中文就用中文，其他都用英文', [W.L.pick(x, have) for x in ('zh-TW', 'zh-CN', 'en-US', 'ja-JP', '')] == ['zh-Hant', 'zh-Hant', 'en', 'en', 'en'], have)
 os.environ.pop('FORGE_LANG'); W.L.save('en'); saved = W.L.current(); (TMP / 'language.txt').write_text('壞掉', 'utf-8'); broken = W.L.current(); (TMP / 'language.txt').unlink(); os.environ['FORGE_LANG'] = 'zh-Hant'
