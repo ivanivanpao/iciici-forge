@@ -5,18 +5,21 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 REAL = Path(__file__).resolve().parents[1]
+os.environ['FORGE_LANG'] = 'zh-Hant'                                     # 測試比對中文訊息。要在匯入工具的程式之前設好，不然英文的 Windows 會用英文
 sys.path.insert(0, str(REAL / 'gates'))
+import language
 from godot_common import drop_temp, own_temp
 _tmp = own_temp('flow-test-', keep=True)
 TMP = _tmp.resolve() / '測試 資料夾'; TMP.mkdir()                         # 路徑有中文和空白也要能裝
 SYS = Path(os.environ['SystemRoot'])
 (TMP / 'temp').mkdir()
 os.environ.update(LOCALAPPDATA=str(TMP / 'local'), USERPROFILE=str(TMP / 'home'), HOME=str(TMP / 'home'), TEMP=str(TMP / 'temp'), TMP=str(TMP / 'temp'), FORGE_TOOLS=str(TMP / 'tools'),
-                  FORGE_LANG='zh-Hant', PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
+                  PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
 os.environ['PSModuleAnalysisCachePath'] = str(TMP / 'ps-cache')            # 不然 PowerShell 找不到使用者的資料夾，會把快取寫在目前的資料夾
 os.environ['PATH'] = os.pathsep.join(map(str, (SYS / 'System32', SYS, SYS / 'System32' / 'WindowsPowerShell' / 'v1.0')))      # 這台真的 Git、Claude Code 都看不到
 for v in ('GODOT', 'BLENDER', 'GUT_DIR', 'FORGE_SOFTWARE', 'FORGE_WINDOW', 'FORGE_FAKE_PC', 'FORGE_REPO', 'FORGE_LANG_FILE', 'CLAUDE_CODE_GIT_BASH_PATH'):
     os.environ.pop(v, None)
+language.SAVED = TMP / 'local' / 'iciici-forge' / 'language.txt'         # 上面已經匯入了，位置要另外改，不會寫到你真正的設定
 import tempfile
 tempfile.tempdir = str(TMP / 'temp')
 for d in ('local', 'home', 'tools'):

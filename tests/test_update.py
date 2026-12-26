@@ -150,7 +150,7 @@ try:
     lock = app / 'projects' / '.lock'
     sys.path.insert(0, str(app)); import orchestrator as O; sys.path.remove(str(app))
     with O.JobLock('model axe', 'g'):
-        check('有工作在跑：不更新，說是哪個工作', 'model axe' in why(U.prepare, app))
+        check('有工作在跑：不更新，說是哪個工作', '做模型 axe' in why(U.prepare, app))
     last = U.records(); U.save(U.SOFT, {**last, 'last': {}})
     text = why(U.prepare, app); U.save(U.SOFT, last)
     check('要換的軟體沒有選裝法、也沒有上次的紀錄：停下來問，不自己決定', 'Blender' in text and 'Godot' in text and photo(app) == mine and not (TMP / 'tools' / 'godot-4.9').exists(), text)
