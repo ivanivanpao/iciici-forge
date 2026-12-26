@@ -489,6 +489,21 @@ Changing `do`, `dont`, `files`, `done` or `tests` makes it a different task, so 
 | `files` | Can't overlap with another plan. Plans other than the main game can't list `main.gd` or `main.tscn` |
 | Inputs and text | In `project.godot`, only actions starting with `<ID>_` under `[input]`; in `texts/texts.csv`, only codes starting with the ID in capitals and `_` |
 
+Agreements between plans go at the top level, next to `stages`. Leave them out if there are none:
+
+```json
+"gives": [{ "id": "tower", "text": "The stacked tower. count says how many layers, and adding one emits changed(layers)", "scene": "systems/stack/tower.tscn",
+            "methods": [{ "name": "count", "args": [], "returns": "int" }], "signals": [{ "name": "changed", "args": ["int"] }] }],
+"needs": ["main.hero"]
+```
+
+| Item | Rule |
+|---|---|
+| `gives` | What other parts can use. `scene` is a `.tscn` of this plan; types are written as in GDScript. The task that builds it includes `test/scenarios/part_<ID>_<id>.gd` |
+| `needs` | What this part needs, written `ID.id`; for the main game, `main.id`. The main game can't have `needs`. If there is no small test yet, the first task includes it |
+| Stand-ins | `playgrounds/<own ID>/stand_ins/<ID>_<id>.tscn` |
+| Getting a part | In a playground, `preload("res://core/parts.gd").create("stack.tower")`. The tool puts in `core/parts.gd` and `core/parts.json`, and the AI can't change them |
+
 ## Screenshot list (shots.json)
 
 ```json

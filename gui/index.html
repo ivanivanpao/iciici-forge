@@ -291,6 +291,7 @@ audio{height:36px;max-width:100%}
 .pl-steps{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0;margin:0 0 16px}
 .pl-steps li{border-top:4px solid var(--line-strong);padding-top:6px;color:var(--faint);font-size:13.5px}
 .pl-steps li.done{border-color:var(--key);color:var(--ok)}.pl-steps li.on{border-color:var(--key);color:var(--text);font-weight:700}.pl-steps li.warn{border-color:var(--warn);color:var(--text);font-weight:700}.pl-steps li.bad{border-color:var(--bad);color:var(--bad);font-weight:700}
+.pl-links{margin-top:12px}.pl-links summary{cursor:pointer}.pl-links ul{margin:4px 0 10px;padding-left:20px}.pl-links li{margin:4px 0}
 .pl-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:14px}
 .pl-one{min-width:0;text-align:left;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:12px 14px;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px}
 .pl-one:hover{background:var(--panel-2);border-color:var(--accent)}.pl-one[aria-current]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
@@ -1746,6 +1747,13 @@ function planList(v, editing) {
     : `<div class="card-head"><h2>${esc(p.title)}</h2><span class="tag">${T`${v.done}／${v.total} 個完成`}</span><span class="spacer"></span>${v.tasks[v.current] && v.tasks[v.current].state === 'running' ? '' : `<button class="b" onclick="planEdit()">${T('改計畫')}</button>`}<button class="b" onclick="planSwitch('stop')">${v.id ? T('這個計畫先不做') : T('先不照計畫做')}</button>${v.id && !Object.values(v.tasks).some(t => t.state === 'accepted') ? `<button class="b d" onclick="planRemove()">${T('拿掉這個計畫')}</button>` : ''}</div>`;
   return `<div class="card">${head}${top}${stages}${editing ? `<div class="pl-stage"><button class="b" onclick="planAddStage()">${T('＋ 加一段')}</button> <button class="b" onclick="planSave()">${T('先存檔')}</button></div>` : ''}</div>`;
 }
+function planLinks(v) {
+  const give = v.plan.gives || [], need = v.plan.needs || []; if (!give.length && !need.length) return '';
+  const row = (k, text) => `<li>${esc(text || k)}<div class="muted">${T`技術名稱：${esc(k)}`}</div></li>`, all = {};
+  for (const p of OV.plans || []) for (const g of (p.plan && p.plan.gives) || []) all[(p.id || 'main') + '.' + g.id] = `「${planTitle(p)}」：${g.text}`;
+  return `<details class="pl-links"><summary>${T('跟別的部分的約定')}</summary><p class="help">${T('每個計畫之間怎麼接，由程式檢查，AI 不能改。不清楚的話，在想法裡寫下來請 AI 重拆。')}</p>
+    ${give.length ? `<b>${T('給別的部分用的')}</b><ul>${give.map(g => row((v.id || 'main') + '.' + g.id, g.text)).join('')}</ul>` : ''}${need.length ? `<b>${T('需要別的部分的')}</b><ul>${need.map(k => row(k, all[k])).join('')}</ul>` : ''}</details>`;
+}
 function planTop(v, editing) {
   const failed = v.last && v.last.state === 'error' && !v.confirmed ? `<div class="notice bad">${T`上次請 AI 整理沒有完成：${esc(v.last.error)}`}</div>` : '';
   if (planBusy(v)) return `<div class="card"><h2>${T('AI 正在整理計畫…')}</h2><p class="help" style="margin:0">${T('通常要幾分鐘。整理好會出現在這裡，讓你看過、改過再確認。過程在最下面的輸出。')}</p></div>`;
@@ -1759,7 +1767,7 @@ function planTop(v, editing) {
     ${PL.plan.questions.length ? `<div class="notice"><b>${T('AI 有不確定的地方，先照它的猜測寫了')}</b><ul style="margin:4px 0;padding-left:20px">${PL.plan.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul>${T('不對的話，直接改下面的任務。')} <button class="b" onclick="PL.plan.questions = []; planTouch(true)">${T('都看過了')}</button></div>` : ''}
     ${bad.length ? `<div class="notice"><b>${T`還有 ${bad.length} 個地方要處理，才能確認`}</b><ul style="margin:4px 0;padding-left:20px">${bad.slice(0, 30).map(([i, x]) => `<li>${esc((names[i] || '') + x)}</li>`).join('')}</ul></div>` : ''}
     <div class="row"><button class="b p" onclick="planConfirm()">${T('確認計畫')}</button><button class="b" onclick="planSave()">${T('先存檔')}</button>
-      ${v.was || v.exists && PL.dirty ? `<button class="b" onclick="planUndo()">${v.was ? T('不改了，回到確認過的') : T('放棄沒存的修改')}</button>` : ''}<span id="pl-msg" class="muted"></span></div></div>`;
+      ${v.was || v.exists && PL.dirty ? `<button class="b" onclick="planUndo()">${v.was ? T('不改了，回到確認過的') : T('放棄沒存的修改')}</button>` : ''}<span id="pl-msg" class="muted"></span></div>${planLinks({...v, plan: PL.plan})}</div>`;
 }
 function renderPlan(force) {
   const v = OV.plan, home = $(planPlay(OV) ? 'pl-play' : 'pt-home');

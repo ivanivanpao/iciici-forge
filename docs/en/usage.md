@@ -442,6 +442,13 @@ python orchestrator.py plan drop --plan stack                          # remove 
 
 With only one plan, you never need `--plan`.
 
+**Where two parts connect is called an agreement.** For example, the enemies need to know how tall the tower is: "Stacking" agrees to offer a tower that can say how many layers it has, and "Enemies" says it needs it. The AI drafts agreements when it splits the plan. Confirming the plan confirms them, and the AI can't change them afterwards. You can see them on the plan page under "Agreements with other parts".
+
+- Until the tower is built, the enemies' playground uses a simple **stand-in**, so either part can go first. Once you keep the real tower, the enemies' playground opens with the real one.
+- The program checks that both the real one and the stand-ins have the agreed methods and signals, then runs the same small test on each to make sure they behave the same.
+- Parts can't use each other's code directly, and playgrounds and stand-ins can't appear in the real game.
+- Keep agreements few. When the same one is changed for the third time, the tool points out that the two parts may be hard to separate and are better as one plan.
+
 ## 5. Stage three: assemble (with released models)
 
 ```

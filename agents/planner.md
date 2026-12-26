@@ -49,6 +49,12 @@
   - 情境測試的檔名都用 `<代號>_` 開頭，工具靠它知道要在哪個試玩場裡跑。
   - 自己的程式放自己的資料夾，例如 `systems/<代號>/`、`entities/<代號>/`、`data/<代號>.json`。
   - 需要別的部分才有的東西（例如主角的位置），在試玩場裡先放一個簡單的代替，並在 `questions` 寫出需要什麼。不要去讀、去改別的計畫的程式。
+- **約定**：這個部分有東西要給別的部分用、或需要別的部分的東西，才寫。能不要就不要，越少越好；兩邊要來回傳很多東西的，其實是同一個部分，在 `questions` 建議合成一個計畫。
+  - `gives`（給別的部分用的）：每一項寫 `id`（小寫英文，例如 `tower`）、`text`（用白話說它是什麼、每個方法和訊號做什麼，要寫到量得出來）、`scene`（自己資料夾裡的 `.tscn`）、`methods`、`signals`。型別照 GDScript 寫。負責做它的那個任務，`tests` 要列 `test/scenarios/part_<代號>_<id>.gd`。
+  - `needs`（需要別的部分的）：只能寫別的計畫 `gives` 裡已經有的，寫成 `"stack.tower"`；遊戲本體的寫 `"main.hero"`。第一個任務的 `tests` 要列它的小測試 `test/scenarios/part_stack_tower.gd`（已經有這個檔案就不用），`do` 要寫「在試玩場做它的替身」。別的計畫還沒有的，不要自己編，寫進 `questions`。
+  - 遊戲本體只能有 `gives`，不能有 `needs`：組合時會直接接上真的。
+  - 寫在 JSON 最外層，跟 `stages` 並排，沒有就不要寫：
+    `"gives": [{"id": "tower", "text": "疊起來的塔。count 說現在幾層，疊上去的時候發出 changed(幾層)", "scene": "systems/stack/tower.tscn", "methods": [{"name": "count", "args": [], "returns": "int"}], "signals": [{"name": "changed", "args": ["int"]}]}]`
 - `project.godot` 和 `texts/texts.csv` 是共用的，要用就寫進 `files`，但只能加自己的：動作用 `<代號>_` 開頭，文字代號用 `<大寫代號>_` 開頭。
 
 ## 不要自己決定的事

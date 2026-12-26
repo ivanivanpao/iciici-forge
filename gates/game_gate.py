@@ -12,7 +12,7 @@ import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from language import T
-from godot_common import NOTES, as_new_player, heavy_slot, playground, run_godot, run_tree
+from godot_common import NOTES, as_new_player, heavy_slot, playground, run_godot, run_tree, stand_ins
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -70,6 +70,14 @@ def sound_problems(game):
     return bad + [T('音效清單上的「{n}」沒有用到', n=n) for n in sorted(names - used)]
 
 
+def part_bad(b):
+    """約定檢查的一項問題寫成說明"""
+    return {'scene': lambda x: T('沒有場景 {x}', x=x), 'method': lambda n: T('少了方法 {n}', n=n), 'signal': lambda n: T('少了訊號 {n}', n=n),
+            'args': lambda n, a, b: T('{n} 的參數要 {a} 個，現在是 {b} 個', n=n, a=a, b=b), 'signal_args': lambda n, a, b: T('{n} 的參數要 {a} 個，現在是 {b} 個', n=n, a=a, b=b),
+            'arg_types': lambda n, a, b: T('{n} 的參數型別要是（{a}），現在是（{b}）', n=n, a=a, b=b), 'signal_types': lambda n, a, b: T('{n} 的參數型別要是（{a}），現在是（{b}）', n=n, a=a, b=b),
+            'returns': lambda n, a, b: T('{n} 要回傳 {a}，現在是 {b}', n=n, a=a, b=b)}[b[0]](*b[1:])
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding='utf-8')          # 輸出有中文；Windows 終端機預設不是 UTF-8
@@ -94,9 +102,9 @@ def main():
         res['errors'] += [T('{name}：{e}', name=name, e=e) for e in r['errors']]
         return r['ok']
 
-    def scenario(name, extra=(), window=False, label=None, language=None):
+    def scenario(name, extra=(), window=False, label=None, language=None, where=None):
         player = as_new_player(game) | ({'language': language} if language else {})
-        r = run_godot(game, (['--resolution', a.viewport] if window else []) + playground(game, name) + ['--', mode, f'--scenario={name}', *extra],
+        r = run_godot(game, (['--resolution', a.viewport] if window else []) + (playground(game, name) if where is None else playground(game, where)) + ['--', mode, f'--scenario={name}', *(stand_ins(game, name) if where is None else []), *extra],
                       out / f'{label or name}.log', r'RESULT checks=[1-9]\d* failures=0\b', window=window, **player)
         r['errors'] += [l for l in r['log'].splitlines() if l.startswith('FAIL: ')]
         r['ok'] = not r['errors']
@@ -135,7 +143,29 @@ def main():
         except (OSError, ValueError) as e:
             bad = [T('讀不到 assets/audio/sounds.json：{e}', e=e)]
         step(T('音效用法'), {'ok': not bad, 'errors': bad})
-    names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')})
+    parts = json.loads((game / 'core' / 'parts.json').read_text('utf-8')) if (game / 'core' / 'parts.json').is_file() else {}
+    part_tests = {f"part_{k.replace('.', '_')}": k for k in parts}
+    names = sorted({p.stem for d in ('acceptance', 'test/scenarios') for p in (game / d).glob('*.gd')} - set(part_tests))
+
+    def look():
+        """約定：真的和替身都要有寫好的方法和訊號"""
+        want = [{'part': k, 'who': who, 'scene': scene, 'methods': x['methods'], 'signals': x['signals']} for k, x in parts.items()
+                for who, scene in [*([('', x['scene'])] if x['due'] else []), *((u, f"playgrounds/{u}/stand_ins/{k.replace('.', '_')}.tscn") for u in x['stand_ins'])]]
+        if not want:
+            return {'ok': True, 'errors': []}
+        job, probe = out / 'parts-want.json', game / 'core' / '_parts_probe.gd'
+        job.write_text(json.dumps(want, ensure_ascii=False), 'utf-8')
+        probe.write_bytes((Path(__file__).parent / 'parts_probe.gd').read_bytes())
+        try:
+            r = run_godot(game, ['-s', 'res://core/_parts_probe.gd', '--', str(job)], out / 'parts.log', r'(?m)^PROBE ', **as_new_player(game))
+        finally:
+            probe.unlink(missing_ok=True); probe.with_name(probe.name + '.uid').unlink(missing_ok=True)
+        m = re.search(r'(?m)^PROBE (.+)$', r['log'])
+        for x in json.loads(m[1]) if m else []:
+            who = T('「{part}」在 {u} 的替身', part=x['part'], u=x['who']) if x['who'] else T('「{part}」真的那一份', part=x['part'])
+            r['errors'] += [T('{who}：', who=who) + part_bad(b) for b in x['bad']]
+        r['ok'] = not r['errors']
+        return r
     ok = step(T('匯入'), run_godot(game, ['--import'], out / 'import.log', timeout=600)) \
         and step(T('開機'), run_godot(game, ['--quit-after', '120', '--', mode], out / 'boot.log', r'BOOT_OK', **as_new_player(game))) \
         and step(T('全部腳本可編譯'), scenario('__compile_all__')) \
@@ -143,7 +173,14 @@ def main():
     if ok and not names:
         ok = step(T('情境測試'), {'ok': False, 'errors': [T('沒有任何情境（acceptance/ 或 test/scenarios/）')]})
     if ok:
-        ok = all([step(T('情境 {n}', n=n), scenario(n)) for n in names])
+        runs = [(T('情境 {n}', n=n), lambda n=n: scenario(n)) for n in names]
+        if parts:
+            ok = step(T('約定的方法和訊號'), look())
+        for name, k in part_tests.items() if ok else ():       # 同一個小測試，真的和每一個替身都跑：替身跟真的行為不一樣，組合時才會壞
+            if parts[k]['due']:
+                runs.append((T('約定 {k}（真的）', k=k), lambda name=name, k=k: scenario(name, where=k.split('.')[0], label=name)))
+            runs += [(T('約定 {k}（{u} 的替身）', k=k, u=u), lambda name=name, u=u: scenario(name, [f'--stand-ins={u}'], where=u, label=f'{name}-{u}')) for u in parts[k]['stand_ins']]
+        ok = all([step(n, run()) for n, run in runs]) and ok
     if ok and not a.no_shots:
         shots, bad = load_shots(game, Path(a.shots_spec).resolve() if a.shots_spec else game / 'shots.json')
         if bad:

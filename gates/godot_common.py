@@ -250,6 +250,11 @@ def playground(game, scenario):
     return ['res://' + scene] if (Path(game) / scene).is_file() else []
 
 
+def stand_ins(game, scenario):
+    """在試玩場裡跑時，別的部分一律用替身：測的是這個部分自己，不受別人影響"""
+    return [f"--stand-ins={scenario.split('_')[0]}"] if playground(game, scenario) else []
+
+
 def run_godot(project, args, log_file, *a, **kw):
     """執行一次 Godot，參數和結果見 run_godot_once。
     Godot 匯入素材時偶爾會自己當掉（回傳碼 HEAP_CRASH），再跑一次就好。只有「匯入時、這個回傳碼」才重試，而且只重試一次；

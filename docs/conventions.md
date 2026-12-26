@@ -490,6 +490,21 @@ func run(t) -> void:
 | `files` | 不能跟別的計畫重疊；遊戲本體以外的不能列 `main.gd`、`main.tscn` |
 | 按鍵、文字 | `project.godot` 只能在 `[input]` 加 `<代號>_` 開頭的動作；`texts/texts.csv` 只能加 `<大寫代號>_` 開頭的代號 |
 
+計畫之間的約定寫在最外層，跟 `stages` 並排，沒有就不用寫：
+
+```json
+"gives": [{ "id": "tower", "text": "疊起來的塔。count 說現在幾層，疊上去時發出 changed(幾層)", "scene": "systems/stack/tower.tscn",
+            "methods": [{ "name": "count", "args": [], "returns": "int" }], "signals": [{ "name": "changed", "args": ["int"] }] }],
+"needs": ["main.hero"]
+```
+
+| 東西 | 規定 |
+|---|---|
+| `gives` | 給別的部分用的。`scene` 是這個計畫自己的 `.tscn`；型別照 GDScript 寫。負責做它的任務要附 `test/scenarios/part_<代號>_<id>.gd` |
+| `needs` | 需要別的部分的，寫成 `代號.id`，遊戲本體是 `main.id`。遊戲本體不能有 `needs`。還沒有小測試的話，第一個任務要附 |
+| 替身 | `playgrounds/<自己的代號>/stand_ins/<代號>_<id>.tscn` |
+| 怎麼拿 | 試玩場裡 `preload("res://core/parts.gd").create("stack.tower")`。`core/parts.gd`、`core/parts.json` 由工具放，AI 不能改 |
+
 ## 鏡頭清單（shots.json）
 
 ```json
