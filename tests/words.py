@@ -133,7 +133,8 @@ def words():
     files = ['orchestrator.py', 'update.py', 'templates/checks/arch_check.py', 'templates/checks/basics_check.py', *(str(f.relative_to(ROOT)) for d in ('gui', 'gates') for f in sorted((ROOT / d).rglob('*.py')))]
     got = {f: python_words((ROOT / f).read_text('utf-8')) for f in files}
     got['gui/index.html'] = html_words((ROOT / 'gui/index.html').read_text('utf-8'))
-    got['gates/godot_lab/lab.gd'] = re.findall(r'_t\("([^"]*)"\)', (ROOT / 'gates/godot_lab/lab.gd').read_text('utf-8'))
+    for f in sorted((ROOT / 'gates/godot_lab').glob('*.gd')):
+        got[f'gates/godot_lab/{f.name}'] = re.findall(r'_t\("([^"]*)"\)', f.read_text('utf-8'))
     got['install.ps1'] = installer_words((ROOT / 'install.ps1').read_text('utf-8-sig'))
     got['release.json、agents/model-styles.md'] = data_words()
     for f, w in got.items():

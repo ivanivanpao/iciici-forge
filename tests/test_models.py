@@ -164,17 +164,17 @@ with MG.Lab(glb) as lab:
     MG.run_godot(lab, ['--import'], see / 'import.log')
     r = MG.run_godot(lab, ['--resolution', '900x700', '-s', 'res://probe.gd', '--', f"--spec={PJ / 'models' / 'bigbox' / 'spec.json'}", f'--shots={see}'], see / 'probe.log', 'PROBE_OK', window=True)
 P = {x['name']: x for x in json.loads((see / 'probe.json').read_text('utf-8'))} if r['ok'] else {}
-showing = lambda x: x['ground'] and x['sky'] and not (x['axes'] or x['human'] or x['grid']) and x['labels_hidden'] == 3
-check('檢視器：打開先看到展示畫面（天空、地面，沒有箭頭、格線、人形）；按 Tab 換成檢查畫面，再按換回來', r['ok'] and showing(P['open']) and showing(P['back']) and '檢查畫面' in P['check']['caption']
-      and P['check']['axes'] and P['check']['human'] and P['check']['grid'] and P['check']['labels_hidden'] == 0 and not (P['check']['ground'] or P['check']['sky']), (r['errors'], P))
+showing = lambda x: x['ground'] and x['sky'] and not (x['look'] or x['front'] or x['person']) and '寬度' not in x['caption']
+check('檢視器：打開先看到展示畫面（天空、地面，沒有箭頭、格線、人形）；按 Tab 換成檢查畫面（寫出尺寸，按 H 可以放一個比大小的人、再按拿掉），再按換回來', r['ok'] and showing(P['open']) and showing(P['back']) and '寬度\n2 公尺' in P['check']['caption']
+      and P['check']['look'] and P['check']['front'] and not (P['check']['ground'] or P['check']['sky']) and P['check']['person'] != P['person']['person'] and P['check2']['person'] == P['check']['person'] and not P['open']['audit'], (r['errors'], P))
 check('檢視器：展示畫面可以轉陽光，太陽不會低過地平線；檢查畫面的光不會動；轉模型不影響陽光', r['ok'] and P['sun']['sun'][0] > P['open']['sun'][0] and P['sun']['orbit'] == P['open']['orbit'] and 0 < P['low']['sun'][1] < P['open']['sun'][1]
       and P['check']['sun'] == P['low']['sun'] == P['back']['sun'] and P['back']['orbit'] != P['open']['orbit'] and (see / 'sun.png').read_bytes() != (see / 'open.png').read_bytes(), P)
 def center(n):                                                                  # 畫面正中間那一點的顏色（模型上）
     w, _, rows, k = png_pixels(see / f'{n}.png'); return list(rows[len(rows) // 2][w // 2 * k:][:3])
-check('檢視器：純金屬不會變成黑的，展示畫面和檢查畫面（審查用的截圖）都是', r['ok'] and min(center('metal')) > 50 and min(center('metal-check')) > 50, r['ok'] and (center('metal'), center('metal-check')))
+check('檢視器：純金屬不會變成黑的，展示畫面、檢查畫面、審查用的截圖都是', r['ok'] and min(center('metal')) > 50 and min(center('metal-check')) > 50 and min(center('metal-audit')) > 50, r['ok'] and (center('metal'), center('metal-check'), center('metal-audit')))
 light = lambda n: sum(png_pixels(see / f'{n}.png')[2][-20][:300])               # 畫面下方的地面有多亮
 check('檢視器：展示畫面可以調亮度、寫出現在的值，關掉再開會記得，R 一鍵還原；檢查畫面不受影響', r['ok'] and [round(P[n]['brightness'], 1) for n in ('open', 'dark', 'check2', 'again', 'bright', 'reset')] == [1.0, 0.5, 0.5, 0.5, 2.0, 1.0]
-      and '現在 50%' in P['dark']['caption'] and '現在 200%' in P['bright']['caption'] and '現在 100%' in P['reset']['caption'] and '亮度' not in P['check2']['caption'] and P['reset']['sun'] == P['open']['sun']
+      and '亮度 50%' in P['dark']['caption'] and '亮度 200%' in P['bright']['caption'] and '亮度 100%' in P['reset']['caption'] and '亮度' not in P['check2']['caption'] and P['reset']['sun'] == P['open']['sun']
       and light('dark') < light('back') and light('again') < light('open') < light('bright') and (see / 'reset.png').read_bytes() == (see / 'open.png').read_bytes(), {n: (P[n]['brightness'], P[n]['caption'], light(n)) for n in P})
 
 finish()

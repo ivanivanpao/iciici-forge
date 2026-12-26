@@ -264,9 +264,11 @@ The viewer has two views. Press **Tab** to switch:
 | View | What you see | What it's for |
 |---|---|---|
 | Display view (shown first) | Sky, sunlight, shadows and clean ground, lit like the default screen of a new game | Seeing how it looks |
-| Inspection view | Gray background, grid floor, axis arrows, a figure 1.8 meters tall | Finding problems, checking size and direction. The review screenshots use this view |
+| Inspection view | Dark gray background, grid floor, width, height and depth, the front marked on the floor, and a direction marker (X, Y, Z) in the bottom right corner. Press H to add a person 1.8 meters tall for scale | Finding problems, checking size and direction |
 
-Drag with the left button to turn, use the wheel to zoom, and press number keys to play animations (0 stops). In the display view you can also move the sun by dragging with the right button (left and right for direction, up and down for height) or with ← →. ↑ ↓ changes the brightness (30% to 200%) and R resets both. The brightness is remembered. It only affects the display view, not the inspection view, the review screenshots or the game.
+The screenshots the AI reviews have a different look: light gray background, red, green and blue axes, and a gray block figure. That look is fixed and does not follow the viewer.
+
+Switch views with the buttons in the top left corner or Tab. Drag with the left button to turn, use the wheel to zoom, and press number keys to play animations (0 stops). In the display view you can also move the sun by dragging with the right button (left and right for direction, up and down for height) or with ← →. ↑ ↓ changes the brightness (30% to 200%) and R resets both. The brightness is remembered. It only affects the display view, not the inspection view, the review screenshots or the game.
 
 `release` checks that the latest run passed, that it wasn't a dry run, and that nothing has changed since: the source file (build_model.py or source.blend, plus motion.py or motion.blend if it moves), spec.json, spec.md, the checklists (the model's own and `checks/model-checklist.md`), the files used from `inputs/`, and the reference pictures (adding or removing one counts too). If anything differs, it refuses and lists the files. If you change the spec after it passed, the model has to go through again.
 

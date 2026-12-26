@@ -9,7 +9,7 @@ CODES = sorted(f.stem for f in (REAL / 'lang').glob('*.json'))
 
 # ---------- 每一種語言都翻齊 ----------
 need = W.words()
-check('找得到要翻的句子（抓句子的程式沒有壞掉）', len(need) > 2300 and {Path(f).name for f in need.values()} >= {'orchestrator.py', 'update.py', 'server.py', 'index.html', 'install.ps1', 'lab.gd', 'model_steps.py'}, len(need))
+check('找得到要翻的句子（抓句子的程式沒有壞掉）', len(need) > 2300 and {Path(f).name for f in need.values()} >= {'orchestrator.py', 'update.py', 'server.py', 'index.html', 'install.ps1', 'hud.gd', 'model_steps.py'}, len(need))
 for c in CODES:
     bad = W.problems(c, need)
     check(f'{c}：每一句都翻了，沒有多的，{{…}} 對得起來', not bad, bad[:30])

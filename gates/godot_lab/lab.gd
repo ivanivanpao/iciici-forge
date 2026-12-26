@@ -1,22 +1,35 @@
 extends Node3D
 ## 模型檢視器：只有燈光、方格地板、座標軸、1.8 公尺人形和一個模型。
 ## 自訂參數：--spec=<spec.json> --out=<輸出資料夾>。沒給 --out 就停在畫面上讓人看（左鍵拖曳旋轉、滾輪縮放、數字鍵播動作）。
-## 給人看時有兩種畫面，按 Tab 切換：展示畫面（天空、陽光、影子，預設）、檢查畫面（跟審查用的截圖一樣）。截圖永遠用檢查畫面。
+## 給人看時有兩種畫面，按 Tab 切換：展示畫面（天空、陽光、影子，預設）、檢查畫面（格線、方向標、比大小的人）。畫面上的字和按鈕在 hud.gd。
+## 審查用的截圖是另外一套（_build_stage）：agents/reviewer-model-visual.md 照它的樣子寫，改了會影響 AI 的判斷。要讓給人看的畫面好看，改 _build_look、_build_show 和 hud.gd。
 ## 只審查動作時（incoming/ 裡另外有通過的外形 shape.glb）：不拍外形的角度，改成逐點比對外形有沒有變。
 
-const GROUND := Color(0.36, 0.45, 0.33)        # 展示畫面的地面
+const GROUND := Color(0.39, 0.44, 0.34)        # 展示畫面的地面
+const PERSON := 1.8                            # 比大小的人有多高（公尺）
+const HAZE := Color(0.72, 0.8, 0.86)           # 展示畫面的地平線
 const SUN_ANGLE := Vector2(1.95, 0.75)         # 展示畫面一開始陽光從哪裡來：水平角、高度角
 const TIE_LOOSE := 0.03            # 找「沒有接好、但一起動」的骨頭（見 _ties）：自己的位置要動超過模型最長邊的這個比例
 const TIE_SAME := 0.02             # 從它跟著的骨頭看過去，位置最多只能差這個比例。比表面拉長的上限小很多，真的扯開的不會被放過
 
 var model: Node3D
 var camera := Camera3D.new()
-var axes := Node3D.new()
-var human := Node3D.new()
+var axes: Node3D                   # 審查用截圖的座標軸
+var human: Node3D                  # 審查用截圖的人形
 var orbit := Vector2(0.8, 0.28)
 var orbit_dist := 5.0
 var interactive := false
-var check_stage := Node3D.new()    # 檢查畫面的燈光和方格地板
+var check_stage: Node3D            # 審查用截圖的燈光和方格地板
+var look_stage: Node3D             # 給人看的檢查畫面：燈光、格線、比大小的人；只有給人看時才建
+var look_env: Environment
+var look_cell := 1.0               # 給人看的格線一格幾公尺，跟著模型大小變
+var lamps: Node3D                  # 給人看的檢查畫面的燈，跟著你的視角轉，轉到哪一面都看得清楚
+var person: MeshInstance3D
+var person_on := false             # 你有沒有打開比大小的人
+var person_seen := 0.0             # 現在有多清楚：擋到模型時會變淡
+var person_back := 0.0             # 打開時為了讓人整個入鏡拉遠了，關掉時回到這個距離
+var front: Node3D                  # 地上標「正面」的箭頭
+var hud: CanvasLayer
 var show_stage: Node3D             # 展示畫面的太陽和地面；只有給人看時才建
 var show_env: Environment
 var sun: DirectionalLight3D
@@ -24,7 +37,7 @@ var sun_angle := SUN_ANGLE
 var brightness := 1.0              # 展示畫面的亮度，1 跟新遊戲的預設畫面一樣
 var settings_file := "user://show.cfg"      # 記住你調的亮度。在 Godot 自己的使用者資料夾，不在專案裡
 var player: AnimationPlayer        # 模型沒有動作就是 null
-var caption := Label.new()
+var caption: Label                 # 審查用的拼圖左上角的字
 var words := {}                    # {中文: 你選的語言}
 var edges: Array[Vector2i] = []
 var edge_rest := PackedFloat32Array()       # 每條邊靜止時的長度
@@ -55,17 +68,25 @@ func _ready() -> void:
 		player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if args.has("out") else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	for n: Node3D in [model] + model.find_children("*", "Node3D", true, false):
 		home[n] = n.transform
-	_build_stage(float(spec.get("ground_y", 0.0)))
-	var st := _stats()
 	if not args.has("out"):
 		interactive = true
-		orbit_dist = maxf(_aabb().get_longest_axis_size() * 2.8, 0.5)
+		add_child(camera)
+		camera.fov = 40
+		orbit_dist = maxf(_aabb().get_longest_axis_size() * 2.4, 0.2)
+		camera.far = maxf(4000.0, orbit_dist * 20.0)
 		_build_show(float(spec.get("ground_y", 0.0)))
+		_build_look(float(spec.get("ground_y", 0.0)))
+		hud = load("res://hud.gd").new()
+		add_child(hud)
+		hud.setup(self)
+		get_window().title = "%s - iciici Forge" % spec.get("name", _t("看模型"))
 		var saved := ConfigFile.new()
 		saved.load(settings_file)                   # 還沒有這個檔案、讀不懂，都是用 100%
 		_set_brightness(float(saved.get_value("show", "brightness", 1.0)))
 		_show(true)
 		return
+	_build_stage(float(spec.get("ground_y", 0.0)))
+	var st := _stats()
 	var shots: Array = []
 	var shape_only: Dictionary = _same_shape()
 	var views: Array = spec.get("views", []) if shape_only.is_empty() else []
@@ -110,12 +131,17 @@ func _process(_d: float) -> void:
 		var dir := Vector3(cos(orbit.x) * cos(orbit.y), sin(orbit.y), sin(orbit.x) * cos(orbit.y))
 		camera.look_at_from_position(c + dir * orbit_dist, c)
 		sun.directional_shadow_max_distance = orbit_dist + _aabb().size.length() * 2.0
+		lamps.rotation.y = PI / 2.0 - orbit.x
+		(lamps.get_child(0) as DirectionalLight3D).directional_shadow_max_distance = sun.directional_shadow_max_distance
+		_place_person(c)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not interactive:          # 截圖時不理鍵盤和滑鼠：你剛好在打字，才不會被誤判沒過
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB:
 		_show(not show_stage.visible)
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_H and look_stage.visible:
+		_toggle_person()
 	if e is InputEventKey and e.pressed and e.keycode in [KEY_LEFT, KEY_RIGHT]:
 		_turn_sun(Vector2(-0.1 if e.keycode == KEY_LEFT else 0.1, 0))
 	if e is InputEventKey and e.pressed and show_stage.visible and e.keycode in [KEY_UP, KEY_DOWN, KEY_R]:
@@ -590,6 +616,10 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
 	parent.add_child(m)
 
 func _build_stage(ground_y: float) -> void:
+	check_stage = Node3D.new()
+	axes = Node3D.new()
+	human = Node3D.new()
+	caption = Label.new()
 	add_child(camera)
 	camera.fov = 40
 	var layer := CanvasLayer.new()
@@ -660,15 +690,8 @@ func _build_show(ground_y: float) -> void:
 	show_stage = Node3D.new()
 	add_child(show_stage)
 	var b := _aabb()
-	var ground := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * maxf(1000.0, b.size.length() * 100.0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = GROUND
-	mat.metallic_specular = 0.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-	plane.material = mat
-	ground.mesh = plane
+	var reach := maxf(b.size.length() * 9.0, 2.0)
+	var ground := _floor("ground", reach * 2.0, {"color": GROUND, "center": _flat(b.get_center()), "reach": reach})
 	ground.position.y = minf(ground_y, b.position.y) - b.get_longest_axis_size() * 0.001      # 低一點點，模型的底面才不會跟地面閃爍；中心在原點的模型不會有一半埋在地下
 	show_stage.add_child(ground)
 	sun = DirectionalLight3D.new()
@@ -682,7 +705,10 @@ func _build_show(ground_y: float) -> void:
 	show_env.sky.process_mode = Sky.PROCESS_MODE_QUALITY      # 陽光、亮度一變，反射就一次更新完；預設會分好幾格慢慢變
 	var sky := ProceduralSkyMaterial.new()
 	sky.sky_top_color = Color(0.35, 0.55, 0.8)
-	sky.sky_horizon_color = Color(0.72, 0.8, 0.86)
+	sky.sky_horizon_color = HAZE
+	sky.sky_curve = 0.2
+	sky.ground_horizon_color = HAZE                          # 地面往遠處淡出之後，看到的是同一種顏色的霧
+	sky.ground_bottom_color = HAZE
 	show_env.sky.sky_material = sky
 	show_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	show_env.ambient_light_color = Color(0.85, 0.88, 0.95)
@@ -695,11 +721,6 @@ func _turn_sun(by: Vector2) -> void:
 		return
 	sun_angle = Vector2(sun_angle.x + by.x, clampf(sun_angle.y + by.y, 0.2, 1.4))
 	sun.look_at_from_position(Vector3(cos(sun_angle.x) * cos(sun_angle.y), sin(sun_angle.y), sin(sun_angle.x) * cos(sun_angle.y)), Vector3.ZERO)
-	# 天空在地平線以下的顏色跟著地面的亮度走，遠處才看不出地面的邊。兩個係數是量截圖算出來的（環境光、陽光各貢獻多少）
-	var far := (GROUND.srgb_to_linear() * (show_env.ambient_light_color.srgb_to_linear() * 0.78 + Color.WHITE * 1.95 * sin(sun_angle.y))).linear_to_srgb()
-	var sky: ProceduralSkyMaterial = show_env.sky.sky_material
-	sky.ground_horizon_color = Color(far, 1.0)
-	sky.ground_bottom_color = Color(far, 1.0)
 
 ## 展示畫面的亮度：陽光、環境光、天空一起變。30% 到 200%
 func _set_brightness(value: float) -> void:
@@ -714,21 +735,126 @@ func _t(text: String) -> String:
 		words = JSON.parse_string(FileAccess.get_file_as_string("res://words.json"))
 	return words.get(text, text)
 
+## 給人看的檢查畫面：灰色攝影棚，格線往遠處淡出，淺色和深色的模型都看得清楚
+func _build_look(ground_y: float) -> void:
+	look_stage = Node3D.new()
+	lamps = Node3D.new()
+	person = MeshInstance3D.new()
+	front = Node3D.new()
+	add_child(look_stage)
+	var b := _aabb()
+	var big := b.get_longest_axis_size()
+	var y := minf(ground_y, b.position.y) - big * 0.001       # 跟展示畫面的地面一樣低一點點，才不會閃
+	look_cell = pow(10.0, floorf(log(big * 1.12) / log(10.0)))
+	var center := _flat(b.get_center())
+	var shade := _floor("ground", big * 12.0, {"color": Color(0.34, 0.38, 0.43), "center": center, "reach": big * 5.0})      # 亮起來跟背景中間差不多，看得到影子
+	shade.position = Vector3(center.x, y, center.y)
+	var grid := _floor("floor", big * 12.0, {"cell": look_cell, "center": center, "reach": big * 4.5, "x_color": hud_axis(0), "z_color": hud_axis(2)})
+	shade.mesh.material.render_priority = -2
+	grid.mesh.material.render_priority = -1
+	grid.position = Vector3(center.x, y + big * 0.0004, center.y)
+	look_stage.add_child(shade)
+	look_stage.add_child(grid)
+	look_stage.add_child(lamps)
+	# 主燈在你的左上方，有影子；補光在右邊；背後一盞勾出邊緣，深色的模型才不會跟背景黏在一起
+	for lamp: Array in [[Vector3(-48, -38, 0), Color(1.0, 0.975, 0.94), 0.62], [Vector3(-18, 55, 0), Color(0.82, 0.9, 1.0), 0.14], [Vector3(-30, 165, 0), Color(0.86, 0.93, 1.0), 0.3]]:
+		var l := DirectionalLight3D.new()
+		l.rotation_degrees = lamp[0]
+		l.light_color = lamp[1]
+		l.light_energy = lamp[2]
+		l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		lamps.add_child(l)
+	var key: DirectionalLight3D = lamps.get_child(0)
+	key.shadow_enabled = true
+	key.shadow_bias = 0.05
+	key.shadow_blur = 2.0
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	look_env = Environment.new()
+	look_env.background_mode = Environment.BG_SKY
+	look_env.sky = Sky.new()
+	look_env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	look_env.sky.sky_material = _material("backdrop", {})
+	look_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	look_env.ambient_light_color = Color(0.8, 0.87, 0.96)
+	look_env.ambient_light_energy = 0.2
+	look_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# 正面：Godot 的 +Z（docs/conventions.md 的座標約定）
+	look_stage.add_child(front)
+	front.position = Vector3(center.x, y + big * 0.0008, b.end.z + big * 0.13)
+	var arrow := MeshInstance3D.new()
+	var shape := ImmediateMesh.new()
+	shape.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p: Vector2 in [Vector2(-1, -0.6), Vector2(0, 1), Vector2(0, -0.2), Vector2(1, -0.6), Vector2(0, -0.2), Vector2(0, 1)]:
+		shape.surface_add_vertex(Vector3(p.x, 0, p.y) * big * 0.05)
+	shape.surface_end()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = hud_axis(2)
+	arrow.mesh = shape
+	arrow.material_override = mat
+	front.add_child(arrow)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.9, PERSON)
+	quad.material = _material("person", {})
+	quad.material.render_priority = 1                      # 地板也是透明的，要晚一點畫，腳才不會被地板蓋掉
+	person.mesh = quad
+	person.position = Vector3(b.position.x - 0.8, minf(ground_y, b.position.y) + PERSON / 2.0, 0)
+	look_stage.add_child(person)
+	person_on = _person_room() <= orbit_dist               # 模型太小的話，一打開就放一個人只會看到一條腿；要看再按 H
+
+## 方向標的顏色只寫在 hud.gd 一個地方
+func hud_axis(i: int) -> Color:
+	return load("res://hud.gd").AXIS[i]
+
+func _flat(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
+
+func _material(shader: String, values: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://%s.gdshader" % shader)
+	for k: String in values:
+		m.set_shader_parameter(k, values[k])
+	return m
+
+func _floor(shader: String, size: float, values: Dictionary) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * size
+	plane.material = _material(shader, values)
+	m.mesh = plane
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return m
+
+## 鏡頭要離多遠，比大小的人才會整個入鏡
+func _person_room() -> float:
+	return (person.position.y + PERSON / 2.0 - _aabb().get_center().y) / tan(deg_to_rad(camera.fov / 2.0)) * 1.25
+
+func _toggle_person() -> void:
+	person_on = not person_on
+	if person_on:
+		person_back = orbit_dist
+		orbit_dist = maxf(orbit_dist, _person_room())
+	elif person_back > 0.0:
+		orbit_dist = person_back
+	hud.refresh()
+
+## 人的剪影永遠面向你。站到你和模型中間時變淡，不會擋住模型
+func _place_person(center: Vector3) -> void:
+	var to_person := _flat(person.position - center)
+	var to_camera := _flat(camera.position - center)
+	person.rotation.y = -orbit.x + PI / 2.0
+	person_seen = 0.0
+	if person_on:
+		var side := absf(to_person.angle_to(to_camera))
+		person_seen = smoothstep(0.35, 0.75, side)
+	person.visible = person_seen > 0.0
+	((person.mesh as QuadMesh).material as ShaderMaterial).set_shader_parameter("strength", person_seen)
+
 ## 切換展示畫面和檢查畫面
 func _show(on: bool) -> void:
 	show_stage.visible = on
-	check_stage.visible = not on
-	axes.visible = not on
-	human.visible = not on
-	camera.environment = show_env if on else null      # 相機自己的環境會蓋過檢查畫面的灰背景
-	get_viewport().msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_DISABLED
-	var lines := [_t("展示畫面（Tab：切到檢查畫面）"), _t("左鍵拖曳：旋轉　滾輪：縮放　右鍵拖曳或 ← →：轉動陽光"), _t("↑ ↓：亮度（現在 %d%%）　R：陽光和亮度還原") % roundi(brightness * 100)] if on else [_t("檢查畫面（Tab：切到展示畫面）"), _t("左鍵拖曳：旋轉　滾輪：縮放")]
-	if player:
-		lines.append(_t("數字鍵：播放動作　0：停止"))
-		for i in player.get_animation_list().size():
-			lines.append("%d  %s" % [i + 1, player.get_animation_list()[i]])
-	caption.text = "\n".join(lines)
-	caption.add_theme_font_size_override("font_size", 18)
-	caption.add_theme_color_override("font_color", Color.WHITE if on else Color.BLACK)        # 展示畫面會變亮變暗：白字加黑邊才都看得清楚
-	caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	caption.add_theme_constant_override("outline_size", 5 if on else 0)
+	look_stage.visible = not on
+	camera.environment = show_env if on else look_env
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	hud.refresh()

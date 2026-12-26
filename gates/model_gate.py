@@ -128,6 +128,7 @@ class Lab:
         shutil.copytree(HERE / 'godot_lab', self.dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.godot', 'incoming'))
         (self.dir / 'incoming').mkdir()
         shutil.copy(self.glb, self.dir / 'incoming' / 'model.glb')
+        shutil.copy(HERE.parent / 'gui' / 'brand' / 'oxanium.woff2', self.dir / 'ui.woff2')     # 給人看的操作介面用，跟工具同一種字型
         if language.code != language.HOME:           # 視窗上的操作說明用你選的語言
             shutil.copy(language.FOLDER / f'{language.code}.json', self.dir / 'words.json')
         if self.shape:

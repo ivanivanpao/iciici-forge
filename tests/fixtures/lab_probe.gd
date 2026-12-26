@@ -23,6 +23,9 @@ func _initialize() -> void:
 	_key(KEY_RIGHT)
 	_drag(MOUSE_BUTTON_MASK_RIGHT, Vector2(60, 0))
 	await _shot("check")
+	_key(KEY_H)
+	await _shot("person")
+	_key(KEY_H)
 	_key(KEY_TAB)
 	_drag(MOUSE_BUTTON_MASK_LEFT, Vector2(40, 20))
 	await _shot("back")
@@ -51,6 +54,14 @@ func _initialize() -> void:
 	await _shot("metal")
 	_key(KEY_TAB)
 	await _shot("metal-check")
+	lab.interactive = false                                # 換成審查用截圖的那一種燈光和背景
+	lab.hud.hide()
+	lab.look_stage.hide()
+	lab.remove_child(lab.camera)
+	lab.camera.environment = null
+	lab._build_stage(0.0)
+	lab._set_view({"dir": [0.8, 0.4, 0.8]})
+	await _shot("metal-audit")
 	FileAccess.open(folder.path_join("probe.json"), FileAccess.WRITE).store_string(JSON.stringify(log))
 	print("PROBE_OK")
 	quit()
@@ -73,6 +84,5 @@ func _shot(n: String) -> void:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(folder.path_join(n + ".png"))
-	var unshown := lab.find_children("*", "Label3D", true, false).filter(func(l: Label3D) -> bool: return not l.is_visible_in_tree())
-	log.append({"name": n, "axes": lab.axes.is_visible_in_tree(), "labels_hidden": unshown.size(), "human": lab.human.is_visible_in_tree(), "grid": lab.check_stage.is_visible_in_tree(),
-		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment != null, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "brightness": lab.brightness, "caption": lab.caption.text})
+	log.append({"name": n, "look": lab.look_stage.is_visible_in_tree(), "front": lab.front.is_visible_in_tree(), "person": lab.person_on and lab.person.is_visible_in_tree(), "audit": lab.check_stage != null,
+		"ground": lab.show_stage.is_visible_in_tree(), "sky": lab.camera.environment == lab.show_env, "sun": [lab.sun_angle.x, lab.sun_angle.y], "orbit": [lab.orbit.x, lab.orbit.y], "brightness": lab.brightness, "caption": lab.hud.words()})
