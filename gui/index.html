@@ -225,6 +225,7 @@ kbd{font:inherit;font-size:.9em;padding:1px 7px;border:1px solid var(--line-stro
 .map-bar button[aria-pressed=true]{background:var(--key);color:var(--key-text);font-weight:600}
 .map3d{position:relative;margin-bottom:16px;border:1px solid var(--line);border-radius:4px;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px,var(--panel);overflow:hidden}
 .map-view{position:relative;height:clamp(360px,52vh,620px)}
+@media(max-width:940px){.map-view.many{height:var(--tall)}}       /* 手機上計畫兩個一排，往下長 */
 .map-view canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
 .map-tags{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .map-tag{position:absolute;left:0;top:0;pointer-events:auto;display:flex;flex-direction:column;align-items:center;border:0;padding:1px 6px;border-radius:3px;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--muted);font:inherit;font-size:12.5px;line-height:1.35;cursor:pointer;white-space:nowrap}
@@ -291,6 +292,8 @@ audio{height:36px;max-width:100%}
 .pl-steps{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0;margin:0 0 16px}
 .pl-steps li{border-top:4px solid var(--line-strong);padding-top:6px;color:var(--faint);font-size:13.5px}
 .pl-steps li.done{border-color:var(--key);color:var(--ok)}.pl-steps li.on{border-color:var(--key);color:var(--text);font-weight:700}.pl-steps li.warn{border-color:var(--warn);color:var(--text);font-weight:700}.pl-steps li.bad{border-color:var(--bad);color:var(--bad);font-weight:700}
+#r-join .row{margin:8px 0}
+.stage-plans{display:grid;gap:3px;margin-top:8px;font-size:12px;color:var(--muted);text-align:left}.stage-plans>span{display:flex;gap:6px;align-items:center;min-width:0}.stage-plans b{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-plans i{flex:none;width:7px;height:7px;background:var(--line)}.stage-plans .joined i,.stage-plans .running i{background:var(--accent)}.stage-plans .ready i,.stage-plans .wait i{background:var(--warn)}.stage-plans .bad i{background:var(--bad)}
 .pl-links{margin-top:12px}.pl-links summary{cursor:pointer}.pl-links ul{margin:4px 0 10px;padding-left:20px}.pl-links li{margin:4px 0}
 .pl-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:14px}
 .pl-one{min-width:0;text-align:left;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:12px 14px;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px}
@@ -1006,13 +1009,26 @@ function flowStages(o) {
   ];
   return {uses, n, rel, stages};
 }
+// 好幾個計畫時，一個計畫走到哪裡。state：joined 接進遊戲了、ready 可以組合、wait 等你試玩、running 正在做、bad 要你處理、空的是還沒做完
+function planPlace(o, p) {
+  const j = o.join.rows.find(x => x.id === p.id), t = (p.tasks || {})[p.current] || {}, count = T`${p.done || 0}／${p.total || 0} 個任務`;
+  if (p.error) return {state: 'bad', text: T('讀不到')};
+  if (t.state === 'running') return {state: 'running', text: T('正在做')};
+  if (t.state === 'ready') return {state: 'wait', text: T('等你試玩')};
+  if (t.state === 'stuck' || t.state === 'broken') return {state: 'bad', text: T('要你處理')};
+  if (!p.id) return p.total && p.done === p.total && o.code.ok ? {state: 'joined', text: T('在遊戲裡')} : {state: '', text: count};
+  if (j && j.state === 'joined') return {state: 'joined', text: T('接進遊戲了')};
+  if (j && j.state === 'ready') return {state: 'ready', text: T('可以組合')};
+  return {state: '', text: count};
+}
 function flowStrip(o) {
   const {uses, n, rel, stages} = flowStages(o);
   const on = stages.map(s => s[2] === 'done' ? 'on' : ''), road = (d, cls) => `<path class="${cls}" d="${d}"/>`;
   const roads = `<span class="stage-arrow" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${road('M0 24H30L50 50', on[0])}${road('M0 76H30L50 50', on[1])}${road('M50 50H100', on[0] && on[1])}</svg></span>`;
   const cells = n ? `<span class="cells" aria-hidden="true">${uses.slice(0, 40).map((m, i) => `<i class="${i < rel ? 'on' : ''}"></i>`).join('')}</span>` : '';
+  const several = o.join && o.plans.length > 1 ? `<span class="stage-plans">${o.plans.map(p => { const s = planPlace(o, p); return `<span class="${s.state}"><i></i><b>${esc(planTitle(p))}</b> ${esc(s.text)}</span>`; }).join('')}</span>` : '';
   return stages.map(([t, d, cls, tab], i) => (i === 2 ? roads : i ? '<span class="stage-plus" aria-hidden="true">＋</span>' : '') +
-    `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : navIcon(tab)}</span><span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span>${i ? '' : cells}</button>`).join('');
+    `<button class="stage ${cls}" onclick="goTab('${tab}')"><span class="stage-n">${cls === 'done' ? icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : navIcon(tab)}</span><span class="stage-t">${t}</span><span class="stage-d">${esc(d)}</span>${i ? i === 1 ? several : '' : cells}</button>`).join('');
 }
 // ---------- 觸控板兩指縮放 ----------
 // 瀏覽器把兩指縮放和 Ctrl＋滾輪都送成「帶 ctrlKey 的 wheel」。在 3D 地圖上就縮放地圖，其他地方不動，整個介面不會跟著放大；一般捲動不管。
@@ -1029,7 +1045,8 @@ function mapState(o) {
   const {uses, stages: [m, c, r]} = flowStages(o);
   const of = x => x.run && x.run.live ? [x.released && !x.reopen ? 'released' : 'running', liveText(x.run)] : x.reopen ? ['bad', T('被退件')] : x.released ? (x.released.tampered ? ['bad', T('檔案被改過')] : ['released', x.released.dry_run ? T('乾跑') : x.released.newer ? T('發布後改過') : '']) :
     !x.run ? ['todo', T('還沒做')] : x.run.state === 'approved' ? ['ready', T('等你發布')] : x.run.state === 'running' ? (x.run.live === false ? ['bad', T('中斷了')] : ['running', T('還在做')]) : ['bad', T('還沒過')];
-  return {models: uses.map(x => { const [state, note] = of(x); return {name: x.name, state, note, file: x.glb && ['released', 'ready'].includes(state) ? x.glb : ''}; }),
+  const several = o.join && o.plans.length > 1 ? o.plans.map(p => ({id: p.id, name: planTitle(p), total: p.total || 0, done: p.done || 0, ...planPlace(o, p)})) : null;
+  return {plans: several, models: uses.map(x => { const [state, note] = of(x); return {name: x.name, state, note, file: x.glb && ['released', 'ready'].includes(state) ? x.glb : ''}; }),
     done: m[2] === 'done', text: m[1], code: {done: c[2] === 'done', text: c[1]}, run: {done: r[2] === 'done', text: r[1]}};
 }
 async function renderMap() {
@@ -1039,11 +1056,12 @@ async function renderMap() {
   try {
     const {createMap} = await import('/map3d.js'); if (!mapOn) return;
     if (!MAP) {
-      MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: goTab, load: async m => {
+      MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: (tab, id) => { goTab(tab); if (tab === 'plan' && id !== undefined) planOpen(id); }, load: async m => {
         const r = await fetch('/model/' + encodeURIComponent(m.name), {headers: {'X-Token': TOKEN}}); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.arrayBuffer(); }});
       $('map-card').textContent = MAP.card ? T('顯示卡：') + MAP.card : '';
     }
-    MAP.update(mapState(OV));
+    const now = mapState(OV), v = $('map-view'); v.classList.toggle('many', !!now.plans); if (now.plans) v.style.setProperty('--tall', 340 + Math.ceil(now.plans.length / 2) * 120 + 'px');
+    MAP.update(now);
   } catch (e) { MAP = null; $('map-view').replaceChildren(); setMap(false); $('ov-error').innerHTML = `<div class="notice">${T`3D 地圖打不開，先用平面的：${esc(e.message)}`}</div>`; }
 }
 function setMap(on) { mapOn = on; try { localStorage.setItem('gdf-map', on ? '3d' : 'flat'); } catch (e) {} renderMap(); }

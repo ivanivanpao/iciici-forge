@@ -145,7 +145,7 @@ try:
 const r = {errors: []}; addEventListener('error', e => r.errors.push(e.message)); window.confirm = () => true; window.alert = t => r.errors.push('alert: ' + t);
 (async () => {
   for (let i = 0; i < 100 && !(OV && OV.plan); i++) await new Promise(s => setTimeout(s, 100));
-  try { goTab('combine'); r.text = $('r-join').innerText; r.boxes = [...document.querySelectorAll('#r-join [data-id]')].map(e => [e.dataset.id, e.checked, e.disabled]);
+  try { r.map = mapState(OV).plans.map(p => [p.id, p.state, p.done, p.total]); r.flat = [...document.querySelectorAll('.stage-plans > span')].map(e => e.innerText.replace(/\\s+/g, ' ').trim()); const one = OV.plans; OV.plans = one.slice(0, 1); r.one = [mapState(OV).plans, flowStrip(OV).includes('stage-plans')]; OV.plans = one; goTab('combine'); r.text = $('r-join').innerText; r.boxes = [...document.querySelectorAll('#r-join [data-id]')].map(e => [e.dataset.id, e.checked, e.disabled]);
     OV.join.rows.find(x => x.id === 'sea').state = 'ready'; JOIN.pick = null; renderJoin(); let sent = null; window.cmd = cmd = async b => { sent = b; }; $('r-dry').checked = true; await runGame('run'); r.sent = sent.plans;
     joinPick(Object.assign(document.querySelector('#r-join [data-id=sea]'), {checked: false})); await runGame('run'); r.none = sent.plans; } catch (e) { r.errors.push(String(e)); }
   $('probe').textContent = JSON.stringify(r);
@@ -153,6 +153,7 @@ const r = {errors: []}; addEventListener('error', e => r.errors.push(e.message))
 </script></body>"""), 'utf-8')
     m = re.search(r'<pre id="probe">(\{.*?)</pre>', page_dom(base + '/'), re.S); r = json.loads(__import__('html').unescape(m[1])) if m else {'errors': ['沒跑完']}
     check('組合頁：勾要接哪些，還沒做完的不能勾，送出勾的', r['errors'] == [] and '接進遊戲了' in r['text'] and '還沒做完，先不接' in r['text'] and '還沒發布，組合時先用方塊' in r['text'] and [x[1:] for x in r['boxes'] if x[0] == 'sea'] == [[False, True]] and r['sent'] == ['sea'] and r['none'] == [], r)
+    check('總覽的地圖：每個計畫各自一個底座，看得出接進去了沒；只有一個計畫時跟以前一樣', [x[0] for x in r.get('map', [])] == ['', 'stack', 'foe', 'sea'] and r['map'][2][1:] == ['joined', 1, 1] and r['map'][3][1:] == ['', 0, 1] and r['map'][1][1] != 'joined' and len(r['flat']) == 4 and '敵人 接進遊戲了' in r['flat'] and r['one'] == [None, False], {k: r.get(k) for k in ('map', 'flat', 'one')})
 finally:
     kill(srv); IDX.write_text(HTML, 'utf-8')
 finish()

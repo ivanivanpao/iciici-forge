@@ -50,6 +50,8 @@ There are two ways to open it. Both do the same things:
 
 The app only accepts connections from your own computer. It only lets you change files you're supposed to write (files managed by the AI, such as build_model.py, and the built-in agents/ are read-only), and it can only run the tool's existing commands.
 
+**When the game has several plans**: on the Overview map each plan has its own base and its own path to the assembly, which lights up once the plan is joined to the game. The small blocks on a base are its tasks: green is done, yellow is waiting for you to play, grey is not done. Click a base to open that plan.
+
 **Zooming**: pinching on a touchpad (or holding Ctrl and turning the wheel) only works on the 3D map, around the point you're at. It does nothing elsewhere, so the app itself is never zoomed by accident. For larger text, press `Ctrl` and `+`. For smaller text, press `Ctrl` and `-`. `Ctrl` and `0` goes back to 100%.
 
 **Startup animation**: it plays once each time the app starts (about 10 seconds). Click or press any key to skip it. Refreshing doesn't play it again. To turn it off, untick “Play the animation on startup” at the bottom of “Settings”. The app window plays it with sound. A browser may block sound that starts by itself, in which case it plays silently.

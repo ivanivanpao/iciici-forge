@@ -117,7 +117,27 @@ export function createMap(host, {load, pick, go}) {
     // 兩條路匯到組合。寬的畫面：程式在左、組合在右；手機：都在前面
     const z = D / 2 + 2.1, big = (x, zz, kind, st) => { const act = () => go(kind === 'code' ? 'code' : 'combine'), s = put(x, zz, BIG, st.done ? C.key : C.line, kind === 'run' ? 2.3 : 1.7, tag('stage-tag' + (st.done ? ' released' : ''), kind === 'code' ? '② 程式' : '③ 組合', st.text, act), act); s.hold.add(boxes(kind, st.done)); return s; };
     const {code, run} = state, both = state.done && code.done;
-    if (wide) {
+    // 好幾個計畫：每個計畫自己一個底座、自己一條路接到組合，接進遊戲了才亮。前面的小方塊是任務：完成、等你試玩、還沒做
+    const plans = () => {
+      const PW = 2, PS = 2.75, LANE = .46, list = state.plans, np = list.length, tone = {joined: C.key, ready: C.wait, wait: C.wait, running: C.key, bad: C.bad}, cls = {joined: ' released', ready: ' ready', wait: ' ready', running: ' running', bad: ' bad'};
+      const plan = (p, i, x, z) => {
+        const act = () => go('plan', p.id), s = put(x, z, PW, tone[p.state] || C.line, 1.5, tag('stage-tag' + (cls[p.state] || ''), p.name, p.text, act), act), b = boxes('code', p.state === 'joined' || p.state === 'ready');
+        b.scale.setScalar(.8); b.position.z = -.25; s.hold.add(b);
+        const n = Math.min(p.total, 12), step = Math.min(.24, 1.5 / Math.max(n, 1)), done = p.total > n ? Math.floor(p.done / p.total * n) : p.done;
+        for (let j = 0; j < n; j++) { const on = j < done, now = j === done && p.state === 'wait', c = new T.Mesh(new T.BoxGeometry(step * .72, .16, .2), new T.MeshStandardMaterial({color: on ? C.key : now ? C.wait : C.line, roughness: .7, emissive: on ? C.key : now ? C.wait : 0, emissiveIntensity: on || now ? .35 : 0})); c.position.set((j - (n - 1) / 2) * step, .08, PW / 2 - .28); s.hold.add(c); }
+      };
+      if (wide) {                                          // 模型在後、計畫在前排成一排，中間一條一條的路走到右邊的組合
+        const PT = (np - 1) * PS + PW, b0 = D / 2 + .95, lane = i => b0 + i * LANE, bus = lane(np - 1), pz = bus + .62 + PW / 2, left = -Math.max(W, PT) / 2, jx = left + Math.max(W, PT) + .75, rx = jx + 1 + BIG / 2, end = rx - BIG / 2 - .15;
+        list.forEach((p, i) => { const x = left + PW / 2 + i * PS; plan(p, i, x, pz); board.add(road([[x, pz - PW / 2 - .12], [x, lane(i)], [end, lane(i)]], p.state === 'joined')); });
+        big(rx, (b0 - LANE + bus) / 2, 'run', run); board.add(road([[W / 2 - .1, 0], [jx - .5, 0], [jx - .5, b0 - LANE], [end, b0 - LANE]], state.done)); path = [[left, bus], [jx, bus]];
+      } else {                                             // 手機：計畫兩個一排，中間一條路往前走到組合
+        const x = 1.9, at = i => D / 2 + 3.1 + Math.floor(i / 2) * 4.8, zr = at(np - 1) + 4.6;
+        list.forEach((p, i) => { const sx = i % 2 ? x : -x, z = at(i); plan(p, i, sx, z); board.add(road([[sx + (i % 2 ? -1 : 1) * (PW / 2 + .1), z], [i % 2 ? .3 : -.3, z]], p.state === 'joined')); });
+        big(0, zr, 'run', run); board.add(road([[0, D / 2 - .1], [0, zr - BIG / 2 - .15]], state.done && list.some(p => p.state === 'joined')));
+      }
+    };
+    if (state.plans) plans();
+    else if (wide) {
       const cx = -W / 2 - .5 - BIG / 2, jx = W / 2 + .9, rx = jx + 1.1 + BIG / 2, front = D / 2 + .55, rz = rows > 1 ? 0 : -.4; big(cx, Math.max(front - BIG / 2 + .4, 0), 'code', code); big(rx, rz, 'run', run);
       board.add(road([[W / 2 - .1, rz], [jx - .36, rz]], state.done), road([[cx + BIG / 2 + .2, front], [jx, front], [jx, rz + .36]], code.done), road([[jx, rz], [rx - BIG / 2 - .15, rz]], both)); path = [[-W / 2, front], [jx, front]];
     } else {
