@@ -331,8 +331,17 @@ def playtest_state(O):
         return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_export': '', 'error': str(e)}
 
 
+def plan_states(O, alive):
+    """每一個計畫的狀態，第一個是遊戲本體。沒有計畫時也有一筆（exists 是 False），畫面才知道要顯示怎麼開始"""
+    out = []
+    for pid in O.plan_ids() or ['']:
+        with O.on_plan(pid):
+            out.append({**plan_state(O, alive), 'id': pid})
+    return out
+
+
 def plan_state(O, alive):
-    """開發計畫：內容、每個任務做到哪裡、下一步。live：正在請 AI 整理計畫"""
+    """一個計畫：內容、每個任務做到哪裡、下一步"""
     try:
         v = O.plan_view()
         t, last = v['tasks'].get(v['current']) or {}, v['last'] or {}
@@ -646,7 +655,7 @@ def overview():
     code, run, alive = stage_state(O, 'code'), stage_state(O, 'run'), live_runs(O.PNAME)
     for name, r in [(f"model-{m['name']}-{m['run']['run_id']}", m['run']) for m in models if m['run']] + [(s['run']['id'], s['run']) for s in (code, run) if s['run']]:
         r['live'] = alive(name) if r['state'] == 'running' else False
-    out['plan'] = plan_state(O, alive)
+    out['plans'] = plan_states(O, alive)
     out['game_input'] = game_input(proj)
     out.update({
         'models': models, 'uses_models': uses,
@@ -655,7 +664,7 @@ def overview():
         'engine': engine_state(O),
         'game': {'project_dir': c.get('project_dir'), 'project_exists': proj.exists(),
                  'shots_spec': c.get('shots_spec'), 'shots_exists': bool(sp and sp.exists())},
-        'todo': [f for f in ('prompt.md', *(() if out['plan']['on'] else ('TASK.md',))) if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
+        'todo': [f for f in ('prompt.md', *(() if any(p['on'] for p in out['plans']) else ('TASK.md',))) if has_placeholder(O.P / f)] + (['shots.json'] if sp and has_placeholder(sp) else []),
     })
     return out
 
@@ -930,16 +939,38 @@ def rounds_arg(v):
     return ['--rounds', str(n)]
 
 
+def plan_which(b):
+    """網頁說的是哪一個計畫（空字串是遊戲本體）；不認得就不做"""
+    which = b.get('which') or ''
+    if which and which not in orch().plan_ids():
+        raise ValueError(T('找不到這個計畫，請重新整理'))
+    return which
+
+
+def plan_new(b):
+    """加一個計畫：先建一份空的，任務再用 AI 拆、匯入或自己寫"""
+    O, pid, title = orch(), str(b.get('id') or '').strip(), ' '.join(str(b.get('title') or '').split())
+    if not title or len(title) > 200:
+        raise ValueError(T('請寫計畫名稱'))
+    why = O.plan_id_problem(pid)
+    if why:
+        raise ValueError(why)
+    with O.on_plan(pid):
+        O.plan_write(O.plan_clean({'title': title, 'stages': []}))
+    return {'id': pid}
+
+
 def plan_cmd(b):
     """開發計畫的動作。做下一個、請 AI 拆會用到額度，網頁會先問"""
     act, note = b.get('action'), ' '.join(str(b.get('note') or '').split())
+    which = ['--plan', plan_which(b) or orch().BODY]
     if act == 'next':
         if len(note) > 4000:
             raise ValueError(T('意見太長了（最多 4000 字）'))
-        args = ['plan', 'next', *rounds_arg(b.get('rounds')), *(f'--{k}' for k in ('again', 'fresh') if b.get(k)), *(['--dry-run'] if b.get('dry') else []), *([f'--note={note}'] if note else [])]
+        args = ['plan', 'next', *which, *rounds_arg(b.get('rounds')), *(f'--{k}' for k in ('again', 'fresh') if b.get(k)), *(['--dry-run'] if b.get('dry') else []), *([f'--note={note}'] if note else [])]
         return {'started': True, 'id': start_job(args, 'plan next')}
     if act == 'draft':
-        return {'started': True, 'id': start_job(['plan', 'draft', *(['--replace'] if b.get('replace') else [])], 'plan draft')}
+        return {'started': True, 'id': start_job(['plan', 'draft', *which, *(['--replace'] if b.get('replace') else [])], 'plan draft')}
     if act == 'import':                       # 檔案內容由網頁讀好送來，先放暫存資料夾，匯入完就刪
         files = b.get('files')
         if not (isinstance(files, list) and 1 <= len(files) <= 20 and all(isinstance(f, dict) and isinstance(f.get('text'), str) for f in files)) or sum(len(f['text']) for f in files) > 300000:
@@ -952,7 +983,7 @@ def plan_cmd(b):
                 if not re.fullmatch(r'[^<>:"|?*\x00-\x1f.-][^<>:"|?*\x00-\x1f]*\.(md|txt|json)', n, re.I) or d / n in paths:
                     raise ValueError(T('{n}：只收 .md、.txt、.json，而且不能同名', n=n))
                 (d / n).write_text(f['text'], 'utf-8'); paths.append(d / n)
-            args = ['plan', 'import', *map(str, paths), *(['--replace'] if b.get('replace') else [])]
+            args = ['plan', 'import', *map(str, paths), *which, *(['--replace'] if b.get('replace') else [])]
             if len(paths) == 1 and paths[0].suffix.lower() == '.json':
                 try:
                     return run_quick(args)
@@ -964,14 +995,19 @@ def plan_cmd(b):
     if act == 'confirm':
         if not re.fullmatch(r'[0-9a-f]{12}', str(b.get('version'))):
             raise ValueError(T('請重新整理，看過計畫再確認'))
-        return run_quick(['plan', 'confirm', '--version', b['version']])
-    if act in ('stop', 'resume'):
-        return run_quick(['plan', act])
+        return run_quick(['plan', 'confirm', *which, '--version', b['version']])
+    if act in ('stop', 'resume', 'drop'):
+        return run_quick(['plan', act, *which])
     raise ValueError(T('不支援的動作'))
 
 
 def plan_save(b):
     """存你在網頁上改的計畫。存了還不算數，要按「確認計畫」。base：你打開時看到的那一份，途中在別處改過就不蓋掉"""
+    with orch().on_plan(plan_which(b)):
+        return plan_save_one(b)
+
+
+def plan_save_one(b):
     O = orch()
     old, g = O.plan_load(), O.plan_progress()
     if (O.plan_print(old) if old else '') != (b.get('base') or ''):
@@ -981,6 +1017,7 @@ def plan_save(b):
     lost = [i for i in O.plan_done(g) if i not in ids]
     if lost:
         raise ValueError(T('已經完成的任務不能刪掉'))
+    new = O.plan_stamp(new, old)
     write_text(O.plan_file(), json.dumps(new, ensure_ascii=False, indent=2) + '\n')
     return {'print': O.plan_print(new), 'ids': ids}
 
@@ -1543,12 +1580,15 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/plan/save':
                 return self._send(200, plan_save(b))
+            if u.path == '/api/plan/new':
+                return self._send(200, plan_new(b))
             if u.path == '/api/plan/idea':               # 想法草稿：跟意見草稿一樣隨時可以存
                 text = b.get('text')
                 if not isinstance(text, str) or len(text) > 20000:
                     raise ValueError(T('想法太長了（最多 20000 字）。寫成檔案再匯入，可以更長'))
-                orch().plan_idea().parent.mkdir(exist_ok=True)
-                orch().plan_idea().write_text(text, 'utf-8')
+                with orch().on_plan(plan_which(b)):
+                    orch().plan_idea().parent.mkdir(exist_ok=True)
+                    orch().plan_idea().write_text(text, 'utf-8')
                 return self._send(200, {'saved': True})
             if u.path == '/api/feedback/seen':           # 上次的意見你看過了，不用再列出來
                 st = orch().feedback_latest()

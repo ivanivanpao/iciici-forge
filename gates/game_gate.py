@@ -12,7 +12,7 @@ import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from language import T
-from godot_common import NOTES, as_new_player, heavy_slot, run_godot, run_tree
+from godot_common import NOTES, as_new_player, heavy_slot, playground, run_godot, run_tree
 
 SHOT_NAME_RE = re.compile(r'^[\w-]+$')          # 截圖名稱會當檔名：文字、數字、底線、連字號
 
@@ -81,6 +81,7 @@ def main():
     ap.add_argument('--no-shots', action='store_true')
     ap.add_argument('--extra', help=T('自訂檢查的清單檔（JSON，一串指令），在遊戲資料夾裡執行'))
     ap.add_argument('--sounds', action='store_true', help=T('這個遊戲有音效功能：多檢查程式怎麼用音效'))
+    ap.add_argument('--try-shots', default='', help=T('這幾個情境跑完也拍一張（做的是有試玩場的部分時用），用逗號分開'))
     a = ap.parse_args()
     game, out = Path(a.game).resolve(), Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -95,7 +96,7 @@ def main():
 
     def scenario(name, extra=(), window=False, label=None, language=None):
         player = as_new_player(game) | ({'language': language} if language else {})
-        r = run_godot(game, (['--resolution', a.viewport] if window else []) + ['--', mode, f'--scenario={name}', *extra],
+        r = run_godot(game, (['--resolution', a.viewport] if window else []) + playground(game, name) + ['--', mode, f'--scenario={name}', *extra],
                       out / f'{label or name}.log', r'RESULT checks=[1-9]\d* failures=0\b', window=window, **player)
         r['errors'] += [l for l in r['log'].splitlines() if l.startswith('FAIL: ')]
         r['ok'] = not r['errors']
@@ -147,6 +148,8 @@ def main():
         shots, bad = load_shots(game, Path(a.shots_spec).resolve() if a.shots_spec else game / 'shots.json')
         if bad:
             step(T('截圖'), {'ok': False, 'errors': bad}); shots = []
+        have = {s['name'] for s in shots}
+        shots += [{'name': f'try-{n}', 'scenario': n, 'describe': f'試玩場 playgrounds/{n.split("_")[0]}/，情境 {n} 跑完的畫面。這個部分還沒接進遊戲，只看它自己'} for n in filter(None, a.try_shots.split(',')) if f'try-{n}' not in have]
         for s in shots:
             png = out / (s['name'] + '.png')
             png.unlink(missing_ok=True)

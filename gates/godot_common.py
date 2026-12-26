@@ -244,6 +244,12 @@ HEAP_CRASH = 3221226356         # Windows 的 0xC0000374：程式自己把記憶
 NOTES = []                      # 這次檢查途中要讓你知道的事，各個關卡會寫進結果檔的 notes
 
 
+def playground(game, scenario):
+    """情境要在哪裡跑：檔名第一個底線前面是某個試玩場的代號，就開那個試玩場（playgrounds/<代號>/try.tscn），不然開主場景。回傳要加給 Godot 的參數"""
+    scene = f"playgrounds/{scenario.split('_')[0]}/try.tscn"
+    return ['res://' + scene] if (Path(game) / scene).is_file() else []
+
+
 def run_godot(project, args, log_file, *a, **kw):
     """執行一次 Godot，參數和結果見 run_godot_once。
     Godot 匯入素材時偶爾會自己當掉（回傳碼 HEAP_CRASH），再跑一次就好。只有「匯入時、這個回傳碼」才重試，而且只重試一次；
