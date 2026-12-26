@@ -162,7 +162,7 @@ Double-click “iciici Forge” on your desktop. To use your browser instead, do
 2. Press “+ New project” at the top. Use one project per game.
 3. In “① Models”, choose “New model”, “Import a model” or “Find a ready-made model”, and fill in the parts of the spec marked 【】.
 4. Press “Make the model” (“Check model” for ready-made models and your own). When it passes, turn it around in the viewer and press “Release” if you like it.
-5. In “② Code”, write what the game needs and press “Start writing code”. You don't have to wait for the models.
+5. In “② Code”, choose how: “Follow a plan” for a bigger game, split into small tasks done one by one, or “All at once” for a small one, where you write what you want and press “Start writing code”. You don't have to wait for the models.
 6. When it passes, play it. Keep it if you like it, or write down what to change.
 7. When both sides are ready, run the final check in “③ Assemble”, then export the `.exe`.
 

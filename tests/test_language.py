@@ -89,7 +89,7 @@ def left(text):
 
 
 rc, out = orch('new-project', 'hello', **EN); p = SB / 'projects' / 'hello'
-check('用英文建立專案：訊息、任務、清單、截圖說明都是英文', rc == 0 and not left(out) and '## Completion criteria' in (p / 'TASK.md').read_text('utf-8') and not HANZI.search((p / 'prompt.md').read_text('utf-8') + (p / 'game/shots.json').read_text('utf-8') + (p / 'game/acceptance/start.gd').read_text('utf-8')), out)
+check('用英文建立專案：訊息、任務、清單、截圖說明都是英文', rc == 0 and not left(out) and '## Done when' in (p / 'TASK.md').read_text('utf-8') and not HANZI.search((p / 'prompt.md').read_text('utf-8') + (p / 'game/shots.json').read_text('utf-8') + (p / 'game/acceptance/start.gd').read_text('utf-8')), out)
 rc, out = orch('status', **EN)
 check('status 是英文', rc == 0 and not left(out), left(out))
 rc, out = orch('--help', **EN)

@@ -288,18 +288,30 @@ audio{height:36px;max-width:100%}
 .fb input[type=number]{width:92px}
 .fb pre{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:10px 12px;overflow:auto;font:12px/1.55 "Cascadia Code",Consolas,monospace;margin:6px 0 0}
 
-/* 開發計畫：一個任務一列，點開看內容；上面是現在這個任務走到哪一步 */
+/* 「② 程式」：做法、一排計畫、本輪任務走到哪一步、全部任務（一個一列，點開看內容）、每次都會參考的檔案 */
 .pl-steps{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0;margin:0 0 16px}
 .pl-steps li{border-top:4px solid var(--line-strong);padding-top:6px;color:var(--faint);font-size:13.5px}
 .pl-steps li.done{border-color:var(--key);color:var(--ok)}.pl-steps li.on{border-color:var(--key);color:var(--text);font-weight:700}.pl-steps li.warn{border-color:var(--warn);color:var(--text);font-weight:700}.pl-steps li.bad{border-color:var(--bad);color:var(--bad);font-weight:700}
 #r-join .row{margin:8px 0}
-.scenes{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.scenes h4{margin:14px 0 6px;font-size:14px}.scene{display:flex;gap:8px;margin:6px 0;align-items:flex-start}.scene textarea{flex:1;min-width:0;min-height:38px;field-sizing:content;resize:vertical}
+.scenes h4{margin:14px 0 6px;font-size:14px}.scene{display:flex;gap:8px;margin:6px 0;align-items:flex-start}.scene textarea{flex:1;min-width:0;min-height:38px;field-sizing:content;resize:vertical}
 .stage-plans{display:grid;gap:3px;margin-top:8px;font-size:12px;color:var(--muted);text-align:left}.stage-plans>span{display:flex;gap:6px;align-items:center;min-width:0}.stage-plans b{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-plans i{flex:none;width:7px;height:7px;background:var(--line)}.stage-plans .joined i,.stage-plans .running i{background:var(--accent)}.stage-plans .ready i,.stage-plans .wait i{background:var(--warn)}.stage-plans .bad i{background:var(--bad)}
-.pl-links{margin-top:12px}.pl-links summary{cursor:pointer}.pl-links ul{margin:4px 0 10px;padding-left:20px}.pl-links li{margin:4px 0}
-.pl-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:14px}
-.pl-one{min-width:0;text-align:left;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:12px 14px;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px}
-.pl-one:hover{background:var(--panel-2);border-color:var(--accent)}.pl-one[aria-current]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.pl-one b{font-size:16px;overflow-wrap:anywhere}.pl-one small{color:var(--muted);font-size:13.5px}.pl-one .tag{align-self:flex-start}.pl-one.add{border-style:dashed;justify-content:center;align-items:center;color:var(--muted)}
+.way-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+.way-2 button{display:grid;align-content:start;gap:3px;text-align:left;font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:14px 16px;cursor:pointer}.way-2 button:hover{border-color:var(--accent)}.way-2 b{display:block;font-size:16px}.way-2 small{font-size:13.5px;color:var(--muted)}
+.way-1{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 20px}.way-1 .muted{flex:1 1 320px;font-size:13.5px}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:4px;overflow:hidden}.seg button{font:inherit;border:0;background:var(--panel-2);color:var(--muted);padding:6px 16px;cursor:pointer}.seg button:hover{color:var(--text)}.seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);font-weight:700;box-shadow:inset 0 -3px 0 var(--accent)}
+.turn{display:grid;grid-template-columns:26px minmax(0,1fr);gap:14px 12px}.turn p{margin:1px 0 7px}.turn .n{width:26px;height:26px;display:grid;place-items:center;border-radius:3px;background:var(--panel-2);color:var(--muted);font-weight:700}.wait .turn .n{background:var(--warn-soft);color:var(--warn)}
+#pt-text{display:block;width:100%;max-width:760px;min-height:72px;resize:vertical}
+.picks3{display:flex;flex-direction:column;gap:8px}.pick{display:grid;grid-template-columns:260px minmax(0,1fr);gap:4px 14px;align-items:center}.pick[hidden]{display:none}.pick button.b{justify-content:center;white-space:normal}.pick button.link{justify-self:start;white-space:normal;text-align:left}.pick span{color:var(--muted);font-size:13.5px}
+#c-work{display:flex;flex-direction:column}#c-work.later #pl-play{order:1}
+#c-work.one #pl-top>.card:last-child{margin-bottom:0;box-shadow:none;border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:2px}#c-work.one #pt-card{border-top:0;border-top-left-radius:0;border-top-right-radius:0;padding-top:2px}#c-work.one #pt-card>.card-head{border-top:1px solid var(--line);padding-top:14px}
+.ft-h,.ft-r{display:grid;grid-template-columns:165px minmax(0,1.15fr) minmax(0,1fr) 84px;gap:4px 20px;padding:11px 4px;border-top:1px solid var(--line);align-items:start}.ft-h{border:0;padding:0 4px 6px;color:var(--muted);font-size:13px}
+.ft-r b{display:block;font-size:15px}.ft-r code{font-size:12px;padding:0;border:0;background:none;color:var(--muted);overflow-wrap:anywhere}.ft-r small{display:block;color:var(--muted);font-size:13px}.ft-r>span:nth-child(4){text-align:right}.ft-e{grid-column:1/-1;margin-top:8px}.ft-e .ed{min-height:240px}#g-editor .ed{min-height:300px}
+.join{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding-top:12px}.join small{display:block;color:var(--muted);font-size:13.5px}
+.pl-links{margin-top:14px}.pl-links summary{cursor:pointer}.pl-links ul{margin:4px 0 10px;padding-left:20px}.pl-links li{margin:4px 0}
+.pl-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:12px}
+.pl-one{min-width:0;text-align:left;border:1px solid var(--line);border-radius:4px;background:var(--panel-2);padding:12px 14px;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.pl-one:hover{border-color:var(--accent)}.pl-one[aria-current]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.pl-one b{font-size:16px;overflow-wrap:anywhere}.pl-one small{color:var(--muted);font-size:13.5px}.pl-one .tag{align-self:flex-start}.pl-one.add{border-style:dashed;background:none;min-height:110px;justify-content:center;align-items:center;text-align:center}.pl-one.add b{color:var(--accent)}
 .pl-dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:6px}.pl-dots i{width:14px;height:6px;border-radius:2px;background:var(--line-strong)}.pl-dots i.ok{background:var(--key)}.pl-dots i.warn{background:var(--warn)}
 .pl-ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px 28px;align-items:start}.pl-ways h3{margin-top:0}
 .pl-stage{border-top:1px solid var(--line);padding-top:14px;margin-top:18px}.pl-stage h3{margin:0 0 2px;font-size:15.5px}
@@ -313,7 +325,8 @@ audio{height:36px;max-width:100%}
 .pl-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 18px;margin-top:12px}
 .pl-f label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13.5px}.pl-f label.wide{grid-column:1/-1}.pl-f small{font-weight:400;color:var(--muted);font-size:13px}
 .pl-f :is(textarea,input:not([type=checkbox])),#pl-idea,#pl-note{width:100%;resize:vertical;line-height:1.6}
-@media (max-width:560px){.task-in dl{grid-template-columns:minmax(0,1fr);gap:2px}.task-in dd{margin-bottom:8px}.pl-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.ft-h{display:none}.ft-r{grid-template-columns:minmax(0,1fr) auto}.ft-r>span:nth-child(2),.ft-r>span:nth-child(3){grid-column:1/-1}.ft-r>span:nth-child(4){grid-area:1/2}}
+@media (max-width:560px){.pick{grid-template-columns:minmax(0,1fr)}.pick span{margin-bottom:6px}.task-in dl{grid-template-columns:minmax(0,1fr);gap:2px}.task-in dd{margin-bottom:8px}.pl-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* 報告內文（Markdown）與截圖 */
 .md{line-height:1.75}.md :is(h2,h3,h4){margin:18px 0 8px}.md>h2:first-child{margin-top:0}
@@ -469,7 +482,6 @@ addEventListener('keydown', e => {
   <nav id="nav">
     <div class="nav-label">流程</div>
     <button data-tab="overview" class="on"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>總覽</button>
-    <button data-tab="plan"><svg class="i" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8 5M4 12.5l1.5 1.5L8 11M4 18.5l1.5 1.5L8 17M11.5 6.5H20M11.5 12.5H20M11.5 18.5H20"/></svg>開發計畫</button>
     <button data-tab="models"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>① 模型</button>
     <button data-tab="code"><svg class="i" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg>② 程式</button>
     <button data-tab="combine"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.7 2.7 0 0 1-4.9 1.6L15 13.5H9l-1.1 1.4A2.7 2.7 0 0 1 3 13.3v-1.8A4.5 4.5 0 0 1 7.5 7z"/><path d="M8 9.5v3M6.5 11h3M15.5 10h.01M17.5 12h.01"/></svg>③ 組合</button>
@@ -501,18 +513,21 @@ addEventListener('keydown', e => {
       </div>
       <div id="pt-home">
       <div class="card" id="pt-card" hidden>
-        <div class="card-head"><h2>試玩</h2><span id="pt-now"></span><span class="spacer"></span><button class="b p" id="pt-go" onclick="cmd({cmd:'play'})">試玩</button></div>
-        <p class="help">開遊戲視窗自己玩最近通過檢查的那一版。用的是暫存副本，不會動到你的遊戲資料夾；玩的時候可以繼續用這個介面。</p>
+        <div class="card-head"><h2 id="pt-title">試玩</h2><span id="pt-now"></span></div>
         <div id="pt-last"></div>
-        <textarea id="pt-text" style="display:block;width:100%;min-height:84px;resize:vertical" placeholder="哪裡不滿意？例如：跳太低、敵人太快" oninput="draftChanged()"></textarea>
-        <div class="row" style="margin-top:10px">
-          <button class="b p" id="pt-good" onclick="verdict('good')">好玩，收下這一版</button>
-          <button class="b" id="pt-change" onclick="verdict('change')">收下這一版，但要改（用 AI 整理）</button>
-          <button class="b" id="pt-raw" onclick="verdict('change', true)" title="不整理成驗收條件，你的話原樣交給下一次寫程式的 AI">不用整理，原話交給 AI</button>
-          <button class="b" id="pt-reject" onclick="verdict('reject')">這一版不要</button>
-          <label id="pt-back" hidden>哪裡不對 <select id="pt-back-to"></select></label>
-          <span id="pt-saved" class="muted"></span></div>
-        <p class="help" id="pt-help" style="margin-top:10px">「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。</p>
+        <div class="turn">
+          <span class="n">1</span><div><p id="pt-open"></p><button class="b p" id="pt-go" onclick="cmd({cmd:'play'})">試玩</button></div>
+          <span class="n">2</span><div><p><label for="pt-text">哪裡不滿意就寫下來。都滿意可以空著；要改或不要就一定要寫，AI 才知道改什麼。</label></p>
+            <textarea id="pt-text" placeholder="例如：跳太低、敵人太快" oninput="draftChanged()"></textarea><span id="pt-saved" class="muted"></span></div>
+          <span class="n">3</span><div><p id="pt-help"></p>
+            <p id="pt-back" hidden><label>哪裡不對 <select id="pt-back-to"></select></label></p>
+            <div class="picks3">
+              <div class="pick"><button class="b p" id="pt-good" onclick="verdict('good')"></button><span id="pt-good-is"></span></div>
+              <div class="pick" id="pt-change-row"><button class="b" id="pt-change" onclick="verdict('change')"></button><span id="pt-change-is"></span></div>
+              <div class="pick"><button class="b" id="pt-raw" onclick="verdict('change', true)"></button><span id="pt-raw-is"></span></div>
+              <div class="pick"><button class="b" id="pt-reject" onclick="verdict('reject')"></button><span id="pt-reject-is"></span></div>
+            </div></div>
+        </div>
       </div>
       <div class="card" id="fb-card" hidden>
         <div class="card-head"><h2>確認驗收條件</h2></div>
@@ -529,15 +544,6 @@ addEventListener('keydown', e => {
         <div id="ov-models"></div>
       </div>
     </div>
-  </section>
-
-  <!-- 開發計畫 -->
-  <section id="plan">
-    <div class="page-head"><h2>開發計畫</h2><p>把大遊戲拆成一個個小任務，一次只做一個：AI 寫、程式檢查，你玩過說可以，才做下一個。這樣哪裡不對，馬上就知道。做模型也可以排進來，先做模型還是先做玩法由你決定。</p></div>
-    <div id="pl-set"></div>
-    <div id="pl-top"></div>
-    <div id="pl-play"></div>
-    <div id="pl-list"></div>
   </section>
 
   <!-- 模型 -->
@@ -561,41 +567,48 @@ addEventListener('keydown', e => {
     </div>
   </section>
 
-  <!-- 寫程式 -->
+  <!-- 程式：照計畫做，或一次做完 -->
   <section id="code">
-    <div class="page-head"><h2>② 程式</h2><p>AI 改你的 Godot 遊戲，檢查時模型用照接合規格產生的粉紅色方塊代替，所以<b>不用等模型做好</b>；已經發布的模型，試玩時看得到真的。檢查開機、編譯、單元測試、情境測試、截圖和架構，通過再由 AI 審查。</p></div>
-    <div id="c-status"></div>
-    <div class="card">
-      <div class="card-head"><h2>執行</h2></div>
-      <div class="notice" id="g-plan" hidden>這個專案照「開發計畫」一個任務一個任務做，所以不看 TASK.md 寫的內容。要做下一個、看做到哪裡，請到「開發計畫」。</div>
-      <div class="row">
-        <span id="g-opt">最多 <input type="number" id="g-rounds" min="1" max="50" placeholder="設定值"> 輪
-        <label style="margin-left:8px"><input type="checkbox" id="g-dry"> 乾跑（不呼叫 AI，只測流程）</label></span>
-        <span class="spacer"></span>
-        <button class="b" onclick="cmd({cmd:'gates'})">只跑檢查（不呼叫 AI）</button>
-        <button class="b p" id="g-go">開始寫程式</button>
+    <div class="page-head"><h2>② 程式</h2><p>在這裡叫 AI 寫遊戲。AI 每次只做一份「本輪任務」：它寫好，工具自動檢查，最後你玩過，決定要不要收下。模型還沒做好也能先寫，會用粉紅色方塊代替；已經發布的模型，試玩時看得到真的。</p></div>
+    <div id="way"></div>
+    <div id="code-in">
+      <div id="pl-set"></div>
+      <div id="c-status"></div>
+      <div id="c-work">
+        <div id="pl-top"></div>
+        <div id="pl-play"></div>
+        <div class="card" id="g-task">
+          <div class="card-head"><h2>本輪任務</h2><code>TASK.md</code><span id="g-state"></span></div>
+          <ol class="pl-steps" id="g-steps"></ol>
+          <div id="g-editor" data-ed></div>
+          <div class="row" style="margin-top:14px"><button class="b p" id="g-go" onclick="startCode()">開始寫程式</button>
+            <label>最多 <input type="number" id="g-rounds" min="1" max="50" placeholder="設定值"> 輪</label>
+            <span class="spacer"></span><label><input type="checkbox" id="g-dry"> 乾跑（不呼叫 AI，只測流程）</label></div>
+          <p class="help" style="margin:10px 0 0">按下去會用到你的 Claude 額度。一輪是 AI 寫一次、檢查一次，沒過就再來一輪，每一輪約呼叫 Claude 3 次。AI 改的是另外一份（新分支 <code>auto/code-&lt;時間&gt;</code>），你玩過、收下，才會放進你的遊戲。開始前，遊戲資料夾不能有還沒 commit 的修改。</p>
+        </div>
       </div>
-      <p class="help" style="margin-top:10px">AI 只在新分支 <code>auto/code-&lt;時間&gt;</code> 上改，結束後切回你原本的分支。開始前遊戲資料夾不能有還沒 commit 的修改。</p>
-      <h3>新增一條遊戲驗收規則</h3>
-      <div class="row"><input type="text" id="g-check" style="flex:1;min-width:240px" placeholder="寫成看圖就能判斷的一句話，例如：樹不能懸空">
-        <button class="b" onclick="addCheck(null,'g-check')">加入清單</button></div>
+      <div id="pl-list"></div>
+      <div class="card"><div class="card-head"><h2>AI 每次都會參考的檔案</h2><span class="muted" id="ft-say"></span></div><div id="ft"></div><p class="help" id="ft-task" style="margin:12px 0 0">這裡沒有 <code>TASK.md</code>，因為照計畫做時，上面的「本輪任務」就是它，改那個檔案不會有作用。</p></div>
+      <div class="card"><h2>檢查</h2><div class="pl-ways">
+        <div><h3>現在就檢查一次</h3><p class="help">看遊戲開不開得起來、之前做好的功能有沒有壞。不叫 AI，不用額度。AI 每次做完都會自動檢查，所以只有你自己動過遊戲檔案時才需要按。</p><button class="b" onclick="cmd({cmd:'gates'})">只跑檢查（不呼叫 AI）</button><div id="c-last" style="margin-top:10px"></div></div>
+        <div><h3>新增一條遊戲驗收規則</h3><p class="help">會加進上面的「驗收清單」，之後每次審查都會看這一條。寫成看圖就能判斷的一句話。</p><div class="row"><input type="text" id="g-check" aria-label="驗收規則" style="flex:1;min-width:200px" placeholder="例如：樹不能懸空"><button class="b" onclick="addCheck(null,'g-check')">加入清單</button></div></div></div></div>
     </div>
-    <div class="card"><h2>你要寫的檔案</h2><div id="g-editor"></div></div>
   </section>
 
   <!-- 組合 -->
   <section id="combine">
-    <div class="page-head"><h2>③ 組合</h2><p>把已發布的真模型放進遊戲，同一套檢查再跑一次。第 1 輪先直接檢查，過了就不用叫 AI 改程式；沒過才讓 AI 修。</p></div>
+    <div class="page-head"><h2>③ 組合</h2><p>把各自做好的計畫和已發布的模型接成一個遊戲，全部檢查再跑一次，最後你玩整個遊戲。只換上真模型時，第 1 輪先直接檢查，過了就不用叫 AI 改程式；沒過才讓 AI 修。</p></div>
     <div id="r-status"></div>
-    <div class="card" id="r-join" hidden></div>
+    <div id="r-join" hidden></div>
     <div class="card">
-      <div class="card-head"><h2>執行</h2></div>
+      <div class="card-head"><h2 id="r-h">開始組合</h2></div>
+      <div id="r-wait"></div>
       <div class="row">
         最多 <input type="number" id="r-rounds" min="1" max="50" placeholder="設定值"> 輪
         <label><input type="checkbox" id="r-dry"> 乾跑（不呼叫 AI，只測流程）</label>
         <span class="spacer"></span>
         <button class="b" onclick="cmd({cmd:'gates', models:'real'})">只跑檢查（不呼叫 AI）</button>
-        <button class="b p" onclick="runGame('run')">開始組合</button>
+        <button class="b p" id="r-go" onclick="runGame('run')">開始組合</button>
       </div>
       <p class="help" style="margin-top:10px">審查者發現模型本身有問題（嚴重度高或中）時會停下，撤回那個模型的發布，退回「① 模型」重做。</p>
     </div>
@@ -841,7 +854,7 @@ function md(src) {
 // ---------- 檔案編輯器（分頁、存檔、預覽）----------
 const HELP = {
   'prompt.md': T('遊戲設計文件：場景是什麼、限制、怎麼自我驗證。第一次寫程式前寫一次。'),
-  'TASK.md': T('這一輪要做或修什麼，以及怎樣才算完成。每次寫程式前更新。完成標準越具體越好。'),
+  'TASK.md': T('寫下這次要 AI 做什麼。寫得越清楚，做出來越接近你要的；沒寫到的，AI 會自己決定。'),
   'human-feedback.md': T('你試玩後的意見，下一輪會原封不動交給遊戲開發者。'),
   'checks/visual-checklist.md': T('遊戲畫面的驗收清單（只增不減）。視覺審查者每一輪都逐條檢查。'),
   'checks/model-checklist.md': T('所有模型共通的驗收清單。'),
@@ -874,6 +887,7 @@ function editor(host, files) {
   const tabs = host.querySelector('.tabs'), ta = host.querySelector('textarea'), pv = host.querySelector('.md'), msg = host.querySelector('.msg');
   let cur = null, orig = '', writable = false;
   const dirty = () => writable && ta.value !== orig;
+  tabs.hidden = files.length < 2;
   files.forEach(f => { const b = document.createElement('button'); b.className = 'b'; b.textContent = f.label; b.onclick = () => open(f, b); tabs.appendChild(b); });
   async function open(f, btn) {
     if (dirty() && !confirm(T('這份檔案還沒存，確定要切換？'))) return;
@@ -912,7 +926,8 @@ function editor(host, files) {
     if (e.key === 'Tab' && !ta.readOnly) { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); }
   });
   if (files.length) open(files[0], tabs.querySelector('button'));
-  host._dirty = dirty;
+  if (files.length < 2) host.querySelector('.sv').classList.remove('p');      // 一塊區域只留一個綠色按鈕，這裡是「開始寫程式」
+  host._dirty = dirty; host._save = async () => { await save(); return !dirty(); };
 }
 const unsaved = () => [...document.querySelectorAll('[data-ed]')].some(h => h._dirty && h._dirty()) || Object.values(SRCS).some(s => s.dirty) || SND_DIRTY || PL.dirty;      // 獨立視窗關閉前也會問（gui/app.py）
 window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
@@ -962,7 +977,7 @@ function stageCard(st, okText) {
     ${why.length ? `<div class="notice">${why.map(esc).join('<br>')}</div>` : ''}</div>`;
 }
 function nextSteps(o) {
-  const s = [];
+  const s = [], go = (tab, t) => ` <button class="b" onclick="goTab('${tab}')">${t}</button>`;
   for (const [n, why] of Object.entries(o.env)) if (why) s.push([n === 'Claude Code' || n === 'Git' ? 'warn' : 'bad', `${esc(why)}${n === 'GUT' ? '' : ` <button class="b" onclick="openSoft()">${T('看軟體')}</button>`}`]);
   if (o.engine && o.engine.pending.length) s.push(['warn', `${T`工具更新了，這個專案還沒決定要不要跟著換：${o.engine.pending.map(esc).join(T('；'))}`} <button class="b p" onclick="openEngine()">${T('選要不要換')}</button>`]);
   else if (o.engine && o.engine.keep) s.push(['', `${T`這個專案先繼續用舊的 ${esc(o.engine.keep)}`} <button class="b" onclick="openEngine()">${T('換成新版')}</button>`]);
@@ -976,18 +991,21 @@ function nextSteps(o) {
   }
   const pt = o.playtest, v = pt.now, on = planOn(o);             // on：照計畫做，那一行就說完了，不用再提醒試玩和寫程式
   s.push(...planSteps(o));
+  const w = wayOfGame(o), todo = o.todo.filter(f => f !== 'TASK.md' || w === 'once'), code = go('code', T('到「② 程式」'));      // 照計畫做時不看 TASK.md
+  if (!w) s.push(['', T('先選這個遊戲要怎麼做：照計畫一個一個小任務做，或一次做完。') + code]);
+  else if (w === 'plan' && !on && !o.plans.some(p => p.exists)) s.push(['', T('計畫還沒寫：請 AI 拆、匯入寫好的，或自己寫。') + code]);
   if (on) {} else if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `${T`<b>還沒試玩</b>：${v.kind === 'code' ? T('有一版通過程式檢查了，玩玩看') : T('真模型版通過檢查了，玩玩看')}`} <button class="b p" onclick="cmd({cmd:'play'})">${T('試玩')}</button> <button class="b" onclick="verdict('skip')">${T('這一版不用提醒')}</button>`]);
-  else if (v && v.played && !v.verdict) s.push(['', T('玩過了 → 在下面的「試玩」選擇要不要收下這一版。')]);
+  else if (v && v.played && !v.verdict) s.push(['', playInCode(o) ? T('玩過了，選擇要不要收下這一版。') + code : T('玩過了 → 在下面的「試玩」選擇要不要收下這一版。')]);
   const wait = (o.sounds && o.sounds.list || []).filter(x => x.state !== 'released').map(x => esc(x.name));
   if (wait.length) s.push(['', T`還沒發布的音效：${wait.join(T('、'))} → 到「音效」處理。寫程式不用等，組合之前要發布。`]);
   const fb = pt.feedback;
-  if (fb && fb.state === 'draft') s.push(['warn', on ? T('試玩意見整理好了，還沒寫進驗收標準 → 到「開發計畫」的「確認驗收條件」逐條確認。') : T('試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。')]);
+  if (fb && fb.state === 'draft') s.push(['warn', playInCode(o) ? T('試玩意見整理好了，還沒寫進驗收標準 → 到「② 程式」的「確認驗收條件」逐條確認。') : T('試玩意見整理好了，還沒寫進驗收標準 → 在下面的「確認驗收條件」逐條確認。')]);
   else if (on) {}
   else if (fb && fb.pending) s.push(['warn', T`有 ${fb.pending} 條試玩意見還沒改完 → 到「② 程式」按「開始寫程式」，會以你收下的那一版為底來改。`]);
-  else if (v && v.verdict === 'change' && pt.draft.trim()) s.push(['warn', T`試玩意見還沒整理${fb && fb.error ? T('（上次沒有完成：') + esc(fb.error.slice(0, 200)) + T('）') : ''} → 按下面的「整理意見」。`]);
+  else if (v && v.verdict === 'change' && pt.draft.trim()) s.push(['warn', T`試玩意見還沒整理${fb && fb.error ? T('（上次沒有完成：') + esc(fb.error.slice(0, 200)) + T('）') : ''} → 按試玩卡片上的「整理意見」。` + (playInCode(o) ? code : '')]);
   else if (v && v.verdict === 'reject') s.push(['', T('你不要最近通過的那一版 → 到「② 程式」重新做，會從你原本的分支開始。')]);
-  if (o.todo.length) s.push(['warn', T`${o.todo.join(T('、'))} 還有【】沒填 → 到「② 程式」填寫。`]);
-  else if (!on && !o.code.blocked.length && !o.code.ok) s.push(['', T`程式：${esc(o.code.why)} → 到「② 程式」。`]);
+  if (w && todo.length) s.push(['warn', T`${todo.join(T('、'))} 還有【】沒填 → 到「② 程式」填寫。`]);
+  else if (w === 'once' && !o.code.blocked.length && !o.code.ok) s.push(['', T`程式：${esc(o.code.why)} → 到「② 程式」。`]);
   if (o.code.ok && !o.run.blocked.length && !o.run.ok) s.push(['ok', T('模型和程式都過關了 → 到「③ 組合」開始組合。')]);
   if (o.run.ok) s.push(['ok', T('這個版本已經通過整體檢查 → 親自玩玩看，要做成執行檔就到「③ 組合」按「匯出」。')]);
   return s.length ? '<ul>' + s.map(([c, t]) => `<li class="${c}">${t}</li>`).join('') + '</ul>' : `<p class="muted">${T('沒有待辦事項。')}</p>`;
@@ -1005,7 +1023,7 @@ function flowStages(o) {
   const now = (st, ok) => st.run && st.run.live ? liveText(st.run) : st.ok ? ok : short(st);
   const stages = [
     [T('① 模型'), n ? T`${rel}／${n} 個已發布` : T('遊戲還沒指定要用的模型'), n && rel === n ? 'done' : 'active', 'models'],
-    p.on ? [T('② 程式'), T`${p.done}／${p.total} 個任務完成`, p.done === p.total && o.code.ok ? 'done' : 'active', 'plan'] : [T('② 程式'), now(o.code, T('程式檢查通過')), o.code.ok ? 'done' : 'active', 'code'],
+    p.on ? [T('② 程式'), T`${p.done}／${p.total} 個任務完成`, p.done === p.total && o.code.ok ? 'done' : 'active', 'code'] : [T('② 程式'), now(o.code, T('程式檢查通過')), o.code.ok ? 'done' : 'active', 'code'],
     [T('③ 組合'), now(o.run, T('組合檢查通過')), o.run.ok ? 'done' : (o.run.blocked.length ? '' : 'active'), 'combine'],
   ];
   return {uses, n, rel, stages};
@@ -1057,7 +1075,7 @@ async function renderMap() {
   try {
     const {createMap} = await import('/map3d.js'); if (!mapOn) return;
     if (!MAP) {
-      MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: (tab, id) => { goTab(tab); if (tab === 'plan' && id !== undefined) planOpen(id); }, load: async m => {
+      MAP = createMap($('map-view'), {pick: name => { pickModel(name); goTab('models'); }, go: (tab, id) => { goTab(tab); if (tab === 'code' && id !== undefined) planOpen(id); }, load: async m => {
         const r = await fetch('/model/' + encodeURIComponent(m.name), {headers: {'X-Token': TOKEN}}); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.arrayBuffer(); }});
       $('map-card').textContent = MAP.card ? T('顯示卡：') + MAP.card : '';
     }
@@ -1104,7 +1122,7 @@ async function loadOverview() {
   $('ov-error').innerHTML = '';
   askEngine();
   $('ov-flow').innerHTML = flowStrip(OV);
-  for (const [tab, on] of [['plan', OV.plans.some(p => planBusy(p) || Object.values(p.tasks).some(t => t.state === 'running'))], ['models', OV.models.some(m => m.run && m.run.live)], ['code', OV.code.run && OV.code.run.live], ['combine', OV.run.run && OV.run.run.live]]) {
+  for (const [tab, on] of [['models', OV.models.some(m => m.run && m.run.live)], ['code', OV.code.run && OV.code.run.live || OV.plans.some(p => planBusy(p) || Object.values(p.tasks).some(t => t.state === 'running'))], ['combine', OV.run.run && OV.run.run.live]]) {
     const b = document.querySelector(`#nav [data-tab="${tab}"]`); b.classList.toggle('work', !!on); b.title = on ? T('有工作在跑') : '';
   }
   renderMap();
@@ -1121,7 +1139,7 @@ async function loadOverview() {
     <dt>${T('③ 組合')}</dt><dd>${stageHtml(OV.run, T('組合檢查通過'))} ${gameRunText(OV.run.run)}</dd>
     <dt>${T('遊戲資料夾')}</dt><dd><code>${esc(g.project_dir)}</code> ${g.project_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('不存在')}</span>`}</dd>
     <dt>${T('截圖清單')}</dt><dd><code>${esc(g.shots_spec)}</code> ${g.shots_exists ? `<span class="tag ok">${T('存在')}</span>` : `<span class="tag bad">${T('找不到')}</span>`}</dd></dl>`;
-  $('c-status').innerHTML = stageCard(OV.code, T('目前分支上的程式通過了檢查'));
+  renderCode();
   renderJoin();
   $('r-status').innerHTML = stageCard(OV.run, T('目前的程式和模型一起通過了檢查'));
   const uses = OV.models.filter(m => m.in_uses);
@@ -1632,21 +1650,66 @@ function renderPlay() {
   $('pt-reject').disabled = v.merged;
   const join = v.join && !v.merged && !v.verdict; $('pt-back').hidden = !join;      // 組合好幾個計畫的那一版：要改時選是哪裡不對
   if (join) { const s = $('pt-back-to'), was = s.value; s.innerHTML = [['join', T('接在一起的地方')], ...OV.plans.map(p => [p.id || 'main', planTitle(p)])].map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join(''); if (was) s.value = was; }
-  $('pt-change').hidden = !!v.join;
-  const plan = !!planPlaying(OV);             // 照計畫做：玩過才能收下，收下就是這個任務完成
-  $('pt-good').disabled = plan && !v.played; $('pt-go').classList.toggle('p', !plan || !v.played); $('pt-good').classList.toggle('p', !plan || v.played && !v.verdict); $('pt-change').style.order = plan ? 1 : ''; $('pt-good').title = plan && !v.played ? T('先玩過才能收下') : '';
-  $('pt-good').textContent = plan ? T('可以，收下，這個任務完成') : T('好玩，收下這一版');
-  if (join) $('pt-good').disabled = !v.played;
-  $('pt-raw').textContent = plan || v.join ? T('大致可以，照我的話再改') : T('不用整理，原話交給 AI');
-  $('pt-reject').textContent = plan ? T('不要這一版，從頭重做') : T('這一版不要');
-  $('pt-help').textContent = v.join ? T('「收下」和「再改」都會把這一版放進你的遊戲。要改或不要，先寫下哪裡不行，再選是哪裡不對：選某個計畫，會在那裡加一個修正任務，你確認才會做；選「接在一起的地方」，下一次組合時照著改。') : plan ? T('「收下」和「再改」都會把這一版放進你的遊戲；「再改」會留在同一個任務，照你寫的繼續改。「不要」＝你的遊戲維持原樣，AI 照你寫的從頭重做。要改或不要，都請先寫下哪裡不行。') : T('「收下」＝把 AI 的這一版放進你的遊戲，之後都以它為底。「不要」＝你的遊戲維持原樣。');
-  $('pt-change').textContent = v.verdict === 'change' ? T('整理意見（用 AI）') : plan ? T('大致可以，但先把意見整理成驗收條件（用 AI）') : T('收下這一版，但要改（用 AI 整理）');
+  const now = planPlaying(OV), plan = !!now, t = plan ? now.tasks[now.current] : null;             // 照計畫做：玩過才能收下，收下就是這個任務完成
+  const wait = plan || !v.verdict, first = (plan || join) && !v.played, next = t && Object.values(now.tasks).find(x => x.n > t.n && x.state !== 'accepted'), put = (id, text, is) => { $(id).textContent = text; $(id + '-is').textContent = is; };
+  $('pt-card').classList.toggle('wait', wait);
+  $('pt-title').textContent = plan ? T('現在輪到你') : T('試玩');
+  $('pt-go').textContent = plan && OV.plans.length > 1 ? T`試玩「${planTitle(now)}」` : T('試玩');
+  $('pt-open').textContent = (plan && now.id ? T`打開的是「${planTitle(now)}」自己的試玩場，只有這個部分，好了再組合進遊戲。` : T('打開遊戲玩玩看最近通過檢查的那一版。')) + T('開的是另外一份，不會動到你的遊戲資料夾；玩的時候可以繼續用這個介面。');
+  $('pt-help').textContent = plan ? T('選一個。沒選之前，不會開始做下一個任務。') : v.join ? T('選一個。要改或不要時，先選是哪裡不對：選某個計畫，會在那裡加一個修正任務，你確認才會做；選「接在一起的地方」，下一次組合時照著改。') : T('選一個。「收下」是把 AI 的這一版放進你的遊戲，之後都以它為底。');
+  $('pt-good').disabled = first; $('pt-good').title = first ? T('先玩過才能收下') : '';
+  $('pt-go').classList.toggle('p', plan || join ? !v.played : !v.played || !!v.verdict); $('pt-good').classList.toggle('p', !$('pt-go').classList.contains('p'));      // 綠色的只有一個：下一步該按的那個
+  put('pt-good', plan ? T('可以，收下，這個任務完成') : T('好玩，收下這一版'), first ? T('要先試玩過才能按') : !plan ? T('放進你的遊戲') : next ? T`接著輪到第 ${next.n} 個「${next.title}」` : T('這個計畫就全部做完了'));
+  put('pt-raw', plan || v.join ? T('大致可以，照我的話再改') : T('不用整理，原話交給 AI'), plan ? T('留著這一版，同一個任務照你寫的繼續改') : v.join ? T('收下這一版，再照你寫的改') : T('收下這一版，你的話原樣交給下一次寫程式的 AI'));
+  $('pt-change-row').hidden = !!v.join; $('pt-change-row').style.order = plan ? 1 : ''; $('pt-change').className = plan && v.verdict !== 'change' ? 'link' : 'b';
+  put('pt-change', v.verdict === 'change' ? T('整理意見（用 AI）') : plan ? T('先把意見整理成驗收條件（用 AI）') : T('收下這一版，但要改（用 AI 整理）'), plan ? T('留著這一版。想讓同樣的問題以後都會被檢查到，用這個') : T('AI 把你的話整理成驗收條件，你逐條確認，以後都會照著檢查'));
+  put('pt-reject', plan ? T('不要這一版，從頭重做') : T('這一版不要'), plan ? T('你的遊戲維持原樣，AI 照你寫的從頭重做') : T('你的遊戲維持原樣'));
   const last = pt.feedback ? pt.feedback.last : [];
   $('pt-last').innerHTML = last.length ? `<div class="notice"><b>${T('你上次說的，這一版改好了嗎？')}</b>` + last.map(i => `<div class="row" style="margin-top:6px"><span>${T`「${esc(i.said)}」`}<span class="muted">${esc(i.line)}</span></span>
     <button class="b" onclick="this.parentNode.remove()">${T('解決了')}</button><button class="b" data-said="${esc(i.said)}" onclick="stillWrong(this)">${T('還是不對')}</button></div>`).join('') +
     `<div class="row" style="margin-top:8px"><button class="b" data-id="${esc(pt.feedback.id)}" onclick="seenFeedback(this.dataset.id)">${T('都看過了，不用再列')}</button></div></div>` : '';
 }
-// ---------- 開發計畫 ----------
+// ---------- 做法：照計畫做，或一次做完 ----------
+// 有計畫正在用就是「照計畫做」；都沒有在用時，看你上次選的（記在這台電腦）。以前的專案沒選過：有計畫就看計畫，做過或寫過 TASK.md 就是「一次做完」；都沒有就請你先選
+let WAY = {}; try { WAY = JSON.parse(localStorage.getItem('gdf-way')) || {}; } catch (e) {}
+const GAME_WAYS = {plan: [T('照計畫做'), T('適合大遊戲。拆成小任務，一次只做一個，你玩過、收下才做下一個。可以分成好幾個計畫。')], once: [T('一次做完'), T('適合小遊戲。把這次要做的全部寫在一份任務裡，AI 做完你再玩。')]};
+function wayOfGame(o) {
+  if (planOn(o)) return 'plan';
+  if (WAY[o.project]) return WAY[o.project].way;
+  if (o.plans.some(p => p.exists)) return o.plans.every(p => p.off || !p.exists) ? 'once' : 'plan';
+  return o.code.run || !o.todo.includes('TASK.md') ? 'once' : '';
+}
+function wayKeep(way, ids = []) { WAY[OV.project] = {way, ids}; try { localStorage.setItem('gdf-way', JSON.stringify(WAY)); } catch (e) {} }      // ids：換成一次做完時停下來的計畫，換回來只繼續這幾個
+async function setWay(k) {
+  if (k === wayOfGame(OV)) return;
+  const act = k === 'once' ? 'stop' : 'resume', kept = (WAY[OV.project] || {}).ids || [];
+  const ps = OV.plans.filter(p => k === 'once' ? p.on : p.off && (!kept.length || kept.includes(p.id)));
+  if (k === 'once' && ps.length && !confirm(T('改成一次做完？\n\nAI 會改成照這一頁的「本輪任務」（TASK.md）做，不看計畫。計畫和進度都留著，隨時可以換回來。'))) return;
+  try { for (const p of ps) { const r = await api('/api/cmd', {cmd: 'plan', which: p.id, action: act}); if (r.rc) throw new Error((r.output || '').trim()); } wayKeep(k, k === 'once' ? ps.map(p => p.id) : []); }
+  catch (e) { alert(e.message); }
+  await loadOverview(); renderPlan(true);
+}
+// 試玩和確認條件的卡片放在「② 程式」還是總覽：輪到你玩的那個任務、和一次做完的那一版在「② 程式」；組合好的版本在總覽
+const playInCode = o => planPlay(o) || wayOfGame(o) === 'once' && !!o.playtest.now && o.playtest.now.kind === 'code';
+function renderCode() {
+  const w = wayOfGame(OV), c = OV.code, v = OV.playtest.now, r = c.run, box = $('way'), had = OV.plans.some(p => p.exists);
+  const html = w ? `<div class="card way-1"><b>${T('做法')}</b><div class="seg" role="group" aria-label="${T('做法')}">${Object.entries(GAME_WAYS).map(([k, [n]]) => `<button aria-pressed="${w === k}" onclick="setWay('${k}')">${n}</button>`).join('')}</div><span class="muted">${GAME_WAYS[w][1]}${w === 'once' && had ? T('計畫和進度都留著，按「照計畫做」就接著做。') : T('隨時可以換，內容和進度都會留著。')}</span></div>`
+    : `<div class="card"><div class="card-head"><h2>${T('先選這個遊戲要怎麼做')}</h2><span class="muted">${T('選好之後，下面才會出現要做的事。之後隨時可以換')}</span></div><div class="way-2">${Object.entries(GAME_WAYS).map(([k, [n, d]]) => `<button onclick="setWay('${k}')"><b>${n}</b><small>${d}</small></button>`).join('')}</div></div>`;
+  if (box._html !== html) box.innerHTML = box._html = html;
+  $('code-in').hidden = !w; $('pl-set').hidden = $('pl-top').hidden = $('pl-list').hidden = w !== 'plan'; $('g-task').hidden = w !== 'once'; $('ft-task').hidden = w !== 'plan';
+  $('ft-say').textContent = (w === 'plan' && OV.plans.length > 1 ? T('每個計畫共用。') : '') + T('平常不用改，需要時再打開');
+  $('c-status').innerHTML = c.blocked.length ? `<div class="notice"><b>${T('還不能開始')}</b><br>${c.blocked.map(esc).join('<br>')}</div>` : '';
+  $('c-last').innerHTML = `<span class="muted">${T('最近一次：')}</span>${gameRunText(r)}${c.ok ? `<div class="muted">${T('目前分支上的程式通過了檢查')}</div>` : c.why && r ? `<div class="muted">${esc(c.why)}</div>` : ''}`;
+  // 一次做完：走到哪一步。做好了等你玩、正在做、沒過，其他就是輪到你寫
+  const live = r && r.state === 'running' && r.live !== false, wait = v && v.kind === 'code' && !v.verdict && !v.merged && !live, bad = !wait && !live && r && !['approved', 'running'].includes(r.state);
+  const at = live ? ['done', 'on'] : wait ? ['done', 'done', 'done', 'warn'] : bad ? ['done', 'done', 'bad'] : ['on'];
+  $('g-steps').innerHTML = [T('你寫本輪任務'), T('AI 寫程式'), T('自動檢查'), T('你試玩，收下')].map((x, i) => `<li class="${at[i] || ''}">${x}</li>`).join('');
+  $('g-state').innerHTML = live ? stateTag(r, RUN_NAMES) : wait ? `<span class="tag warn">${T('等你試玩')}</span>` : c.blocked.length ? `<span class="tag warn">${T('還不能開始')}</span>` : `<span class="tag">${T('可以開始')}</span>`;
+  $('g-go').classList.toggle('p', !wait); $('c-work').classList.toggle('later', !wait);      // 有一版等你玩時，試玩排在前面，綠色按鈕也只留它的
+  for (const el of document.querySelectorAll('#ft [data-todo]')) el.hidden = !OV.todo.some(f => el.dataset.todo.endsWith(f));
+}
+async function startCode() { const h = $('g-editor'); if (h._dirty && h._dirty() && !await h._save()) return; await runGame('code'); loadOverview(); }      // 先存檔：不然 AI 拿到的是舊的
+// ---------- 計畫 ----------
 // PL：畫面上的計畫。edit 是正在改；dirty 是有還沒存的修改，這時不讓總覽的定時更新蓋掉；base 是打開時的那一份，存檔時伺服器用它認出別處改過
 // OV.plans 是全部的計畫，第一個是遊戲本體；OV.plan 是畫面上選的那一個（PL.sel 是你點的，沒點過就是等你試玩的，或還沒做完的第一個）
 let PL = {sel: null, key: '', edit: false, dirty: false, plan: null, base: '', open: new Set(), n: 0}, ideaTimer = 0;
@@ -1656,7 +1719,7 @@ const PL_MODEL = [['do', T('要做成什麼樣'), T('一行一件事：外觀、
 const PL_TAG = {accepted: 'ok', model: 'warn', ready: 'warn', redo: 'warn', stuck: 'bad', broken: 'bad', running: 'live'};
 const planBusy = v => !!v.last && v.last.state === 'running';
 const planOn = o => o.plans.some(p => p.on), planPlaying = o => o.plans.find(p => p.on && p.play), planTitle = v => v.plan && v.plan.title || (v.id ? v.id : T('遊戲本體'));
-const planPlay = o => planOn(o) && (!!planPlaying(o) || !!o.playtest.feedback && o.playtest.feedback.state === 'draft');      // 試玩和確認條件的卡片放在「開發計畫」，不放總覽
+const planPlay = o => planOn(o) && (!!planPlaying(o) || !!o.playtest.feedback && o.playtest.feedback.state === 'draft');      // 輪到你玩的任務，和它的驗收條件
 const planTasks = p => p.stages.flatMap(s => s.tasks);
 const isModel = t => t.model != null;
 const blankTask = () => ({id: '', _k: 'new' + ++PL.n, title: '', do: [], dont: [], files: [], done: [], tests: []});
@@ -1672,7 +1735,7 @@ function planOpen(id) {
     if (PL.dirty && !confirm(T('有還沒存的修改會不見，要繼續嗎？'))) return;
     PL.dirty = PL.edit = false; PL.open.clear();
   }
-  PL.sel = id; planPick(); goTab('plan'); renderPlan(true);
+  PL.sel = id; planPick(); goTab('code'); renderPlan(true);
 }
 function planPart(v) {             // 這個計畫一句話的狀態：[顏色, 字, 說明]
   const t = v.tasks[v.current];
@@ -1684,13 +1747,18 @@ function planPart(v) {             // 這個計畫一句話的狀態：[顏色, 
   if (!t) return v.id ? ['ok', T('可以了，等組合'), T`${v.total} 個任務都完成了`] : ['ok', T('都完成了'), T`${v.total} 個任務`];
   return [PL_TAG[t.state] || '', t.state === 'todo' && !v.done ? T('還沒開始') : t.text, T`第 ${t.n} 個任務，共 ${v.total} 個`];
 }
-function planSet() {               // 最上面那一排計畫。只有一個時不出現，只留一個不顯眼的「加一個計畫」
-  const ps = OV.plans, add = ps[0].exists && !ps[0].error;
-  if (ps.length < 2) return add ? `<p class="help">${T('遊戲變大了，可以分成好幾個計畫，各自做、各自試玩，都可以了再組合。')} <button class="b" onclick="planNewOpen()">${T('＋ 加一個計畫')}</button></p>` : '';
-  return `<div class="pl-set">${ps.map((v, i) => { const [c, t, d] = planPart(v); return `<button class="pl-one" data-p="${esc(v.id)}" ${v.id === OV.plan.id ? 'aria-current="true"' : ''} onclick="planOpen(this.dataset.p)">
+function planJoinHint() {          // 做好、還沒接進遊戲的計畫
+  const ok = OV.join ? OV.join.rows.filter(x => x.state === 'ready') : [], playing = planPlaying(OV); if (!ok.length) return '';
+  return `<div class="join"><span class="tag ok">${T('可以組合')}</span><span><b>${T`「${ok.map(x => esc(x.name)).join('」「')}」已經可以接進遊戲。`}</b>${T('不用等其他計畫做完，先接一部分也行。')}${playing ? `<small>${T`要先決定「${esc(planTitle(playing))}」等你試玩的那一版，才能開始組合。`}</small>` : ''}</span><span class="spacer"></span><button class="b" onclick="goTab('combine')">${T('到「③ 組合」')}</button></div>`;
+}
+function planSet() {               // 一排計畫。只有一個時也看得到，才知道可以再加
+  const ps = OV.plans; if (ps.length < 2 && !ps[0].exists) return '';
+  return `<div class="card"><div class="card-head"><h2>${T('計畫')}</h2><span class="muted">${ps.length > 1 ? T('一個計畫負責遊戲的一個部分，各自做、各自試玩。點一個，下面就換成它的任務') : T('一個計畫負責遊戲的一個部分')}</span></div>
+    <div class="pl-set">${ps.map((v, i) => { const [c, t, d] = planPart(v); return `<button class="pl-one" data-p="${esc(v.id)}" ${v.id === OV.plan.id ? 'aria-current="true"' : ''} onclick="planOpen(this.dataset.p)">
     <small>${i ? T`計畫 ${i + 1}` : T('計畫 1，遊戲本體')}</small><b>${esc(planTitle(v))}</b><span class="tag ${c}">${esc(t)}</span><small>${esc(d)}</small>
     <span class="pl-dots" aria-hidden="true">${Object.values(v.tasks).slice(0, 40).map(x => `<i class="${x.state === 'accepted' ? 'ok' : x.state === 'ready' ? 'warn' : ''}"></i>`).join('')}</span></button>`; }).join('')}
-    <button class="pl-one add" onclick="planNewOpen()">${T('＋ 加一個計畫')}</button></div>`;
+    ${ps[0].error ? '' : `<button class="pl-one add" onclick="planNewOpen()"><b>${T('＋ 加一個計畫')}</b><small>${T('例如「敵人」「升級」')}</small></button>`}</div>
+    ${ps.length > 1 ? planJoinHint() : `<p class="help" style="margin:0">${T('現在只有一個計畫，不分也可以。遊戲變大時再加，把一個部分分出去單獨做、單獨試玩，好了再組合。')}</p>`}</div>`;
 }
 function planNewOpen() { $('pn-title').value = $('pn-id').value = ''; $('pn-msg').innerHTML = ''; $('dlg-plan').showModal(); }
 async function planNew() {
@@ -1704,14 +1772,14 @@ function planSteps(o) {            // 總覽「下一步」：每個計畫一行
 }
 function planStep(v, many) {
   const go = (p, t) => ` <button class="b ${p}" data-p="${esc(v.id)}" onclick="planOpen(this.dataset.p)">${t}</button>`;
-  if (v.error) return ['bad', T`開發計畫讀不到：${esc(v.error)}`];
+  if (v.error) return ['bad', T`計畫讀不到：${esc(v.error)}`];
   if (!v.exists || v.off && v.confirmed) return null;
-  if (!v.confirmed) return ['warn', T('開發計畫還沒確認，確認之後才會照它做。') + go('', T('看計畫'))];
+  if (!v.confirmed) return ['warn', T('計畫還沒確認，確認之後才會照它做。') + go('', T('看計畫'))];
   if (many && !v.total) return ['', T('還沒有任務。') + go('', T('看計畫'))];
-  if (!v.current) return ['ok', T('開發計畫的任務都完成了。')];
+  if (!v.current) return ['ok', T('計畫的任務都完成了。')];
   const t = v.tasks[v.current], name = `<b>${esc(t.title)}</b>`;
   return {todo: ['', T`輪到第 ${t.n} 個任務：${name}`], running: ['', T`AI 正在做第 ${t.n} 個任務：${name}`], broken: ['warn', T`第 ${t.n} 個任務做到一半中斷了：${name}`], ready: ['warn', T`第 ${t.n} 個任務做好了，等你試玩：${name}`],
-    redo: ['', T`你退回了第 ${t.n} 個任務，還沒重做：${name}`], stuck: ['warn', T`第 ${t.n} 個任務卡住了，要你決定怎麼辦：${name}`], model: ['', T`輪到第 ${t.n} 個任務，要做模型：${name}`]}[t.state].map((x, i) => i ? x + go('', T('到「開發計畫」')) : x);
+    redo: ['', T`你退回了第 ${t.n} 個任務，還沒重做：${name}`], stuck: ['warn', T`第 ${t.n} 個任務卡住了，要你決定怎麼辦：${name}`], model: ['', T`輪到第 ${t.n} 個任務，要做模型：${name}`]}[t.state].map((x, i) => i ? x + go('', T('到「② 程式」')) : x);
 }
 function planWays(v) {
   return `<div class="pl-ways">
@@ -1723,27 +1791,30 @@ function planWays(v) {
     ${v.exists && v.total ? '' : `<div><h3>${T('自己寫')}</h3><p class="help">${T('從空白的任務開始，一格一格填。不用 AI。')}</p><button class="b" onclick="planBlank()">${T('自己寫')}</button></div>`}</div>`;
 }
 function planNow(v) {
-  if (!v.current && v.id) return `<div class="card"><h2>${T`「${esc(planTitle(v))}」可以了`}</h2><p class="help">${T`${v.total} 個任務都完成了，你也都玩過。它還在自己的試玩場，組合之後才會出現在遊戲裡。`}</p></div>`;
+  const many = OV.plans.length > 1, playing = planPlaying(OV), hold = playing && playing.id !== v.id;      // hold：別的計畫有一版等你試玩，先決定它
+  if (!v.current && v.id && OV.join && OV.join.rows.some(x => x.id === v.id && x.state === 'joined')) return `<div class="card"><h2>${T`「${esc(planTitle(v))}」已經接進遊戲了`}</h2><p class="help" style="margin:0">${T('還想加東西的話，按下面的「改計畫」加新任務，做完再組合一次。')}</p></div>`;
+  if (!v.current && v.id) return `<div class="card"><h2>${T`「${esc(planTitle(v))}」可以了`}</h2><p class="help">${T`${v.total} 個任務都完成了，你也都玩過。它還在自己的試玩場，組合之後才會出現在遊戲裡。`}</p>${OV.join && OV.join.rows.some(x => x.id === v.id && x.state === 'ready') ? `<button class="b p" onclick="goTab('combine')">${T('到「③ 組合」接進遊戲')}</button>` : ''}</div>`;
   if (!v.current) return `<div class="card"><h2>${T`${v.total} 個任務都完成了`}</h2><p class="help">${T('接下來把真的模型放進遊戲一起檢查。還想加東西的話，按下面的「改計畫」加新任務。')}</p><button class="b p" onclick="goTab('combine')">${T('到「③ 組合」')}</button></div>`;
   const t = v.tasks[v.current], full = planTasks(v.plan).find(x => x.id === v.current), s = t.state;
-  if (s === 'model') return `<div class="card"><div class="card-head"><h2>${T`現在：第 ${t.n} 個，共 ${v.total} 個`}</h2><span class="tag warn">${esc(t.text)}</span></div>
+  const head = many ? T`「${esc(planTitle(v))}」的本輪任務：第 ${t.n} 個，共 ${v.total} 個` : T`本輪任務：第 ${t.n} 個，共 ${v.total} 個`;
+  if (s === 'model') return `<div class="card"><div class="card-head"><h2>${head}</h2><span class="tag warn">${esc(t.text)}</span></div>
     <h3 style="font-size:20px;margin:0 0 6px">${esc(full.title)}</h3><ul style="margin:0 0 12px;padding-left:20px">${full.do.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
     <p>${T`還差：${esc(t.why)}`}</p><p class="help">${T('做模型照平常的方式：在「① 模型」建立、做到通過、開檢視器看過再發布。發布了，這個任務就自動完成。')}</p>
     <div class="row"><button class="b p" data-m="${esc(t.model)}" onclick="planModel(this.dataset.m)">${T('到「① 模型」')}</button>${t.wait && v.done < v.total - 1 ? `<button class="b" onclick="planNoWait('${v.current}')">${T('不等它，先做後面的')}</button>` : ''}</div></div>`;
   const at = {todo: ['on'], redo: ['on'], running: ['on'], broken: ['bad'], stuck: ['done', 'bad'], ready: ['done', 'done', 'warn']}[s];
-  const steps = [T('AI 寫程式'), T('程式檢查'), T('你試玩'), T('你收下，完成')].map((x, i) => `<li class="${at[i] || ''}">${x}</li>`).join('');
+  const steps = [T('AI 寫程式'), T('自動檢查'), T('你試玩'), T('你收下，完成')].map((x, i) => `<li class="${at[i] || ''}">${x}</li>`).join('');
   const rounds = `<label>${T('最多')} <input type="number" id="pl-rounds" min="1" max="50" placeholder="${T('設定值')}"> ${T('輪')}</label>`;
   const say = {
-    todo: `<p>${t.edited ? T('這個任務改過內容，之前做的不算，要重做。') + ' ' : ''}${T('按下去之後，AI 只會拿到這一個任務，在另外的分支上做；做完由程式檢查，通過了才輪到你玩。每一輪約呼叫 Claude 3 次。')}</p><div class="row"><button class="b p" onclick="planNext()">${T('做這個任務')}</button>${rounds}</div>`,
+    todo: `<p>${t.edited ? T('這個任務改過內容，之前做的不算，要重做。') + ' ' : ''}${T('按下去之後，AI 只會拿到這一個任務，在另外的分支上做；做完會自動檢查，通過了才輪到你玩。每一輪約呼叫 Claude 3 次。')}</p><div class="row"><button class="b p" ${hold ? 'disabled' : ''} onclick="planNext()">${T('做這個任務')}</button>${rounds}${hold ? `<span class="muted">${T('要先處理上面等你試玩的那一版')}</span>` : ''}</div>`,
     running: `<p>${t.round ? T`AI 正在做，現在是第 ${t.round} 輪。` : T('AI 正在做。')}${T('你可以先去做別的，做完這裡會告訴你。過程在最下面的輸出。')}</p>`,
     broken: `<p>${T('做到一半被停止了。接著做會從停下的地方繼續。')}</p><div class="row"><button class="b p" onclick="planNext({again: true})">${T('接著做')}</button><button class="b" onclick="planNext({again: true, fresh: true})">${T('從頭做')}</button>${rounds}</div>`,
-    ready: `<p>${T('程式檢查都通過了，現在輪到你：在下面開遊戲玩玩看，再決定收下還是退回。你決定之前，不會做下一個任務。')}</p>`,
+    ready: `<p>${T('自動檢查都通過了，現在輪到你：先玩玩看，再決定收下還是退回。')}</p>`,
     redo: `<p>${t.said ? T`你退回了，你說：「${esc(t.said)}」` : T('你退回了。')}</p>${t.back >= 3 ? `<div class="notice">${T`這個任務已經退回 ${t.back} 次。建議先停下來重新想：把任務改清楚、拆小，或換一個做法。`}</div>` : ''}<div class="row"><button class="b p" onclick="planNext()">${T('照意見再做一次')}</button>${rounds}<button class="b" onclick="planEdit('${v.current}')">${T('改這個任務')}</button></div>`,
     stuck: `<div class="notice bad"><b class="t">${T('卡住了，先停下來')}</b>${esc(t.why)}</div><p>${T('直接重做多半一樣。寫下該怎麼改，或把任務改清楚、拆小一點。')}</p>
       <textarea id="pl-note" rows="3" maxlength="4000" placeholder="${T('例如：可以不用顯示在畫面上；或：速度改成每秒 3 公尺就好')}"></textarea>
       <div class="row" style="margin-top:8px"><button class="b p" onclick="planNext({say: true})">${T('照我的話繼續改')}</button><button class="b" onclick="planNext({say: true, fresh: true})">${T('照我的話從頭做')}</button><button class="b" onclick="planEdit('${v.current}')">${T('改這個任務')}</button>${rounds}</div>
       ${t.feedback ? `<details style="margin-top:10px"><summary class="muted">${T('最後一次檢查的細節')}</summary><div class="md">${md(t.feedback)}</div></details>` : ''}`}[s];
-  return `<div class="card"><div class="card-head"><h2>${T`現在：第 ${t.n} 個，共 ${v.total} 個`}</h2><span class="tag ${PL_TAG[s] || ''}">${esc(t.text)}</span>${t.run ? `<span class="spacer"></span><a href="#" data-run="${esc(t.run)}" onclick="openRun(this.dataset.run);return false">${T('看紀錄')}</a>` : ''}</div>
+  return `<div class="card"><div class="card-head"><h2>${head}</h2><span class="tag ${PL_TAG[s] || ''}">${esc(t.text)}</span>${t.run ? `<span class="spacer"></span><a href="#" data-run="${esc(t.run)}" onclick="openRun(this.dataset.run);return false">${T('看紀錄')}</a>` : ''}</div>
     <ol class="pl-steps">${steps}</ol><h3 style="font-size:20px;margin:0 0 6px">${esc(full.title)}</h3>
     <p class="help" style="margin-bottom:2px">${T('怎樣算完成：')}</p><ul style="margin:0 0 12px;padding-left:20px">${full.done.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${say}
     ${t.question && s === 'ready' ? `<div class="notice">${T`這是「${esc(t.stage)}」的最後一個任務。玩完想一想：${esc(t.question)}`}</div>` : ''}</div>`;
@@ -1758,36 +1829,40 @@ function planRow(t, v, editing) {
     ${F.map(([f, l, h]) => `<label>${l}<small>${h}</small><textarea rows="${Math.min(12, Math.max(3, t[f].length + 1))}" data-k="${k}" data-f="${f}" oninput="planType(this)">${esc(t[f].join('\n'))}</textarea></label>`).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="b" data-k="${k}" onclick="planMove(this.dataset.k, -1)">${T('往前移')}</button><button class="b" data-k="${k}" onclick="planMove(this.dataset.k, 1)">${T('往後移')}</button><button class="b d" data-k="${k}" onclick="planDrop(this.dataset.k)">${T('刪除')}</button></div>`;
   return `<details class="task ${!editing && t.id === v.current ? 'now' : ''}" data-k="${k}" ${PL.open.has(t._k) ? 'open' : ''} ontoggle="PL.open[this.open ? 'add' : 'delete'](this.dataset.k)">
-    <summary><span class="muted">${n}</span><b>${esc(t.title) || T('（還沒取名）')}</b>${model ? `<span class="tag">${T('做模型')}</span>` : ''}${bad.length ? `<span class="tag warn">${T('要處理')}</span>` : ''}${editing && !lock ? '' : `<span class="tag ${PL_TAG[x.state] || ''}">${esc(x.text)}</span>`}</summary>
+    <summary><span class="muted">${n}</span><b>${esc(t.title) || T('（還沒取名）')}</b>${model ? `<span class="tag">${T('做模型')}</span>` : ''}${bad.length ? `<span class="tag warn">${T('要處理')}</span>` : ''}${editing && !lock ? '' : `<span class="tag ${PL_TAG[x.state] || ''}">${!editing && t.id === v.current ? T`本輪任務，${esc(x.text)}` : !editing && x.state === 'todo' ? T('還沒輪到') : esc(x.text)}</span>`}</summary>
     <div class="task-in">${bad.length ? `<div class="notice">${bad.map(esc).join('<br>')}</div>` : ''}${note.length ? `<div class="notice">${note.map(esc).join('<br>')}</div>` : ''}${editing && !lock ? ed : ro}</div></details>`;
 }
+function planFold(ts, i, v, editing) {      // 完成的收成一列；全部做完時打開，不然整張是空的
+  if (!ts.length) return '';
+  return `<details class="task" data-k="fin${i}" ${PL.open.has('fin' + i) || !v.current && !editing ? 'open' : ''} ontoggle="PL.open[this.open ? 'add' : 'delete'](this.dataset.k)"><summary><b>${T`已經完成的 ${ts.length} 個`}</b><span class="tag ok">${T('完成了')}</span></summary><div class="task-in">${ts.map(t => planRow(t, v, editing)).join('')}</div></details>`;
+}
 function planList(v, editing) {
-  const p = PL.plan;
+  const p = PL.plan, many = OV.plans.length > 1, fin = t => (v.tasks[t.id] || {}).state === 'accepted' && !(editing && isModel(t));      // 做模型的任務完成了也還能改，改計畫時不收起來
   const top = editing ? `<div class="pl-f"><label>${T('計畫名稱')}<input type="text" maxlength="200" data-f="title" value="${esc(p.title)}" oninput="planType(this)"></label><label>${T('做完會怎樣')}<input type="text" maxlength="1000" data-f="goal" value="${esc(p.goal)}" oninput="planType(this)"></label></div>`
-    : `${p.goal ? `<p class="help">${T`做完會怎樣：${esc(p.goal)}`}</p>` : ''}`;
+    : `<p class="help">${T('照順序一個一個做，輪到的那個就是「本輪任務」。點任務可以看內容，要加、要改、要換順序按「改計畫」。')}</p>${p.goal ? `<p class="help">${T`做完會怎樣：${esc(p.goal)}`}</p>` : ''}`;
   const stages = p.stages.map((s, i) => `<div class="pl-stage">${editing ? `<div class="pl-f"><label>${T('段落名稱')}<input type="text" maxlength="200" data-s="${i}" data-f="title" value="${esc(s.title)}" oninput="planType(this)"></label><label>${T('這一段玩完，要回答什麼問題')}<input type="text" maxlength="1000" data-s="${i}" data-f="question" value="${esc(s.question)}" placeholder="${T('例如：橫著走好玩嗎？')}" oninput="planType(this)"></label></div>`
     : `<h3>${esc(s.title)}</h3>${s.question ? `<div class="help" style="margin:0">${T`玩完要回答：${esc(s.question)}`}</div>` : ''}`}
-    ${s.tasks.map(t => planRow(t, v, editing)).join('')}
+    ${planFold(s.tasks.filter(fin), i, v, editing)}${s.tasks.filter(t => !fin(t)).map(t => planRow(t, v, editing)).join('')}
     ${editing ? `<div class="row" style="margin-top:8px"><button class="b" onclick="planAdd(${i})">${T('＋ 加一個任務')}</button><button class="b" onclick="planAdd(${i}, true)">${T('＋ 加一個做模型的任務')}</button>${s.tasks.length ? '' : `<button class="b d" onclick="planDropStage(${i})">${T('刪除這一段')}</button>`}</div>` : ''}</div>`).join('');
   const head = editing ? `<div class="card-head"><h2>${T('計畫的內容')}</h2><span class="muted">${T('點任務可以打開來改')}</span></div>`
-    : `<div class="card-head"><h2>${esc(p.title)}</h2><span class="tag">${T`${v.done}／${v.total} 個完成`}</span><span class="spacer"></span>${v.tasks[v.current] && v.tasks[v.current].state === 'running' ? '' : `<button class="b" onclick="planEdit()">${T('改計畫')}</button>`}<button class="b" onclick="planSwitch('stop')">${v.id ? T('這個計畫先不做') : T('先不照計畫做')}</button>${v.id && !Object.values(v.tasks).some(t => t.state === 'accepted') ? `<button class="b d" onclick="planRemove()">${T('拿掉這個計畫')}</button>` : ''}</div>`;
-  return `<div class="card">${head}${top}${stages}${editing ? `<div class="pl-stage"><button class="b" onclick="planAddStage()">${T('＋ 加一段')}</button> <button class="b" onclick="planSave()">${T('先存檔')}</button></div>` : ''}</div>`;
+    : `<div class="card-head"><h2>${many ? T`「${esc(planTitle(v))}」的全部任務` : T('全部任務')}</h2><span class="tag">${T`${v.done}／${v.total} 個完成`}</span><span class="spacer"></span>${v.tasks[v.current] && v.tasks[v.current].state === 'running' ? '' : `<button class="b" onclick="planEdit()">${T('改計畫')}</button>`}${many && !v.off ? `<button class="b" onclick="planSwitch('stop')">${T('這個計畫先不做')}</button>` : ''}${v.id && !Object.values(v.tasks).some(t => t.state === 'accepted') ? `<button class="b d" onclick="planRemove()">${T('拿掉這個計畫')}</button>` : ''}</div>`;
+  return `<div class="card">${head}${top}${stages}${editing ? `<div class="pl-stage"><button class="b" onclick="planAddStage()">${T('＋ 加一段')}</button> <button class="b" onclick="planSave()">${T('先存檔')}</button></div>` : planLinks(v)}</div>`;
 }
 function planLinks(v) {
   const give = v.plan.gives || [], need = v.plan.needs || []; if (!give.length && !need.length) return '';
   const row = (k, text) => `<li>${esc(text || k)}<div class="muted">${T`技術名稱：${esc(k)}`}</div></li>`, all = {};
   for (const p of OV.plans || []) for (const g of (p.plan && p.plan.gives) || []) all[(p.id || 'main') + '.' + g.id] = `「${planTitle(p)}」：${g.text}`;
-  return `<details class="pl-links"><summary>${T('跟別的部分的約定')}</summary><p class="help">${T('每個計畫之間怎麼接，由程式檢查，AI 不能改。不清楚的話，在想法裡寫下來請 AI 重拆。')}</p>
-    ${give.length ? `<b>${T('給別的部分用的')}</b><ul>${give.map(g => row((v.id || 'main') + '.' + g.id, g.text)).join('')}</ul>` : ''}${need.length ? `<b>${T('需要別的部分的')}</b><ul>${need.map(k => row(k, all[k])).join('')}</ul>` : ''}</details>`;
+  return `<details class="pl-links"><summary>${T('跟別的計畫的約定')}</summary><p class="help">${T('每個計畫之間怎麼接，由程式檢查，AI 不能改。不清楚的話，在想法裡寫下來請 AI 重拆。')}</p>
+    ${give.length ? `<b>${T('給別的計畫用的')}</b><ul>${give.map(g => row((v.id || 'main') + '.' + g.id, g.text)).join('')}</ul>` : ''}${need.length ? `<b>${T('需要別的計畫的')}</b><ul>${need.map(k => row(k, all[k])).join('')}</ul>` : ''}</details>`;
 }
 function planTop(v, editing) {
   const failed = v.last && v.last.state === 'error' && !v.confirmed ? `<div class="notice bad">${T`上次請 AI 整理沒有完成：${esc(v.last.error)}`}</div>` : '';
   if (planBusy(v)) return `<div class="card"><h2>${T('AI 正在整理計畫…')}</h2><p class="help" style="margin:0">${T('通常要幾分鐘。整理好會出現在這裡，讓你看過、改過再確認。過程在最下面的輸出。')}</p></div>`;
   if ((!v.exists && !PL.plan) || (v.id && !v.total && !PL.dirty)) return `${failed}<div class="card"><div class="card-head"><h2>${v.id ? T`「${esc(planTitle(v))}」怎麼開始` : T('怎麼開始')}</h2>${v.id ? `<span class="spacer"></span><button class="b d" onclick="planRemove()">${T('拿掉這個計畫')}</button>` : ''}</div><p class="help">${T('三種選一種。拆好的是草稿，你看過、改好、按「確認計畫」才會開始用。')}</p>${planWays(v)}</div>
-    ${v.id ? '' : `<p class="help">${T('不是一定要有計畫。很小的遊戲，直接到「② 程式」寫這次要做什麼就好。')}</p>`}`;
+    ${v.id ? '' : `<p class="help">${T('不是一定要有計畫。很小的遊戲，最上面的做法選「一次做完」就好。')}</p>`}`;
   if (!editing) return planNow(v);
-  const bad = PL.dirty ? [] : v.problems, names = Object.fromEntries(planTasks(PL.plan).map((t, i) => [t.id, T`第 ${i + 1} 個「${t.title}」：`]));
-  return `${failed}<div class="card"><div class="card-head"><h2>${v.confirmed && !PL.dirty ? T('改計畫') : v.was ? T('計畫改過，還沒確認') : T('這是草稿，還沒確認')}</h2><span id="pl-dirty" class="tag warn" ${PL.dirty ? '' : 'hidden'}>${T('有還沒存的修改')}</span></div>
+  const many = OV.plans.length > 1, bad = PL.dirty ? [] : v.problems, names = Object.fromEntries(planTasks(PL.plan).map((t, i) => [t.id, T`第 ${i + 1} 個「${t.title}」：`]));
+  return `${failed}<div class="card"><div class="card-head"><h2>${v.confirmed && !PL.dirty ? T('改計畫') : v.was ? T('計畫改過，還沒確認') : T('這是草稿，還沒確認')}${many ? T('：') + esc(planTitle(v)) : ''}</h2><span id="pl-dirty" class="tag warn" ${PL.dirty ? '' : 'hidden'}>${T('有還沒存的修改')}</span></div>
     <p class="help">${T('看看每個任務對不對、順序對不對，再按「確認計畫」。先做模型還是先做玩法，用「往前移」「往後移」排。確認之後就一個一個照著做，AI 不能改計畫和完成標準；你隨時可以回來改，改完要再確認一次。確認之前不會開始做。')}</p>
     ${v.last && v.last.aside ? `<div class="notice">${T`AI 整理的時候你也在改，所以沒有蓋掉你的。它整理的那一份在 ${esc(v.last.aside)}，要用的話從下面匯入。`}</div>` : ''}
     ${PL.plan.questions.length ? `<div class="notice"><b>${T('AI 有不確定的地方，先照它的猜測寫了')}</b><ul style="margin:4px 0;padding-left:20px">${PL.plan.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul>${T('不對的話，直接改下面的任務。')} <button class="b" onclick="PL.plan.questions = []; planTouch(true)">${T('都看過了')}</button></div>` : ''}
@@ -1796,20 +1871,18 @@ function planTop(v, editing) {
       ${v.was || v.exists && PL.dirty ? `<button class="b" onclick="planUndo()">${v.was ? T('不改了，回到確認過的') : T('放棄沒存的修改')}</button>` : ''}<span id="pl-msg" class="muted"></span></div>${planLinks({...v, plan: PL.plan})}</div>`;
 }
 function renderPlan(force) {
-  const v = OV.plan, home = $(planPlay(OV) ? 'pl-play' : 'pt-home');
+  const v = OV.plan, home = $(playInCode(OV) ? 'pl-play' : 'pt-home'), playing = planPlaying(OV), mine = !!playing && playing.id === v.id;
   if ($('pt-card').parentNode !== home) home.append($('pt-card'), $('fb-card'));
-  const on = planOn(OV), playing = planPlaying(OV);
-  $('g-plan').hidden = !on; $('g-opt').hidden = on;
-  $('g-go').textContent = on ? T('到「開發計畫」做下一個任務') : T('開始寫程式'); $('g-go').onclick = () => on ? goTab('plan') : runGame('code');
-  $('pl-play').hidden = !!playing && playing.id !== v.id;          // 試玩的卡片只跟著等你試玩的那個計畫
-  $('pl-set').innerHTML = planSet() + (playing && playing.id !== v.id ? `<div class="notice">${T`「${esc(planTitle(playing))}」有一版等你試玩。先決定收下還是退回，才能做別的任務。`} <button class="b p" data-p="${esc(playing.id)}" onclick="planOpen(this.dataset.p)">${T('去試玩')}</button></div>` : '');
-  const key = JSON.stringify([OV.project, {...v, idea: ''}, PL.edit]);
+  $('c-work').classList.toggle('one', mine && !PL.edit && v.confirmed);          // 等你試玩：本輪任務和試玩接成一張
+  $('pl-play').hidden = wayOfGame(OV) === 'plan' && (!!playing && !mine || PL.edit);          // 試玩的卡片只跟著等你試玩的那個計畫；你在改計畫時先收起來
+  $('pl-set').innerHTML = planSet() + (playing && !mine ? `<div class="notice">${T`「${esc(planTitle(playing))}」有一版等你試玩。先決定收下還是退回，才能做別的任務。`} <button class="b p" data-p="${esc(playing.id)}" onclick="planOpen(this.dataset.p)">${T('去試玩')}</button></div>` : '');
+  const key = JSON.stringify([OV.project, {...v, idea: ''}, PL.edit, playing && playing.id, OV.plans.map(planTitle), OV.join && OV.join.rows.map(x => x.state)]);
   if (!force && (key === PL.key || PL.dirty)) return;
   PL.key = key;
   if (v.error) { $('pl-top').innerHTML = `<div class="notice bad">${esc(v.error)}</div>`; $('pl-list').innerHTML = ''; return; }
   if (!PL.dirty) { PL.plan = v.plan && planCopy(v.plan); PL.base = v.print; }
   const off = v.off && v.confirmed && !PL.edit, editing = !!PL.plan && !off && (PL.edit || !v.confirmed), note = $('pl-note') && $('pl-note').value;
-  $('pl-top').innerHTML = off ? `<div class="card"><h2>${T('現在先不照計畫做')}</h2><p class="help">${T('「② 程式」會照 TASK.md 做，跟沒有計畫時一樣。計畫和進度都留著。')}</p><button class="b p" onclick="planSwitch('resume')">${T('繼續照計畫做')}</button></div>` : planTop(v, editing);
+  $('pl-top').innerHTML = off ? `<div class="card"><h2>${T`「${esc(planTitle(v))}」先不做`}</h2><p class="help">${T('內容和進度都留著。要做別的計畫，點上面的卡片。')}</p><button class="b p" onclick="planSwitch('resume')">${T('繼續做這個計畫')}</button></div>` : planTop(v, editing);
   $('pl-list').innerHTML = !PL.plan || planBusy(v) || (v.id && !v.total && !PL.dirty) ? '' : planList(v, editing) + (editing ? `<details class="card"><summary>${T('換一份計畫（重新請 AI 拆，或匯入）')}</summary><p class="help" style="margin-top:12px">${T('現在這份會換掉，舊的留一份在執行紀錄。已經完成的任務一定會留著。')}</p>${planWays(v)}</details>` : '');
   if (note && $('pl-note')) $('pl-note').value = note;
 }
@@ -1865,7 +1938,10 @@ async function planDo(body, then) {
   if (r.rc) alert((r.output || '').trim()); else if (then) then();
   await loadOverview(); renderPlan(true);
 }
-function planSwitch(action) { if (action === 'resume' || confirm(T('先不照計畫做？\n\n「② 程式」會改成照 TASK.md 做。計畫和進度都留著，隨時可以繼續。'))) planDo({action}); }
+function planSwitch(action) {      // 停下或繼續這一個計畫。全部計畫一起停是最上面的「一次做完」
+  if (action === 'stop' && !confirm(T`「${planTitle(OV.plan)}」先不做？\n\n內容和進度都留著，隨時可以繼續。`)) return;
+  wayKeep('plan'); planDo({action});
+}
 async function planNext(o = {}) {
   const note = o.say ? $('pl-note').value.trim() : '', t = OV.plan.tasks[OV.plan.current];
   if (o.say && !note) return alert(T('先寫下該怎麼改'));
@@ -2051,32 +2127,39 @@ const playHint = k => OV && OV.playtest && OV.playtest[k] ? T`提醒：${OV.play
 const JOIN = {pick: null, project: '', edit: {}};      // edit：你正在改、還沒確認的清單 {計畫: [{id, text, for}]}
 const joinPicked = () => OV.join.rows.filter(x => x.state === 'ready' && (!JOIN.pick || JOIN.pick.has(x.id)));
 function renderJoin(force) {
-  const j = OV.join, box = $('r-join'); box.hidden = !j; if (!j) return;
+  const j = OV.join, box = $('r-join'); box.hidden = !j; if (!j) return joinGo();
   if (JOIN.project !== OV.project) { JOIN.project = OV.project; JOIN.pick = null; JOIN.edit = {}; }
   if (!force && document.activeElement && document.activeElement.matches('#r-join textarea')) return;      // 正在打字，不要重畫
   const pick = JOIN.pick || new Set(j.rows.filter(x => x.state === 'ready').map(x => x.id));
   const say = {joined: ['ok', T('接進遊戲了')], again: ['warn', T('接進遊戲了，有新的任務還沒做完')], ready: ['ok', T('可以組合')], wait: ['', T('還沒做完，先不接')]};
   const name = id => (j.rows.find(x => x.id === id) || {name: id}).name;
-  box.innerHTML = `<h2>${T('這次要把哪些部分接進遊戲')}</h2><p class="help">${T('不用等全部做好，可以先接一部分。你都玩過、收下的才能勾。遊戲本體一定在裡面。')}</p>
+  box.innerHTML = `<div class="card"><h2>${T('1. 這次要把哪些計畫接進遊戲')}</h2><p class="help">${T('不用等全部做好，可以先接一部分。你都玩過、收下的才能勾。遊戲本體一定在裡面。')}</p>
     ${j.error ? `<div class="notice bad">${esc(j.error)}</div>` : ''}
     ${j.rows.map(x => `<div class="row"><label><input type="checkbox" data-id="${x.id}" onchange="joinPick(this)" ${x.state !== 'ready' && x.state !== 'wait' || x.state === 'ready' && pick.has(x.id) ? 'checked' : ''} ${x.state === 'ready' ? '' : 'disabled'}> ${esc(x.name)}</label>
-      <span class="tag ${say[x.state][0]}">${say[x.state][1]}</span>${x.needs.length && x.state !== 'joined' ? `<span class="muted">${T`需要「${x.needs.map(name).map(esc).join('」「')}」`}</span>` : ''}</div>`).join('')}
+      <span class="tag ${say[x.state][0]}">${say[x.state][1]}</span>${x.needs.length && x.state !== 'joined' ? `<span class="muted">${T`需要「${x.needs.map(name).map(esc).join('」「')}」`}</span>` : ''}${x.state === 'wait' || x.state === 'again' ? `<button class="link" data-p="${esc(x.id)}" onclick="planOpen(this.dataset.p)">${T('去看它做到哪裡')}</button>` : ''}</div>`).join('')}
     ${j.clash.length ? `<div class="notice"><b>${T('有按鍵撞在一起')}</b><br>${j.clash.map(esc).join('<br>')}<br><label><input type="checkbox" id="r-same"> ${T('本來就要用同一個按鍵')}</label></div>` : ''}
-    ${j.cubes.length ? `<div class="notice">${T`有 ${j.cubes.length} 個模型還沒發布，組合時先用方塊：${j.cubes.map(esc).join(T('、'))}。全部發布、再組合一次之後才能匯出。`}</div>` : ''}${joinScenes()}`;
+    ${j.cubes.length ? `<div class="notice">${T`有 ${j.cubes.length} 個模型還沒發布，組合時先用方塊：${j.cubes.map(esc).join(T('、'))}。全部發布、再組合一次之後才能匯出。`}</div>` : ''}</div>${joinScenes()}`;
+  joinGo();
+}
+function joinGo() {                // 最後一步的編號、提醒，和哪一個按鈕是綠色的
+  const on = OV.join ? joinPicked() : [], playing = OV.join && planPlaying(OV), sure = on.every(x => x.sure && !JOIN.edit[x.id]);
+  $('r-h').textContent = !OV.join ? T('開始組合') : on.length ? T('3. 開始組合') : T('2. 開始組合');
+  $('r-go').classList.toggle('p', sure && !playing);
+  $('r-wait').innerHTML = playing ? `<div class="notice" style="margin-top:0">${T`「${esc(planTitle(playing))}」有一版等你試玩。先決定收下還是退回，才能開始組合。`} <button class="b p" data-p="${esc(playing.id)}" onclick="planOpen(this.dataset.p)">${T('去試玩')}</button></div>` : sure ? '' : `<p class="help">${T('要先確認上面的清單。')}</p>`;
 }
 // 接在一起要測的情況：你確認過才開工，AI 照著一條寫一個測試
 function joinScenes() {
   const on = joinPicked(); if (!on.length) return '';
   const sure = on.every(x => x.sure && !JOIN.edit[x.id]);
-  return `<div class="scenes"><h3>${T('接在一起之後，要測哪些情況')} <span class="tag ${sure ? 'ok' : 'warn'}">${sure ? T('你確認過了') : T('等你確認')}</span></h3>
-    <p class="help">${T('每個部分單獨都好，接在一起還是可能出錯。請看看下面有沒有漏掉你在意的情況，可以改、刪、加，再按「確認這份清單」。之後 AI 會照著一條寫一個測試，不能改也不能少。')}</p>
+  return `<div class="card scenes"><div class="card-head"><h2>${T('2. 接在一起之後，要測哪些情況')}</h2><span class="tag ${sure ? 'ok' : 'warn'}">${sure ? T('你確認過了') : T('等你確認')}</span></div>
+    <p class="help">${T('每個計畫單獨都好，接在一起還是可能出錯。請看看下面有沒有漏掉你在意的情況，可以改、刪、加，再按「確認這份清單」。之後 AI 會照著一條寫一個測試，不能改也不能少。')}</p>
     ${on.map(x => { const rows = JOIN.edit[x.id] || x.scenes; return `<h4>${esc(x.name)}</h4>` + rows.map((s, i) => { const keep = rows.length < 2 || s.for && rows.filter(y => y.for === s.for).length < 2;
       return `<div class="scene"><textarea rows="1" maxlength="1000" aria-label="${T('要測的情況')}" placeholder="${T('例如：背上疊了 3 樣，還打得到跳跳蝦')}" oninput="sceneEdit('${x.id}')[${i}].text = this.value; scenesDirty()">${esc(s.text)}</textarea><button class="b" onclick="sceneEdit('${x.id}').splice(${i}, 1); renderJoin(true)" ${keep ? `disabled title="${T('至少要留一條，可以改寫')}"` : ''}>${T('刪掉')}</button></div>`; }).join('') +
       `<button class="b" onclick="sceneEdit('${x.id}').push({text: ''}); renderJoin(true); [...document.querySelectorAll('#r-join [data-add=${x.id}]')].at(-1).previousElementSibling.firstChild.focus()" data-add="${x.id}">${T('＋ 加一條')}</button>`; }).join('')}
     <div class="row"><button class="b p" id="scenes-ok" onclick="scenesConfirm()" ${sure ? 'disabled' : ''}>${T('確認這份清單')}</button></div></div>`;
 }
 function sceneEdit(id) { return JOIN.edit[id] = JOIN.edit[id] || OV.join.rows.find(x => x.id === id).scenes.map(s => ({...s})); }
-function scenesDirty() { const t = document.querySelector('.scenes .tag'); t.className = 'tag warn'; t.textContent = T('等你確認'); $('scenes-ok').disabled = false; }      // 改了字就要再確認一次
+function scenesDirty() { const t = document.querySelector('.scenes .tag'); t.className = 'tag warn'; t.textContent = T('等你確認'); $('scenes-ok').disabled = false; joinGo(); }      // 改了字就要再確認一次
 async function scenesConfirm() {
   try {
     for (const x of joinPicked()) {
@@ -2099,13 +2182,24 @@ async function runGame(kind) {
   if (!dry && !confirm(T`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
   await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry, ...(join ? {plans: join, same_keys: !!($('r-same') && $('r-same').checked)} : {})});
 }
+// 每次都會參考的檔案：平常收著，按「打開」才在下面編輯。TASK.md 是「一次做完」的本輪任務，直接打開
 async function buildGameEditor() {
   let shots = null; try { shots = (await api('/api/config')).shots_spec; } catch (e) {}
-  const files = [{label: T('prompt.md 設計文件'), path: 'prompt.md'}, {label: T('TASK.md 本輪任務'), path: 'TASK.md'},
-    {label: T('human-feedback.md 你的意見'), path: 'human-feedback.md'}, {label: T('visual-checklist.md 驗收清單'), path: 'checks/visual-checklist.md'}];
-  if (shots) files.push({label: T('shots.json 截圖清單'), path: shots});
-  files.forEach(f => f.onSave = loadOverview);
-  $('g-editor').setAttribute('data-ed', ''); editor($('g-editor'), files);
+  editor($('g-editor'), [{label: 'TASK.md', path: 'TASK.md', onSave: loadOverview}]);
+  const files = [
+    ['prompt.md', T('設計文件'), T('整個遊戲的說明：是什麼遊戲、什麼風格、哪些事不能做。AI 每次開工都會先看。'), T('遊戲的方向或規則變了才改。'), T('沒寫到的，AI 會自己猜。')],
+    ['human-feedback.md', T('你的意見'), T('你想一直提醒 AI 的話。寫了就會每次都交給它，直到你刪掉。'), T('有一句話想要 AI 每次都記得時。'), T('沒有就不用寫。只是這一版哪裡不好，寫在試玩的意見欄就好。')],
+    ['checks/visual-checklist.md', T('驗收清單'), T('負責審查的 AI 會看著遊戲截圖，一條一條核對。'), T('看到一個錯，不想它以後再出現，就加一條。最下面可以直接加。'), T('不加的話，同樣的錯可能又跑回來。')],
+    ...(shots ? [[shots, T('截圖清單'), T('檢查時要拍哪幾張遊戲畫面，每張應該看到什麼。格式比較像程式。'), T('想讓審查多看一個畫面時才加。'), T('不加也可以，只是審查的 AI 看不到沒拍的畫面。')]] : [])];
+  if ([...document.querySelectorAll('#ft .ft-e')].some(h => h._dirty && h._dirty())) return;      // 存設定後會再來一次：有沒存的修改就不要重畫
+  $('ft').innerHTML = `<div class="ft-h"><span>${T('檔案')}</span><span>${T('這是什麼')}</span><span>${T('什麼時候要改')}</span><span></span></div>` + files.map(([path, name, what, when, no]) =>
+    `<div class="ft-r"><span><b>${name}</b><code>${esc(path.split('/').pop())}</code> <span class="tag warn" data-todo="${esc(path)}" hidden>${T('還沒填')}</span></span><span>${what}</span><span>${when}<small>${no}</small></span><span><button class="b" data-path="${esc(path)}" aria-expanded="false" onclick="openFile(this)">${T('打開')}</button></span><div class="ft-e" data-ed hidden></div></div>`).join('');
+  if (OV && OV.project) renderCode();
+}
+function openFile(b) {             // 收起來不會丟掉沒存的修改，再打開還在
+  const box = b.closest('.ft-r').querySelector('.ft-e'), open = box.hidden;
+  box.hidden = !open; b.textContent = open ? T('收起來') : T('打開'); b.setAttribute('aria-expanded', open);
+  if (open && !box.innerHTML) editor(box, [{label: b.dataset.path, path: b.dataset.path, onSave: loadOverview}]);
 }
 
 // ---------- 背景工作 ----------

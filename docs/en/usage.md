@@ -36,10 +36,9 @@ There are two ways to open it. Both do the same things:
 
 | Page | What you can do |
 |---|---|
-| Overview | See the status of models, code and assembly. The map at the top lights up the path behind each stage that passed. Switch it to 3D at the top right, and released models stand on the map: drag to turn, pinch to zoom, click one to open it. Pictures on the model cards are screenshots from the latest run, or the reference picture if there are none. “Next” says what to do now, which files still have 【】 to fill in and which version you haven't played. Play the game here and decide whether to keep the version |
-| Plan | (Optional) Split a big game into small tasks and do one at a time. The next one starts only after you've played and kept the last, see [below](#the-plan-split-a-big-game-into-small-tasks-one-at-a-time) |
+| Overview | See the status of models, code and assembly. The map at the top lights up the path behind each stage that passed. Switch it to 3D at the top right, and released models stand on the map: drag to turn, pinch to zoom, click one to open it. Pictures on the model cards are screenshots from the latest run, or the reference picture if there are none. “Next” says what to do now, which files still have 【】 to fill in and which version you haven't played, and one click takes you there. The combined game is played and kept here |
 | ① Models | Add, import and find models, fill in specs, make or check them, view and release them |
-| ② Code | Write what the game needs, start writing code (or a dry run), run only the checks |
+| ② Code | Everything about having the AI write the game. At the top you choose how: [follow a plan](#the-plan-split-a-big-game-into-small-tasks-one-at-a-time) (one small task at a time, with several plans if you like) or all at once. Below is the **current task**: read it, start it (or a dry run), play it, keep it or send it back. Further down are the files the AI reads every time (design, your notes, checklist, screenshot list, each with what it is and when to change it), running only the checks, and adding a check |
 | ③ Assemble | See whether you can assemble and what's missing, assemble (or a dry run), run only the checks with real models, export the game |
 | Sounds | List the sounds the game needs: make them with the tool or choose files, fill in source and license, check, listen, release |
 | History | The report of every run, the messages of each round, and screenshots next to what they should show |
@@ -359,11 +358,16 @@ Trying them out only proves that the current version doesn't pass. It doesn't gu
 
 ### The plan: split a big game into small tasks, one at a time
 
-When a game gets big and the AI does everything in one go, you often find out late that something early on was wrong. The plan splits the game into small tasks: the AI does one, the program checks it, and the next one starts only after you've played it and said it's fine.
+When a game gets big and the AI does everything in one go, you often find out late that something early on was wrong. The plan splits the game into small tasks: the AI does one, it is checked automatically, and the next one starts only after you've played it and said it's fine.
 
-**You don't have to use it.** Projects without a plan work as before and follow `TASK.md`, which is enough for a small game.
+**You don't have to use it.** “② Code” has two ways at the top. Once you choose, only what that way needs is shown. You can switch any time without losing anything:
 
-1. **Make the plan.** Choose one of three ways under “Plan” in the app:
+| Way | Good for | Where the current task is |
+|---|---|---|
+| Follow a plan | Bigger games | The task in the plan whose turn it is. `TASK.md` isn't used, so the page doesn't show it |
+| All at once | Small games | The project's `TASK.md`, written on the same page. Older projects without a plan are already this kind, nothing to change |
+
+1. **Make the plan.** In “② Code” choose “Follow a plan”, then one of three ways:
    - Write down your idea and let the AI split it into tasks (uses AI, 1–2 calls).
    - Import a `.md` or `.txt` you wrote and let the AI sort it (uses AI, 1–2 calls). The tool's own `plan.json` can be imported as it is, without AI.
    - Start from an empty one and fill it in yourself (no AI).
@@ -413,7 +417,7 @@ Also good to know:
 - A finished task can't be changed or deleted. To change that feature, add a new task.
 - If a later task really has to change an earlier test, list that file under its “Tests to include” as well. You are told about it before you confirm.
 - Each stage can have a question to answer after playing, such as “Is walking sideways fun?”. You are reminded of it at the last task of the stage, but it never blocks you.
-- While the plan is on hold, “Write code” goes by `TASK.md`. The plan and your progress are kept.
+- While the plan is on hold (with a single plan, that means choosing “All at once”), “Write code” goes by `TASK.md`. The plan and your progress are kept.
 - When you swap the plan (`--replace`), finished tasks always stay, and a copy of the old plan is kept in `workspace/plan-<time>/`.
 - For the format, see [conventions.md](conventions.md#the-plan-planjson).
 
@@ -422,7 +426,7 @@ Also good to know:
 When the game gets bigger, you can split it into parts with one plan each, such as "Main game", "Stacking" and "Enemies". Each is built and played on its own, and they are combined only after you say they are good. **You don't have to split**: it is only worth it for parts that can be played on their own. Very small parts just cost more time.
 
 1. **The first plan is the main game**: the place, the player, the camera. Your existing plan stays as it is, and you don't need to confirm it again.
-2. At the top of "Plan", click "+ Add a plan" and enter a name and an ID (lowercase letters and digits, such as `stack`; it can't be changed later). A plan added by mistake can be removed as long as none of its tasks is finished.
+2. In "② Code", click "+ Add a plan" at the end of the row of plans and enter a name and an ID (lowercase letters and digits, such as `stack`; it can't be changed later). A plan added by mistake can be removed as long as none of its tasks is finished.
 3. Click a plan's card to switch to it. The tasks, confirming and starting below only concern that plan. Each plan is confirmed separately.
 4. For plans other than the main game, the first task builds its **playground**: a small scene with only this part in it. That is what opens when you click "Play".
 5. Still only one version waits for you at a time. Until you keep it or send it back, no other plan's task can start.
@@ -444,7 +448,7 @@ python orchestrator.py plan drop --plan stack                          # remove 
 
 With only one plan, you never need `--plan`.
 
-**Where two parts connect is called an agreement.** For example, the enemies need to know how tall the tower is: "Stacking" agrees to offer a tower that can say how many layers it has, and "Enemies" says it needs it. The AI drafts agreements when it splits the plan. Confirming the plan confirms them, and the AI can't change them afterwards. You can see them on the plan page under "Agreements with other parts".
+**Where two plans connect is called an agreement.** For example, the enemies need to know how tall the tower is: "Stacking" agrees to offer a tower that can say how many layers it has, and "Enemies" says it needs it. The AI drafts agreements when it splits the plan. Confirming the plan confirms them, and the AI can't change them afterwards. You can see them in "② Code" under "Agreements with other plans".
 
 - Until the tower is built, the enemies' playground uses a simple **stand-in**, so either part can go first. Once you keep the real tower, the enemies' playground opens with the real one.
 - The program checks that both the real one and the stand-ins have the agreed methods and signals, then runs the same small test on each to make sure they behave the same.

@@ -1,18 +1,18 @@
 # This task
 
-> You (the human) write this. **The more concrete the completion criteria are, and the easier they can be checked by a program or a reviewer, the less likely it is that the work never stops or stops too early.**
-> Replace vague criteria (“nice”, “smooth”) with sentences that can be checked.
+> You (the human) write this. The clearer it is, the closer the result is to what you want. The AI decides anything you leave out.
+> **Write “Done when” as sentences that can be checked**, with numbers if you can. Words like “nice” or “smooth” mean something different to everyone.
 
-## Goal
-【One sentence: what should be made or fixed this time.】
+## What to do
+- 【One thing per line: what should be made or fixed this time】
 
-## Scope
-- To do:
-  - 【…】
-- Not to do (so the developer doesn't change other things along the way):
-  - 【…】
+## What not to do
+- 【Things the AI tends to add on its own】
 
-## Completion criteria (all of them must be met)
+## Done when (all of them must be met)
+The result you want:
+- [ ] 【One per line, for example: hitting the post pauses for a moment and throws up sand】
+
 Automatic checks (run by the tool itself, no AI judgment involved):
 - [ ] The game starts, all scripts compile, and there are no Godot error messages
 - [ ] All unit tests (test/unit/) pass, and new features have tests
@@ -24,8 +24,5 @@ Reviewers:
 - [ ] The visual reviewer answers “yes” to every line of checks/visual-checklist.md
 - [ ] The code reviewer finds no high or medium problems
 
-## Limits
-- 【Same as in prompt.md, or add more here】
-
 ## Notes
-- 【Any background the developer should know】
+- 【The limits in prompt.md apply. Add anything else here, or delete this line】

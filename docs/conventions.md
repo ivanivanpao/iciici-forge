@@ -502,8 +502,8 @@ func run(t) -> void:
 
 | 東西 | 規定 |
 |---|---|
-| `gives` | 給別的部分用的。`scene` 是這個計畫自己的 `.tscn`；型別照 GDScript 寫。負責做它的任務要附 `test/scenarios/part_<代號>_<id>.gd` |
-| `needs` | 需要別的部分的，寫成 `代號.id`，遊戲本體是 `main.id`。遊戲本體不能有 `needs`。還沒有小測試的話，第一個任務要附 |
+| `gives` | 給別的計畫用的。`scene` 是這個計畫自己的 `.tscn`；型別照 GDScript 寫。負責做它的任務要附 `test/scenarios/part_<代號>_<id>.gd` |
+| `needs` | 需要別的計畫的，寫成 `代號.id`，遊戲本體是 `main.id`。遊戲本體不能有 `needs`。還沒有小測試的話，第一個任務要附 |
 | 替身 | `playgrounds/<自己的代號>/stand_ins/<代號>_<id>.tscn` |
 | 怎麼拿 | 試玩場裡 `preload("res://core/parts.gd").create("stack.tower")`。`core/parts.gd`、`core/parts.json` 由工具放，AI 不能改 |
 

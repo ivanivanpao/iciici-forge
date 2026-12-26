@@ -121,7 +121,7 @@ export function createMap(host, {load, pick, go}) {
     const plans = () => {
       const PW = 2, PS = 2.75, LANE = .46, list = state.plans, np = list.length, tone = {joined: C.key, ready: C.wait, wait: C.wait, running: C.key, bad: C.bad}, cls = {joined: ' released', ready: ' ready', wait: ' ready', running: ' running', bad: ' bad'};
       const plan = (p, i, x, z) => {
-        const act = () => go('plan', p.id), s = put(x, z, PW, tone[p.state] || C.line, 1.5, tag('stage-tag' + (cls[p.state] || ''), p.name, p.text, act), act), b = boxes('code', p.state === 'joined' || p.state === 'ready');
+        const act = () => go('code', p.id), s = put(x, z, PW, tone[p.state] || C.line, 1.5, tag('stage-tag' + (cls[p.state] || ''), p.name, p.text, act), act), b = boxes('code', p.state === 'joined' || p.state === 'ready');
         b.scale.setScalar(.8); b.position.z = -.25; s.hold.add(b);
         const n = Math.min(p.total, 12), step = Math.min(.24, 1.5 / Math.max(n, 1)), done = p.total > n ? Math.floor(p.done / p.total * n) : p.done;
         for (let j = 0; j < n; j++) { const on = j < done, now = j === done && p.state === 'wait', c = new T.Mesh(new T.BoxGeometry(step * .72, .16, .2), new T.MeshStandardMaterial({color: on ? C.key : now ? C.wait : C.line, roughness: .7, emissive: on ? C.key : now ? C.wait : 0, emissiveIntensity: on || now ? .35 : 0})); c.position.set((j - (n - 1) / 2) * step, .08, PW / 2 - .28); s.hold.add(c); }

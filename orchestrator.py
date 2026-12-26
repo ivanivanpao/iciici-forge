@@ -4427,7 +4427,7 @@ def write_report(ws, status):
           T('5. 決定：在介面按「好玩，收下這一版」「收下這一版，但要改」或「這一版不要」（指令是 `python orchestrator.py playtest good`、`change --note "哪裡要改"`、`reject`）') if can_play else
           T('5. 不用合併：還沒通過的不能收下') if task else
           T('5. 滿意才合併：`git -C "{project}" checkout {base}` 然後 `git -C "{project}" merge {branch}`', project=PROJECT, base=base, branch=branch),
-          after if state == 'approved' else T('6. 直接重做多半一樣。寫下該怎麼改再試：`python orchestrator.py plan next --note "…"`，會從停下的地方接著改；或到「開發計畫」把任務改清楚、拆小一點') if task else T('6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次')]
+          after if state == 'approved' else T('6. 直接重做多半一樣。寫下該怎麼改再試：`python orchestrator.py plan next --note "…"`，會從停下的地方接著改；或到「② 程式」把任務改清楚、拆小一點') if task else T('6. 不滿意：把意見寫進 human-feedback.md（重要的規則用 add-check 存進驗收清單），再做一次')]
     L += usage_report(status.get('usage'))
     (ws / 'REPORT.md').write_text('\n'.join(L), 'utf-8')
 
@@ -4749,7 +4749,7 @@ def plan_clean(d, used=()):
                 row.update(files=[], tests=[], model=line(t['model'], T('模型代號')), wait=t.get('wait') is not False)
             tasks.append(row)
         out['stages'].append({'title': line(s.get('title') or '', T('段落名稱')), 'question': line(s.get('question') or '', T('玩完要回答')), 'tasks': tasks})
-    for k, name in (('gives', T('給別的部分用的')), ('needs', T('需要別的部分的'))):       # 計畫之間的約定。沒有就不放欄位，以前確認過的計畫才不會變成「改過」
+    for k, name in (('gives', T('給別的計畫用的')), ('needs', T('需要別的計畫的'))):       # 計畫之間的約定。沒有就不放欄位，以前確認過的計畫才不會變成「改過」
         if d.get(k):
             out[k] = plan_gives(d[k], name, line) if k == 'gives' else lines(d[k], name)
     if d.get('together'):                              # 建議組合時要測的情況。只是草稿，組合前由你改好、確認（見 join_scenes）
@@ -4763,7 +4763,7 @@ def plan_clean(d, used=()):
 
 
 def plan_gives(rows, what, line):
-    """整理「給別的部分用的」。格式不對才丟出 ValueError，內容對不對看 parts_problems"""
+    """整理「給別的計畫用的」。格式不對才丟出 ValueError，內容對不對看 parts_problems"""
     if not (isinstance(rows, list) and all(isinstance(x, dict) and all(isinstance(m, dict) and isinstance(m.get('args') or [], list) for k in ('methods', 'signals') for m in (x[k] if isinstance(x.get(k) or [], list) and x.get(k) else [])) for x in rows)):
         raise ValueError(T('計畫的「{what}」格式不對：要是清單，每一項有 id、text、scene、methods、signals', what=what))
     call = lambda m, back: {'name': line(m.get('name') or '', what), 'args': [line(a, what) for a in m.get('args') or []], **({'returns': line(m.get('returns') or 'void', what)} if back else {})}
@@ -4941,14 +4941,14 @@ def parts_problems(plan):
     pid, bad, seen = PLAN_NOW.get(), [], set()
     every, tasks, extra = parts_all(), [t for t in plan_tasks(plan) if 'model' not in t], bool(plan_ids()[1:])
     for x in plan.get('gives', []):
-        k, add = f"{pid or BODY}.{x['id']}", lambda text, i=x['id']: bad.append(T('給別的部分用的「{i}」：', i=i) + text)
+        k, add = f"{pid or BODY}.{x['id']}", lambda text, i=x['id']: bad.append(T('給別的計畫用的「{i}」：', i=i) + text)
         if not re.fullmatch(r'[a-z][a-z0-9_]{0,29}', x['id']) or x['id'] in seen:
             add(T('代號要用小寫英文、數字和底線，而且不能重複')); continue
         seen.add(x['id'])
         if not x['text']:
             add(T('還沒寫它是什麼'))
         if not x['methods'] and not x['signals']:
-            add(T('至少要有一個方法或訊號，別的部分才用得到'))
+            add(T('至少要有一個方法或訊號，別的計畫才用得到'))
         for m in [*x['methods'], *x['signals']]:
             if not all(PART_WORD.fullmatch(w) for w in (m['name'], *m['args'], *([m['returns']] if 'returns' in m else []))):
                 add(T('方法、訊號的名稱和型別只能是英文，例如 height、int、Vector3'))
@@ -4958,10 +4958,10 @@ def parts_problems(plan):
             add(T('要有一個任務負責做它，並附上它的小測試 {t}', t=part_test(k)))
     needs = plan.get('needs', [])
     if needs and not pid:
-        bad.append(T('遊戲本體不用寫「需要別的部分的」：組合時會直接接上真的'))
+        bad.append(T('遊戲本體不用寫「需要別的計畫的」：組合時會直接接上真的'))
     for k in needs if pid else ():
         if k not in every or every[k]['by'] == pid:
-            bad.append(T('需要的「{k}」不在別的計畫「給別的部分用的」裡面。先在那個計畫加上，或改這裡', k=k))
+            bad.append(T('需要的「{k}」不在別的計畫「給別的計畫用的」裡面。先在那個計畫加上，或改這裡', k=k))
         elif tasks and not (PROJECT / part_test(k)).is_file() and part_test(k) not in tasks[0]['tests']:
             bad.append(T('需要的「{k}」還沒有小測試，請加進第一個任務要附的測試：{t}', k=k, t=part_test(k)))
     if extra:
@@ -5423,7 +5423,7 @@ def plan_fix(pid, note):
         plan['stages'][-1]['tasks'].append({'id': '', 'title': T('修正：') + first[:20], 'do': [T('組合之後人類說：{note}', note=first), T('找出原因並修好')], 'dont': [T('不加新功能')], 'files': list(dict.fromkeys(files)),
                                             'done': [T('人類說的問題不再發生，而且有測試量得到')], 'tests': [f"test/scenarios/{pid + '_' if pid else ''}fix{n}.gd"]})
         plan_write(plan_clean(plan, plan_progress()['tasks']))
-        log(T('已在「{name}」加上一個修正任務。請到開發計畫看過、改好，確認之後再做', name=plan_name(pid)))
+        log(T('已在「{name}」加上一個修正任務。請到「② 程式」看過、改好，確認之後再做', name=plan_name(pid)))
 
 
 def plan_wait():
@@ -5799,7 +5799,7 @@ def plan_draft(args, files=()):
     old, g = plan_open(args)
     idea = (args.idea if getattr(args, 'idea', None) is not None else '' if files else read(plan_idea())).strip()
     if not idea and not files:
-        raise RuntimeError(T('先寫下你想做什麼（介面的「開發計畫」，或 --idea "…"）'))
+        raise RuntimeError(T('先寫下你想做什麼（介面的「② 程式」，或 --idea "…"）'))
     bad = game_problems('code')
     if bad:
         raise RuntimeError(T('；').join(bad))
@@ -5838,12 +5838,12 @@ def plan_draft(args, files=()):
         if st['state'] == 'running':
             st['state'], st['error'] = 'error', T('流程被中斷')
         save()
-        (ws / 'REPORT.md').write_text('\n'.join([T('# 開發計畫：') + (T('草稿寫好了，等你確認') if st['state'] == 'draft' else T('沒有完成')), '', *([T('原因：'), '```', st['error'], '```'] if st.get('error') else [T('{n} 個任務。到介面的「開發計畫」看過、改好，再按「確認計畫」。', n=st.get('tasks', 0))]), *usage_report(st.get('usage'))]), 'utf-8')
+        (ws / 'REPORT.md').write_text('\n'.join([T('# 開發計畫：') + (T('草稿寫好了，等你確認') if st['state'] == 'draft' else T('沒有完成')), '', *([T('原因：'), '```', st['error'], '```'] if st.get('error') else [T('{n} 個任務。到介面的「② 程式」看過、改好，再按「確認計畫」。', n=st.get('tasks', 0))]), *usage_report(st.get('usage'))]), 'utf-8')
     if st['state'] == 'error':
         print(T('沒有完成，你寫的還留著：{e}', e=st['error']))
         return 1
     plan_idea().unlink(missing_ok=True)
-    log(T('草稿寫好了：{n} 個任務，還沒確認。看過、改好之後再確認（介面的「開發計畫」，或 plan confirm）', n=st['tasks']))
+    log(T('草稿寫好了：{n} 個任務，還沒確認。看過、改好之後再確認（介面的「② 程式」，或 plan confirm）', n=st['tasks']))
     notify('plan', ws / 'REPORT.md', T('{pname}：開發計畫', pname=PNAME))
     return 0
 
@@ -5887,7 +5887,7 @@ def plan_import(args):
                     t['id'] = ''
         new = plan_join(plan_clean(new, [*g['tasks']]), g, old)
         plan_write(new)
-        log(T('匯入了 {n} 個任務，還沒確認。看過、改好之後再確認（介面的「開發計畫」，或 plan confirm）', n=len(plan_tasks(new))))
+        log(T('匯入了 {n} 個任務，還沒確認。看過、改好之後再確認（介面的「② 程式」，或 plan confirm）', n=len(plan_tasks(new))))
         return 0
     if not args.ai:
         raise RuntimeError(T('這不是工具的格式，要請 AI 照著整理（通常呼叫 1 次，最多 2 次，會用到額度）。可以的話加上 --ai'))

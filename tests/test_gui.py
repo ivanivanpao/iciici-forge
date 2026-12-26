@@ -91,7 +91,15 @@ window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
     const mine = {...guessControls(crab), player: true}; r.who = [look([], null), look(['close', 'open'], null), look(crab, null), look(crab, mine), mine];
     pickModel('box'); look(['a', 'b', 'c'], null); m.character = true; setPlayer(true); r.whoAsk = [$('dlg-ctl').open, $('ctl-title').textContent, $('ctl-rows').offsetParent === null]; $('dlg-ctl').close(); m.character = false;
     [m.clips, m.controls, OV.game_input] = old; drawModelHead(m); }
-  goTab('code'); r.code = $('c-status').innerText; goTab('combine'); r.run = $('r-status').innerText;
+  goTab('code'); r.code = $('c-status').innerText;
+  // 還沒做過遊戲、也沒有計畫：先選做法；選了「一次做完」才出現本輪任務，換回照計畫做就收起來
+  { const shown = id => $(id).offsetParent !== null, now = () => [shown('g-task'), shown('pl-top'), [...$('ft').querySelectorAll('tbody tr, .ft-r')].map(e => e.innerText).join().includes('TASK.md')], pick = async i => { $('way').querySelectorAll('button')[i].click(); await wait(() => shown(['pl-top', 'g-task'][i])); };
+    r.way = [$('way').innerText, wayOfGame(OV), now()]; await pick(1); r.way.push(wayOfGame(OV), now()); await pick(0); r.way.push(wayOfGame(OV), now()); }
+  // 檔案的白話說明：每個檔案一列，打開、改、存檔後內容真的寫進去
+  { r.files = $('ft').textContent; const b = [...$('ft').querySelectorAll('button')]; r.fileButtons = b.length;
+    const mine = b.find(x => x.dataset.path === 'human-feedback.md'), host = mine.closest('.ft-r').querySelector('.ft-e'); mine.click(); await new Promise(s => setTimeout(s, 300)); await wait(() => !host.querySelector('.sv').disabled);
+    const t = host.querySelector('textarea'), was = t.value; t.value = was + '　鏡頭不要晃'; t.dispatchEvent(new Event('input')); r.fileSaved = [await host._save(), (await api('/api/file?path=human-feedback.md')).content]; t.value = was; t.dispatchEvent(new Event('input')); await host._save(); mine.click(); r.fileClosed = host.hidden; }
+  goTab('combine'); r.run = $('r-status').innerText;
   for (const n of ['refcar', 'box']) { const c = document.querySelector(`#q-pick input[value="${n}"]`); c.checked = true; c.onchange(); }
   r.order = [...Q_ORDER]; r.pick = $('q-pick').innerText; r.queue = $('q-now').innerText;
   goTab('overview'); await setMap(true); await wait(() => !mapOn || MAP && MAP.standing.length); r.map = [mapOn, MAP ? MAP.standing : [], $('ov-map').hidden, $('ov-flow').hidden, $('ov-error').innerText, localStorage.getItem('gdf-map')];
@@ -426,9 +434,13 @@ try:
     check('讀不懂的檔案：說原因，不能存（不會把原本的內容蓋掉）', r.get('unread') and 'UTF-8' in r['unread'][0] and r['unread'][1:] == [True, True, False] and odd.read_bytes() == '刀口太鈍'.encode('cp950'), r.get('unread'))
     check('很快地連點兩個檔案：顯示的是最後點的那一份（以前會是先點的，存檔就存錯檔案）', r.get('race') == (PJ / 'models' / 'axe' / 'checklist.md').read_text('utf-8'), r.get('race'))
     check('報告裡有編號的清單照原本的號碼顯示', r.get('md') == '<ol start="1"><li>甲</li><li>乙</li></ol>\n<ol start="3"><li>丙</li></ol>\n<ul><li>丁</li></ul>', r.get('md'))
-    check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:5] == ['plan', 'models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
+    check('S4 分成模型、程式、組合三區，各自顯示狀態', r['tabs'][1:4] == ['models', 'code', 'combine'] and len(r['stages']) == 3 and '1／1 個已發布' in r['stages'][0]
           and '還不能開始' in r['stages'][1] and '還不能開始' in r['stages'][2], (r['tabs'], r['stages']))
     check('S4 程式和組合各自說得出為什麼還不能開始', '還不能開始' in r['code'] and '還不能開始' in r['run'] and str(GAME.name) in r['code'], (r['code'], r['run']))
+    w_ = r.get('way') or ['', None]
+    check('「② 程式」：還沒選做法時只問要怎麼做；選哪個就只出現哪個的「本輪任務」', '照計畫做' in w_[0] and '一次做完' in w_[0] and w_[1:] == ['', [False, False, False], 'once', [True, False, False], 'plan', [False, True, False]], w_)
+    check('「② 程式」：AI 會參考的四個檔案都說明是什麼、什麼時候要改、不改會怎樣', all(x in r.get('files', '') for x in ('設計文件', '你的意見', '驗收清單', '截圖清單', '什麼時候要改')) and r.get('fileButtons') == 4, (r.get('files'), r.get('fileButtons')))
+    check('「② 程式」：檔案在同一頁打開、改、存檔，再按一次收起來', '鏡頭不要晃' in str((r.get('fileSaved') or ['', ''])[1]) and r.get('fileClosed') is True, r.get('fileSaved'))
     check('S4 左下角的軟體：Blender、Godot、Claude Code、Git 都正常；GUT 正常時不列', r['env'] == ['Blender+', 'Godot+', 'Claude Code+', 'Git+'], r['env'])
     s_ = r.get('soft') or ['', '']
     check('「軟體」頁：按左下角的名字就打開，四個都正常就說不用做任何事', '都正常，不用做任何事' in s_[0] and all(n in s_[0] for n in ('Blender 5.3', 'Godot 4.8', 'Claude Code', 'Git')) and '關閉' in s_[1], s_)
