@@ -943,8 +943,27 @@ function Start-Window {
         $s.read = $s.child.StandardOutput.ReadLineAsync()
     }
     function Stop-Child {
-        $ErrorActionPreference = 'Continue'     # 裡面的小程式剛好自己結束時，taskkill 會印出錯誤，不能讓視窗跟著當掉
-        if ($s.child -and -not $s.child.HasExited) { & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $s.child.Id 2>$null | Out-Null; [void]$s.child.WaitForExit(10000) }
+        # 連它開的程式一起關掉。taskkill /T 是先列名單再關，列好之後才開起來的會漏掉，繼續把檔案寫回剛清掉的資料夾；所以自己找，找到沒有新的、也沒有活著的為止
+        $ErrorActionPreference = 'Continue'     # 裡面的小程式剛好自己結束時會印出錯誤，不能讓視窗跟著當掉
+        if ($s.child -and -not $s.child.HasExited) {
+            $seen = [ordered]@{ "$($s.child.Id)" = @{ p = $s.child; at = $s.child.StartTime; gone = $false } }
+            for ($n = 0; $n -lt 60; $n++) {
+                try { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate, Name -ErrorAction Stop) }
+                catch { & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $s.child.Id 2>$null | Out-Null; [void]$s.child.WaitForExit(10000); break }
+                do {
+                    # 編號會重複使用：比上一層還早開的，是別人的程式，不能關。conhost（Windows 給文字程式用的背景視窗）不用關，會自己結束；先關它的話，正在啟動的程式會跳出 0xc0000142 的錯誤視窗
+                    $new = @($all | Where-Object { $up = $seen["$($_.ParentProcessId)"]; $up -and -not $seen["$($_.ProcessId)"] -and $_.CreationDate -ge $up.at -and $_.Name -ne 'conhost.exe' })
+                    foreach ($x in $new) {
+                        $one = $null; try { $one = [Diagnostics.Process]::GetProcessById($x.ProcessId); [void]$one.Handle } catch { }      # 握著它，編號才不會給別的程式用
+                        $seen["$($x.ProcessId)"] = @{ p = $one; at = $x.CreationDate; gone = -not $one }
+                    }
+                } while ($new)
+                $live = @($seen.Values | Where-Object { -not $_.gone })
+                if (-not $live) { break }
+                foreach ($x in $live) { try { $x.p.Kill() } catch { } }      # 從最上層開始關，上層才不會又開新的
+                foreach ($x in $live) { $x.gone = [bool]$x.p.WaitForExit(5000) }
+            }
+        }
         $s.child = $null
     }
 

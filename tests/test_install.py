@@ -266,6 +266,19 @@ def pc_fail():
         f"$h = [IO.File]::Open('{held}\\a.txt', 'Open', 'Read', 'None'); Remove-Tree '{held}'; $h.Close(); Remove-Tree '{held}'; 'OK'"]), 'utf-8-sig')
     r = subprocess.run([*PS, str(f)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
     check('要關的程式剛好結束、暫存檔還被用著：安裝視窗不會當掉', r.stdout.strip() == b'OK' and not held.exists(), (r.stdout + r.stderr).decode('utf-8', 'replace'))
+    # 關的時候還一直有新的程式開起來（一個開一個，共 60 個）：漏掉一個，它就會把檔案寫回剛清掉的資料夾。正在啟動的那個也不能跳出錯誤視窗，Windows 會記下跳過幾次
+    f = TMP / 'chain.py'; f.write_text("import subprocess, sys, time\nn = int(sys.argv[1])\nif n: subprocess.Popen([sys.executable, '-I', '-S', __file__, str(n - 1), sys.argv[2]])\ntime.sleep(60)\n", 'utf-8')
+    key = 'chain-' + os.urandom(4).hex()
+    count = f"@(Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and $_.CommandLine -like '*{key}*' }}).Count"
+    g = TMP / 'chain.ps1'; g.write_text('\n'.join(["$ErrorActionPreference = 'Stop'", parts[1],
+        f"$s = @{{ child = Start-Process -PassThru -WindowStyle Hidden -FilePath '{sys._base_executable}' -ArgumentList '-I', '-S', '\"{f}\"', 60, '{key}' }}; [void]$s.child.Handle; Start-Sleep -Milliseconds 400",
+        f"$t = Get-Date; $before = {count}; Stop-Child; Start-Sleep -Milliseconds 1500; $pop = @(Get-WinEvent -FilterHashtable @{{ LogName = 'System'; ProviderName = 'Application Popup'; StartTime = $t }} -ErrorAction SilentlyContinue | Where-Object {{ $_.Message -like '*0xc0000142*' }}).Count",
+        f"\"$($before -gt 1) $({count}) $pop\""]), 'utf-8-sig')
+    r = subprocess.run([*PS, str(g)], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    check('關視窗的同時又有新的程式開起來：全部關掉，一個都不漏，也不跳出錯誤視窗', r.stdout.split() == [b'True', b'0', b'0'], (r.stdout + r.stderr).decode('utf-8', 'replace'))
+    code = "import msvcrt, subprocess, sys; sys.path.insert(0, '.'); sys.argv = ['update.py', 'x']; import update\ntry: update.main()\nexcept SystemExit: pass\nsubprocess.run([sys.executable, '-c', 'import msvcrt; print(msvcrt.SetErrorMode(0) & 1)'])"
+    r = subprocess.run([sys.executable, '-c', code], cwd=REAL, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    check('安裝程式開的小程式啟動失敗時，不會跳出要人按「確定」的視窗', r.stdout.strip() == b'1', (r.stdout + r.stderr).decode('utf-8', 'replace'))
 
 
 def pc_english():

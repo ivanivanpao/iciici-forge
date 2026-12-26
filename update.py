@@ -1179,7 +1179,15 @@ def games(root):
     return {}
 
 
+def no_popups():
+    """之後開的小程式啟動失敗時安靜結束，不跳出 Windows 的錯誤視窗（要人按「確定」才會關）。關掉安裝視窗時，剛好正在啟動的那個會碰到"""
+    if WIN:
+        import msvcrt
+        msvcrt.SetErrorMode(msvcrt.SetErrorMode(1) | 1)      # 1：SEM_FAILCRITICALERRORS，它開的程式也會照著做
+
+
 def main():
+    no_popups()
     ap = argparse.ArgumentParser(description=T('iciici Forge 的安裝和更新'))
     ap.add_argument('action', choices=['check', 'prepare', 'apply', 'rollback', 'repair', 'selftest', 'install', 'software', 'clean'])
     ap.add_argument('name', nargs='?', help=T('clean 用：要清掉哪一個（software 印出來的完整路徑）'))
