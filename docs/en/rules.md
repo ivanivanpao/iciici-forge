@@ -71,7 +71,7 @@ Note: while an AI developer works and while a model is checked, files you change
 - The plan (`plan.json`) and the progress (`workspace/plan-progress.json`) are protected. If the AI changes them, they are restored and the round doesn't pass.
 - Tests of finished tasks are locked. If one is missing, the next task can't start. A later task may only change such a test if it lists it in the plan you confirmed.
 - With several plans, the files and tests of other plans and the main scene can't be changed. The program compares the shared input settings and text table, where a plan can only add entries that start with its own ID.
-- When combining several plans, each part has to be finished, played and kept by you first. The AI can only change the main scene. Agreements between plans are acceptance standards the AI can't change. You can join some parts first, with boxes for models that aren't released, but exporting still needs every model released and a combination that passes.
+- When combining several plans, each part has to be finished, played and kept by you first. The AI can only change the main scene. Agreements between plans, and the list of what to test once combined, are acceptance standards the AI can't change, and it can't skip a test. Joining doesn't start until you confirm the list. You can join some parts first, with boxes for models that aren't released, but exporting still needs every model released and a combination that passes.
 - A combined version can be sent back to a certain plan: the tool adds a fix task there, which is only done after you confirm it. Finished tasks are never changed.
 - Only you can keep a version, and you have to play it first.
 

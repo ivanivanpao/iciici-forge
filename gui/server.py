@@ -1000,9 +1000,19 @@ def plan_cmd(b):
         if not re.fullmatch(r'[0-9a-f]{12}', str(b.get('version'))):
             raise ValueError(T('請重新整理，看過計畫再確認'))
         return run_quick(['plan', 'confirm', *which, '--version', b['version']])
+    if act == 'scenes':
+        return run_quick(['plan', 'scenes', *which, '--confirm', '--version', str(b.get('version') or '')])
     if act in ('stop', 'resume', 'drop'):
         return run_quick(['plan', act, *which])
     raise ValueError(T('不支援的動作'))
+
+
+def plan_scenes(b):
+    """存接在一起要測的情況。base：你打開時看到的那一份"""
+    O, pid = orch(), plan_which(b)
+    if not pid or O.scenes_print(O.join_scenes(pid)) != b.get('base'):
+        raise ValueError(T('清單剛剛在別的地方改過，所以沒有存。請先把你改的複製起來，再重新整理'))
+    return {'print': O.scenes_print(O.scenes_save(pid, b.get('rows')))}
 
 
 def plan_save(b):
@@ -1591,6 +1601,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'saved': True})
             if u.path == '/api/plan/save':
                 return self._send(200, plan_save(b))
+            if u.path == '/api/plan/scenes':
+                return self._send(200, plan_scenes(b))
             if u.path == '/api/plan/new':
                 return self._send(200, plan_new(b))
             if u.path == '/api/plan/idea':               # 想法草稿：跟意見草稿一樣隨時可以存

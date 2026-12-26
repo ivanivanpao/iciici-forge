@@ -23,7 +23,7 @@
 | 發布音效 | `sound release` | 先請使用者聽過 |
 | 收下或不要這一版遊戲 | `playtest good`、`change`、`reject`、`skip` | 先請使用者用 `play` 玩過；`good`、`change` 會合併進他的分支 |
 | 改驗收標準 | `feedback apply`、`add-check`，或直接改規格、清單、`acceptance/`、`shots.json` | 列出要加或改的每一條，改數字要寫改前、改後 |
-| 開發計畫 | `plan confirm`、`plan stop`、`plan resume`、`--replace`，或直接改 `plan.json` | 有哪些任務、改了什麼；確認之後就照它做 |
+| 開發計畫 | `plan confirm`、`plan scenes --confirm`、`plan stop`、`plan resume`、`--replace`，或直接改 `plan.json` | 有哪些任務、改了什麼；確認之後就照它做 |
 | 遊戲資料夾的 git | commit、合併、切換分支 | 列出有哪些檔案 |
 
 第一次幫使用者寫新模型的規格、新遊戲的 `TASK.md`，可以先寫好草稿，再請他看過才開跑。
@@ -155,6 +155,7 @@
 - 拿掉加錯的：`plan drop --plan stack`，先問。
 - 一次只有一版等使用者試玩。他決定之前，別的計畫也不能開始。
 - 組合：問使用者這次要接哪幾個，再 `run --plans stack,foe`（`--plans main` 是只檢查現在的遊戲）。可以先接一部分。按鍵撞在一起時問他要不要換，不要自己加 `--same-keys`。
+- 開始接之前，`plan scenes --plan foe` 把「接在一起要測的情況」逐條唸給他聽，問有沒有漏掉的。要改就寫成 JSON 檔（一條一筆 `{"id": "1", "text": "…"}`，新加的不寫 `id`）再 `plan scenes --plan foe <檔案>`。**他說可以才加 `--confirm`**，不要替他確認。這份清單是驗收標準。
 - 他玩過組合版說要改：問是哪個部分不對，用 `playtest change --note "原話" --back stack`（不要就 `reject`）。不確定、或接在一起才壞，寫 `--back join`。加出來的「修正」任務要他看過才 `plan confirm`。
 
 ### 組合和匯出

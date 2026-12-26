@@ -55,6 +55,8 @@
   - 遊戲本體只能有 `gives`，不能有 `needs`：組合時會直接接上真的。
   - 寫在 JSON 最外層，跟 `stages` 並排，沒有就不要寫：
     `"gives": [{"id": "tower", "text": "疊起來的塔。count 說現在幾層，疊上去的時候發出 changed(幾層)", "scene": "systems/stack/tower.tscn", "methods": [{"name": "count", "args": [], "returns": "int"}], "signals": [{"name": "changed", "args": ["int"]}]}]`
+- **接在一起要測的情況** `together`：單獨玩測不到、接在一起才會發生的事，例如「背上疊了 3 樣，還打得到跳跳蝦」。用人類看得懂的白話，一條一件事，要量得出來，挑最重要的 1～5 條；`needs` 的每一項至少一條，並用 `for` 寫是哪一項。這是草稿，組合前由人類改好、確認。寫在 JSON 最外層：
+    `"together": [{"for": "stack.tower", "text": "背上疊了 3 樣，還打得到跳跳蝦"}]`
 - `project.godot` 和 `texts/texts.csv` 是共用的，要用就寫進 `files`，但只能加自己的：動作用 `<代號>_` 開頭，文字代號用 `<大寫代號>_` 開頭。
 
 ## 不要自己決定的事

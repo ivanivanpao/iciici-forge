@@ -68,6 +68,7 @@ iciici-forge/                   ← the tool itself (called game-dev-flow if dow
         ├── prompt.md / TASK.md / human-feedback.md   ← design document / this round's task / your notes
         ├── plan.json           ← (optional) the plan: small tasks, only used once you confirm them
         ├── plans/<ID>.json     ← (optional) when the game is split into several plans, the second and later ones
+        ├── plan-scenes.json        ← (optional) what to test once plans are combined; assembling starts only after you confirm it
         ├── checks/
         │   ├── model-checklist.md   ← checklist shared by all models of this game
         │   ├── visual-checklist.md  ← the game's checklist, which only grows

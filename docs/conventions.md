@@ -68,6 +68,7 @@ iciici-forge/                   ← 工具本身（較早下載的，資料夾�
         ├── prompt.md / TASK.md / human-feedback.md   ← 設計文件／本輪任務／你的意見
         ├── plan.json           ← （選用）開發計畫：拆好的小任務，你確認過才算數
         ├── plans/<代號>.json   ← （選用）遊戲分成好幾個計畫時，第 2 個以後的放這裡
+        ├── plan-scenes.json        ← （選用）計畫接在一起時要測的情況，你確認過才會開始組合
         ├── checks/
         │   ├── model-checklist.md   ← 這個遊戲所有模型共通的驗收清單
         │   ├── visual-checklist.md  ← 遊戲的累積式驗收清單

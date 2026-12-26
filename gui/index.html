@@ -293,6 +293,7 @@ audio{height:36px;max-width:100%}
 .pl-steps li{border-top:4px solid var(--line-strong);padding-top:6px;color:var(--faint);font-size:13.5px}
 .pl-steps li.done{border-color:var(--key);color:var(--ok)}.pl-steps li.on{border-color:var(--key);color:var(--text);font-weight:700}.pl-steps li.warn{border-color:var(--warn);color:var(--text);font-weight:700}.pl-steps li.bad{border-color:var(--bad);color:var(--bad);font-weight:700}
 #r-join .row{margin:8px 0}
+.scenes{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.scenes h4{margin:14px 0 6px;font-size:14px}.scene{display:flex;gap:8px;margin:6px 0;align-items:flex-start}.scene textarea{flex:1;min-width:0;min-height:38px;field-sizing:content;resize:vertical}
 .stage-plans{display:grid;gap:3px;margin-top:8px;font-size:12px;color:var(--muted);text-align:left}.stage-plans>span{display:flex;gap:6px;align-items:center;min-width:0}.stage-plans b{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-plans i{flex:none;width:7px;height:7px;background:var(--line)}.stage-plans .joined i,.stage-plans .running i{background:var(--accent)}.stage-plans .ready i,.stage-plans .wait i{background:var(--warn)}.stage-plans .bad i{background:var(--bad)}
 .pl-links{margin-top:12px}.pl-links summary{cursor:pointer}.pl-links ul{margin:4px 0 10px;padding-left:20px}.pl-links li{margin:4px 0}
 .pl-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:14px}
@@ -2047,10 +2048,12 @@ const playHint = k => OV && OV.playtest && OV.playtest[k] ? T`提醒：${OV.play
 
 // ---------- 程式與組合 ----------
 // 組合好幾個計畫：勾哪幾個要接進遊戲。勾選記在 JOIN，總覽定時更新時才不會跳掉
-const JOIN = {pick: null, project: ''};
-function renderJoin() {
+const JOIN = {pick: null, project: '', edit: {}};      // edit：你正在改、還沒確認的清單 {計畫: [{id, text, for}]}
+const joinPicked = () => OV.join.rows.filter(x => x.state === 'ready' && (!JOIN.pick || JOIN.pick.has(x.id)));
+function renderJoin(force) {
   const j = OV.join, box = $('r-join'); box.hidden = !j; if (!j) return;
-  if (JOIN.project !== OV.project) { JOIN.project = OV.project; JOIN.pick = null; }
+  if (JOIN.project !== OV.project) { JOIN.project = OV.project; JOIN.pick = null; JOIN.edit = {}; }
+  if (!force && document.activeElement && document.activeElement.matches('#r-join textarea')) return;      // 正在打字，不要重畫
   const pick = JOIN.pick || new Set(j.rows.filter(x => x.state === 'ready').map(x => x.id));
   const say = {joined: ['ok', T('接進遊戲了')], again: ['warn', T('接進遊戲了，有新的任務還沒做完')], ready: ['ok', T('可以組合')], wait: ['', T('還沒做完，先不接')]};
   const name = id => (j.rows.find(x => x.id === id) || {name: id}).name;
@@ -2059,15 +2062,39 @@ function renderJoin() {
     ${j.rows.map(x => `<div class="row"><label><input type="checkbox" data-id="${x.id}" onchange="joinPick(this)" ${x.state !== 'ready' && x.state !== 'wait' || x.state === 'ready' && pick.has(x.id) ? 'checked' : ''} ${x.state === 'ready' ? '' : 'disabled'}> ${esc(x.name)}</label>
       <span class="tag ${say[x.state][0]}">${say[x.state][1]}</span>${x.needs.length && x.state !== 'joined' ? `<span class="muted">${T`需要「${x.needs.map(name).map(esc).join('」「')}」`}</span>` : ''}</div>`).join('')}
     ${j.clash.length ? `<div class="notice"><b>${T('有按鍵撞在一起')}</b><br>${j.clash.map(esc).join('<br>')}<br><label><input type="checkbox" id="r-same"> ${T('本來就要用同一個按鍵')}</label></div>` : ''}
-    ${j.cubes.length ? `<div class="notice">${T`有 ${j.cubes.length} 個模型還沒發布，組合時先用方塊：${j.cubes.map(esc).join(T('、'))}。全部發布、再組合一次之後才能匯出。`}</div>` : ''}`;
+    ${j.cubes.length ? `<div class="notice">${T`有 ${j.cubes.length} 個模型還沒發布，組合時先用方塊：${j.cubes.map(esc).join(T('、'))}。全部發布、再組合一次之後才能匯出。`}</div>` : ''}${joinScenes()}`;
+}
+// 接在一起要測的情況：你確認過才開工，AI 照著一條寫一個測試
+function joinScenes() {
+  const on = joinPicked(); if (!on.length) return '';
+  const sure = on.every(x => x.sure && !JOIN.edit[x.id]);
+  return `<div class="scenes"><h3>${T('接在一起之後，要測哪些情況')} <span class="tag ${sure ? 'ok' : 'warn'}">${sure ? T('你確認過了') : T('等你確認')}</span></h3>
+    <p class="help">${T('每個部分單獨都好，接在一起還是可能出錯。請看看下面有沒有漏掉你在意的情況，可以改、刪、加，再按「確認這份清單」。之後 AI 會照著一條寫一個測試，不能改也不能少。')}</p>
+    ${on.map(x => { const rows = JOIN.edit[x.id] || x.scenes; return `<h4>${esc(x.name)}</h4>` + rows.map((s, i) => { const keep = rows.length < 2 || s.for && rows.filter(y => y.for === s.for).length < 2;
+      return `<div class="scene"><textarea rows="1" maxlength="1000" aria-label="${T('要測的情況')}" placeholder="${T('例如：背上疊了 3 樣，還打得到跳跳蝦')}" oninput="sceneEdit('${x.id}')[${i}].text = this.value; scenesDirty()">${esc(s.text)}</textarea><button class="b" onclick="sceneEdit('${x.id}').splice(${i}, 1); renderJoin(true)" ${keep ? `disabled title="${T('至少要留一條，可以改寫')}"` : ''}>${T('刪掉')}</button></div>`; }).join('') +
+      `<button class="b" onclick="sceneEdit('${x.id}').push({text: ''}); renderJoin(true); [...document.querySelectorAll('#r-join [data-add=${x.id}]')].at(-1).previousElementSibling.firstChild.focus()" data-add="${x.id}">${T('＋ 加一條')}</button>`; }).join('')}
+    <div class="row"><button class="b p" id="scenes-ok" onclick="scenesConfirm()" ${sure ? 'disabled' : ''}>${T('確認這份清單')}</button></div></div>`;
+}
+function sceneEdit(id) { return JOIN.edit[id] = JOIN.edit[id] || OV.join.rows.find(x => x.id === id).scenes.map(s => ({...s})); }
+function scenesDirty() { const t = document.querySelector('.scenes .tag'); t.className = 'tag warn'; t.textContent = T('等你確認'); $('scenes-ok').disabled = false; }      // 改了字就要再確認一次
+async function scenesConfirm() {
+  try {
+    for (const x of joinPicked()) {
+      if (x.sure && !JOIN.edit[x.id]) continue;
+      const {print} = await api('/api/plan/scenes', {which: x.id, rows: JOIN.edit[x.id] || x.scenes, base: x.print}); delete JOIN.edit[x.id];
+      const r = await api('/api/cmd', {cmd: 'plan', action: 'scenes', which: x.id, version: print}); if (r.rc) throw new Error(r.output);
+    }
+  } catch (e) { alert(e.message); }
+  document.activeElement && document.activeElement.blur(); await loadOverview();
 }
 function joinPick(e) {
   JOIN.pick = JOIN.pick || new Set(OV.join.rows.filter(x => x.state === 'ready').map(x => x.id));
-  JOIN.pick[e.checked ? 'add' : 'delete'](e.dataset.id);
+  JOIN.pick[e.checked ? 'add' : 'delete'](e.dataset.id); renderJoin(true);
 }
 async function runGame(kind) {
   const p = kind === 'code' ? 'g' : 'r', dry = $(p + '-dry').checked;
-  const join = kind === 'run' && OV.join ? OV.join.rows.filter(x => x.state === 'ready' && (JOIN.pick || new Set([x.id])).has(x.id)).map(x => x.id) : null;
+  const join = kind === 'run' && OV.join ? joinPicked().map(x => x.id) : null;
+  if (join && joinPicked().some(x => !x.sure || JOIN.edit[x.id])) { document.querySelector('.scenes').scrollIntoView(); return alert(T('請先看過「接在一起之後，要測哪些情況」，再按「確認這份清單」。')); }
   const what = join && join.length ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : kind === 'code' ? T('每一輪約呼叫 3 次（開發者、兩位審查者）') : T('第 1 輪直接檢查，過了只呼叫 1 次（視覺審查）；沒過才讓 AI 改程式，之後每一輪約 3 次');
   if (!dry && !confirm(T`要真的呼叫 Claude 嗎？AI 只會在 auto/ 開頭的新分支上修改你的遊戲程式。\n${what}，會消耗訂閱用量。`)) return;
   await cmd({cmd: kind, rounds: $(p + '-rounds').value, dry, ...(join ? {plans: join, same_keys: !!($('r-same') && $('r-same').checked)} : {})});

@@ -1299,7 +1299,7 @@ def job_locks(cmd, names):
     used = [MODELS / m / f for m in CFG.get('uses_models', []) for f in (('spec.json', 'spec.md') if cmd == 'code' else ('spec.json',))] + ([sounds_file()] if sounds_on() else [])
     if cmd == 'gates':
         return [shots_file(), *used]
-    return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *map(plan_file, plan_ids()), *used] if cmd in ('code', 'run', 'feedback') else []
+    return [P / 'TASK.md', P / 'prompt.md', P / 'checks' / 'visual-checklist.md', *map(plan_file, plan_ids()), scenes_file(), *used] if cmd in ('code', 'run', 'feedback') else []
 
 
 def job_needs(cmd, names, project):
@@ -4752,6 +4752,11 @@ def plan_clean(d, used=()):
     for k, name in (('gives', T('給別的部分用的')), ('needs', T('需要別的部分的'))):       # 計畫之間的約定。沒有就不放欄位，以前確認過的計畫才不會變成「改過」
         if d.get(k):
             out[k] = plan_gives(d[k], name, line) if k == 'gives' else lines(d[k], name)
+    if d.get('together'):                              # 建議組合時要測的情況。只是草稿，組合前由你改好、確認（見 join_scenes）
+        rows = d['together']
+        if not (isinstance(rows, list) and all(isinstance(x, dict) for x in rows)):
+            raise ValueError(T('計畫的「{what}」要是清單，一條一筆', what=T('接在一起要測的情況')))
+        out['together'] = [{**({'for': line(x['for'], 'for')} if x.get('for') else {}), 'text': line(x.get('text') or '', T('接在一起要測的情況'))} for x in rows if str(x.get('text') or '').strip()]
     if d.get('made'):                                  # 第 2 個以後的計畫才有：什麼時候加的，用來排順序
         out['made'] = line(d['made'], 'made')
     return out
@@ -5157,11 +5162,124 @@ def joined():
         d = json.loads(read(joined_file(), '{}'))
     except ValueError:
         raise ValueError(T('計畫的進度檔 workspace/{name} 壞掉了，請把它還原，或改名後重新確認計畫', name=joined_file().name))
-    return {'plans': d.get('plans') or {}, 'notes': d.get('notes') or []}
+    return {'plans': d.get('plans') or {}, 'notes': d.get('notes') or [], 'scenes': d.get('scenes') or {}}
 
 
-def join_test(pid):
-    return f'test/scenarios/join_{pid}.gd'
+def scenes_file():
+    """接在一起要測的情況，全部計畫放一份。跟計畫一樣是你的檔案，AI 工作時受保護。不放在 plans/：那裡一個檔案就是一個計畫"""
+    return P / 'plan-scenes.json'
+
+
+def scenes_load():
+    try:
+        d = json.loads(read(scenes_file(), '{}'))
+        rows = d.get('plans', {})
+        assert isinstance(rows, dict) and all(isinstance(r, list) and all(isinstance(x, dict) and isinstance(x.get('id'), str) and isinstance(x.get('text'), str) for x in r) for r in rows.values())
+        return rows
+    except (ValueError, AttributeError, AssertionError):
+        raise ValueError(T('{name} 壞掉了，請把它還原，或刪掉重新寫', name=scenes_file().name))
+
+
+def scenes_draft(pid):
+    """還沒寫清單時先放的草稿：拆計畫時建議的，加上每一項約定至少一條"""
+    with on_plan(pid):
+        plan = plan_load() or {}
+    every, rows = parts_all(), [dict(x) for x in plan.get('together', [])]
+    have = {x.get('for') for x in rows}
+    rows += [{'for': k, 'text': T('「{a}」用到的是遊戲裡真的那一個：{b}', a=plan_name(pid), b=re.split('[。；]', every[k]['text'])[0])} for k in plan.get('needs', []) if k in every and k not in have]
+    if not rows:
+        rows = [{'text': T('「{a}」在遊戲裡看得到、用得到', a=plan_name(pid)) + (T('：') + plan['goal'] if plan.get('goal') else '')}]
+    return [{'id': str(i), **x} for i, x in enumerate(rows, 1)]
+
+
+def join_scenes(pid):
+    """這個計畫接進遊戲時要測的情況 [{id, text, for}]。for 是哪一項約定。你還沒存過就是草稿"""
+    return scenes_load().get(pid) or scenes_draft(pid)
+
+
+def scenes_clean(pid, rows):
+    """整理你改過的清單：空的去掉、新的給新編號。編號是測試檔名的一部分，不跟這次刪掉的重複"""
+    if not (isinstance(rows, list) and len(rows) <= 50 and all(isinstance(x, dict) and isinstance(x.get('text'), str) and len(x['text']) <= 1000 for x in rows)):
+        raise ValueError(T('清單的格式不對：最多 50 條，每條最多 1000 字'))
+    old, seen, out = join_scenes(pid), set(), []
+    kind, n = {x['id']: x.get('for') for x in old}, max(int(x['id']) for x in old)
+    for x in rows:
+        text, i = ' '.join(x['text'].split()), str(x.get('id') or '')
+        if text:
+            if i not in kind or i in seen:
+                n += 1; i = str(n)
+            seen.add(i)
+            k = kind[i] if i in kind else x.get('for')          # 哪一項約定不能靠改清單換掉
+            out.append({'id': i, **({'for': str(k)} if k else {}), 'text': text})
+    return out
+
+
+def scenes_problems(pid, rows):
+    """清單還不能確認的原因"""
+    with on_plan(pid):
+        needs = (plan_load() or {}).get('needs', [])
+    every = parts_all()
+    return ([] if rows else [T('「{a}」至少要有一條要測的情況', a=plan_name(pid))]) + [T('「{a}」用到「{b}」，至少要留一條測這件事', a=plan_name(pid), b=every[k]['text'] if k in every else k) for k in needs if not any(x.get('for') == k for x in rows)]
+
+
+def scenes_print(rows):
+    return fingerprint(json.dumps(rows, ensure_ascii=False, sort_keys=True))[:12]
+
+
+def scenes_ok(pid):
+    """你確認過、之後沒再改的才算數"""
+    rows = scenes_load().get(pid)
+    return bool(rows) and joined()['scenes'].get(pid) == scenes_print(rows) and not scenes_problems(pid, rows)
+
+
+def scenes_save(pid, rows):
+    """存清單。存了不等於確認"""
+    if pid in joined()['plans']:
+        raise ValueError(T('「{name}」已經接進遊戲了，它的清單不能再改', name=plan_name(pid)))
+    rows = scenes_clean(pid, rows)
+    bad = scenes_problems(pid, rows)
+    if bad:                                            # 不完整的不存：存了就不知道少的是哪一項約定的
+        raise ValueError(T('；').join(bad))
+    with user_write(scenes_file()):
+        swap_in(scenes_file(), (json.dumps({'plans': {**scenes_load(), pid: rows}}, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+    return rows
+
+
+def plan_scenes(args):
+    """看、改、確認接在一起要測的情況"""
+    pid = PLAN_NOW.get()
+    if not pid:
+        raise RuntimeError(T('遊戲本體不用寫這份清單，請用 --plan 說是哪一個計畫'))
+    if args.files:
+        try:
+            scenes_save(pid, json.loads(Path(args.files[0]).read_text('utf-8')))
+        except OSError:
+            raise RuntimeError(T('讀不到 {f}', f=args.files[0]))
+    rows = join_scenes(pid)
+    if args.confirm:
+        if args.version and args.version != scenes_print(rows):
+            raise RuntimeError(T('清單剛剛改過了，請重新看過再確認'))
+        if pid in joined()['plans']:
+            raise RuntimeError(T('「{name}」已經接進遊戲了，它的清單不能再改', name=plan_name(pid)))
+        bad = scenes_problems(pid, rows)
+        if bad:
+            raise RuntimeError(T('；').join(bad))
+        rows = scenes_save(pid, rows)
+        d = joined(); d['scenes'][pid] = scenes_print(rows)
+        write_json(joined_file(), d)
+    print(T('「{name}」接進遊戲時要測的情況：', name=plan_name(pid)) + (T('（確認過了）') if pid in joined()['plans'] or scenes_ok(pid) else T('（還沒確認）')))
+    for x in rows:
+        print(f"  {x['id']}. {x['text']}" + (T('（約定 {k}）', k=x['for']) if x.get('for') else ''))
+    return 0
+
+
+def join_test(pid, i):
+    return f'test/scenarios/join_{pid}_{i}.gd'
+
+
+def join_done(pid):
+    """已經收下的組合測試"""
+    return [f'test/scenarios/{f.name}' for f in sorted((PROJECT / 'test' / 'scenarios').glob(f'join_{pid}_*.gd'))]
 
 
 def join_states():
@@ -5175,7 +5293,8 @@ def join_states():
                 needs = [k.split('.')[0] for k in v['plan'].get('needs', [])] if v['plan'] else []
             except ValueError:
                 fine, needs = False, []
-            out.append({'id': pid, 'name': plan_name(pid), 'needs': sorted({i for i in needs if i != BODY}), 'state': ('joined' if fine else 'again') if pid in done else 'ready' if fine else 'wait'})
+            rows = join_scenes(pid)
+            out.append({'id': pid, 'name': plan_name(pid), 'scenes': rows, 'sure': scenes_ok(pid), 'print': scenes_print(rows), 'needs': sorted({i for i in needs if i != BODY}), 'state': ('joined' if fine else 'again') if pid in done else 'ready' if fine else 'wait'})
     return out
 
 
@@ -5215,6 +5334,9 @@ def join_pick(args):
     miss = [(i, n) for i in [*old, *want] for n in rows[i]['needs'] if n not in old and n not in want]
     if miss:
         raise RuntimeError(T('「{a}」需要「{b}」，要一起組合，或先組合「{b}」', a=rows[miss[0][0]]['name'], b=plan_name(miss[0][1])))
+    wait = [rows[i]['name'] for i in want if not rows[i]['sure']]
+    if wait:
+        raise RuntimeError(T('還沒確認接在一起要測哪些情況：{x}。請到「③ 組合」看過清單、改好，再按「確認這份清單」（指令是 plan scenes --plan 代號 --confirm）', x=T('、').join(wait)))
     clash = key_clash([*old, *want]) if want and not getattr(args, 'same_keys', False) else []
     if clash:
         raise RuntimeError(T('；').join(clash) + T('。接在一起會同時觸發。請到其中一個計畫加任務換掉按鍵；本來就要這樣的話，加上 --same-keys'))
@@ -5225,7 +5347,7 @@ def join_scope(args):
     """組合好幾個計畫時的限制和說明：只能改主場景，把各部分接起來"""
     want, old = join_pick(args)
     scope = plan_scope(None, plan_load(), plan_progress()) if plan_load() else {'text': '# 這次把做好的部分接進遊戲\n', 'files': ['**'], 'tests': [], 'locked': {x.lower() for x in tests_done()}, 'base': None, 'plan': '', 'try': '', 'shared': []}
-    scope['locked'] |= {join_test(i).lower() for i in old}
+    scope['locked'] |= {t.lower() for i in old for t in join_done(i)}
     scope['joined'] = [*old, *want]
     if not want:
         return scope
@@ -5233,18 +5355,15 @@ def join_scope(args):
     for i in want:
         with on_plan(i):
             p = plan_load()
-            parts.append(f"### {plan_name(i)}（代號 {i}）\n{p['goal']}\n- 它的程式：{'、'.join(x for x in plan_owned(i, p) if not x.startswith(('playgrounds/', 'test/')))}\n- 單獨試玩時是這樣擺的（照著看怎麼接，不能引用）：`playgrounds/{i}/`\n- 組合後的測試：`{join_test(i)}`" +
+            parts.append(f"### {plan_name(i)}（代號 {i}）\n{p['goal']}\n- 它的程式：{'、'.join(x for x in plan_owned(i, p) if not x.startswith(('playgrounds/', 'test/')))}\n- 單獨試玩時是這樣擺的（照著看怎麼接，不能引用）：`playgrounds/{i}/`\n- 要測的情況（人類確認過，一條一個測試）：" + ''.join(f"\n  - `{join_test(i, x['id'])}`：{x['text']}" for x in join_scenes(i)) +
                          ''.join(f'\n- 需要 `{k}`：{part_say(every[k])}' for k in p.get('needs', []) if k in every))
     notes = joined()['notes']
-    scope.update(join=want, files=list(PLAN_MAIN), tests=[join_test(i) for i in want], text='# 這次把做好的部分接進遊戲\n每個部分都單獨做好、人類也試玩過了。你只負責**接線**：在主場景把它們放進去、把彼此需要的東西交過去。不加新功能，不改玩法，也不能改任何部分自己的程式。\n\n## 要接的部分（照這個順序，一個接好、測試過了再接下一個）\n' + '\n\n'.join(parts) +
-                 '\n\n## 規則\n- 只能動：' + '、'.join([*PLAN_MAIN, *scope_tests(want)]) + '。\n- 需要別的部分時用 `const Parts := preload("res://core/parts.gd")`、`Parts.create("代號.名稱")`，這裡拿到的都是真的。沒有寫成約定的，直接用那個部分自己的場景。試玩場和替身不能用。\n- 每個部分附一個測試，在主場景裡操作，驗到「它真的出現在遊戲裡、用得到、需要別人的地方真的接上了」。\n- 以前的測試全部照樣通過。\n- 非改某個部分的程式不可、或約定少寫了東西，**不要繞過去**：在報告裡單獨寫一行，工具會停下來問人類：`需要人類決定：（哪一個部分、缺什麼）`' +
+    scenes = {join_test(i, x['id']): x['text'] for i in want for x in join_scenes(i)}
+    scope.update(join=want, files=list(PLAN_MAIN), tests=list(scenes), scenes=scenes, text='# 這次把做好的部分接進遊戲\n每個部分都單獨做好、人類也試玩過了。你只負責**接線**：在主場景把它們放進去、把彼此需要的東西交過去。不加新功能，不改玩法，也不能改任何部分自己的程式。\n\n## 要接的部分（照這個順序，一個接好、測試過了再接下一個）\n' + '\n\n'.join(parts) +
+                 '\n\n## 規則\n- 只能動：' + '、'.join([*PLAN_MAIN, *scenes]) + '。\n- 需要別的部分時用 `const Parts := preload("res://core/parts.gd")`、`Parts.create("代號.名稱")`，這裡拿到的都是真的。沒有寫成約定的，直接用那個部分自己的場景。試玩場和替身不能用。\n- 「要測的情況」是人類確認過的驗收標準：每一條寫一個測試，檔名照上面列的，不能改、不能少、也不能合併。測試裡單獨寫一行 `## 情境：` 加上那句話的原文，並在主場景裡實際操作，真的驗到那句話。沒有真的驗到，就是沒做完。\n- 以前的測試全部照樣通過。\n- 非改某個部分的程式不可、或約定少寫了東西，**不要繞過去**：在報告裡單獨寫一行，工具會停下來問人類：`需要人類決定：（哪一個部分、缺什麼）`' +
                  ('\n\n## 人類對上一次組合的意見（新的在下面，一定要處理）\n' + '\n'.join(f"- {n['at'][:16].replace('T', ' ')}：{n['note']}" for n in notes) if notes else '') +
-                 ('\n\n## 已經接好的部分（不能弄壞）\n' + '\n'.join(f'- {plan_name(i)}（測試：{join_test(i)}）' for i in old) if old else '') + '\n')
+                 ('\n\n## 已經接好的部分（不能弄壞）\n' + '\n'.join(f"- {plan_name(i)}（測試：{'、'.join(join_done(i))}）" for i in old) if old else '') + '\n')
     return scope
-
-
-def scope_tests(pids):
-    return [join_test(i) for i in pids]
 
 
 def join_checks():
@@ -5257,7 +5376,8 @@ def join_checks():
                 cross += crossing(plan)
                 if i and not (re.search(rf'create\s*\(\s*["\']{i}\.', text) or any(paths_meet(p, x) for p in re.findall(r'res://([^"\'\s]+)', text) for x in plan_owned(i, plan) if not x.startswith(('playgrounds/', 'test/')))):
                     miss.append(T('主場景還沒有接上「{name}」', name=plan_name(i)))
-    return [(T('計畫之間的界線'), list(dict.fromkeys(cross))), (T('接進遊戲'), miss)]
+    lost = [T('{t} 沒有照清單寫：要有一行「## 情境：{x}」', t=t, x=x) for t, x in SCOPE.get('scenes', {}).items() if x not in [m.strip() for m in re.findall(r'^## 情境：(.*)$', read(PROJECT / t), re.M)]]
+    return [(T('計畫之間的界線'), list(dict.fromkeys(cross))), (T('接進遊戲'), miss)] + ([(T('你確認過的情況'), lost)] if SCOPE.get('scenes') else [])
 
 
 def join_blame(errors, integration):
@@ -5872,7 +5992,7 @@ def plan_pick(want, action='show'):
 def cmd_plan(args):
     try:
         PLAN_NOW.set(plan_pick(args.plan, args.action))
-        return {'drop': plan_drop, 'show': plan_show, 'draft': plan_draft, 'import': plan_import, 'confirm': plan_confirm, 'next': plan_go, 'stop': plan_switch(True), 'resume': plan_switch(False)}[args.action](args)
+        return {'drop': plan_drop, 'show': plan_show, 'draft': plan_draft, 'import': plan_import, 'confirm': plan_confirm, 'next': plan_go, 'stop': plan_switch(True), 'resume': plan_switch(False), 'scenes': plan_scenes}[args.action](args)
     except (RuntimeError, ValueError) as e:
         print(T('沒有完成：{e}', e=e))
         return 3
@@ -6620,10 +6740,11 @@ def main():
     im.add_argument('--keep-place', action='store_true', help=T('不要把底部放到地板、置中')); im.add_argument('--no-collision', action='store_true', help=T('不要加簡單的碰撞外形')); im.add_argument('--replace', action='store_true', help=T('已經有檔案時換掉，舊的搬到 _old'))
     fd = sub.add_parser('find', parents=[common]); fd.add_argument('text', help=T('要找什麼，例如「低面數的木桶」')); fd.add_argument('--no-ai', action='store_true', help=T('不叫 AI，直接拿你寫的字去搜尋（寫英文比較找得到）'))
     fd.add_argument('--faces', type=int, help=T('最多幾個面'))
-    pl = sub.add_parser('plan', parents=[common]); pl.add_argument('action', nargs='?', choices=('show', 'draft', 'import', 'confirm', 'next', 'stop', 'resume', 'drop'), default='show',
-                        help=T('show 看計畫、draft 請 AI 拆任務、import 匯入寫好的、confirm 確認、next 做下一個任務、stop 先不照計畫做、resume 繼續照計畫做、drop 拿掉加錯的計畫')); pl.add_argument('files', nargs='*', help=T('import 用：寫好的計畫（.md、.txt，或工具格式的 .json）'))
+    pl = sub.add_parser('plan', parents=[common]); pl.add_argument('action', nargs='?', choices=('show', 'draft', 'import', 'confirm', 'next', 'stop', 'resume', 'drop', 'scenes'), default='show',
+                        help=T('show 看計畫、draft 請 AI 拆任務、import 匯入寫好的、confirm 確認、next 做下一個任務、stop 先不照計畫做、resume 繼續照計畫做、drop 拿掉加錯的計畫、scenes 接進遊戲時要測的情況')); pl.add_argument('files', nargs='*', help=T('import 用：寫好的計畫（.md、.txt，或工具格式的 .json）'))
     pl.add_argument('--plan', help=T('哪一個計畫：main 是第一個（遊戲本體），其他寫代號。draft、import 寫新的代號就是加一個計畫'))
     pl.add_argument('--idea', help=T('draft 用：想做什麼；不寫就用介面存的')); pl.add_argument('--ai', action='store_true', help=T('import 用：請 AI 照著整理成工具的格式（會用到額度）')); pl.add_argument('--replace', action='store_true', help=T('已經有計畫時換掉，舊的留一份在紀錄裡'))
+    pl.add_argument('--confirm', action='store_true', help=T('scenes 用：確認這份清單'))
     pl.add_argument('--note', help=T('next 用：告訴 AI 該怎麼改')); pl.add_argument('--again', action='store_true', help=T('next 用：卡住了也不改什麼，再試一次')); pl.add_argument('--fresh', action='store_true', help=T('next 用：不從上次停下的地方接著改，從頭做'))
     pl.add_argument('--rounds', type=rounds_number); pl.add_argument('--dry-run', action='store_true'); pl.add_argument('--version', help=T('介面用：畫面上看到的是哪一份計畫'))
     en = sub.add_parser('engine', parents=[common]); en.add_argument('action', nargs='?', choices=('status', 'upgrade', 'keep', 'restore'), default='status'); en.add_argument('file', nargs='?', help=T('restore 用：備份檔的名稱'))
@@ -6662,7 +6783,7 @@ def dispatch(a):
         return 3
     if a.cmd in ('status', 'lab', 'play') or (a.cmd == 'engine' and a.action == 'status') or (a.cmd == 'sound' and a.action == 'list') or (a.cmd == 'plan' and a.action == 'show') or (a.cmd == 'person' and a.list) or (a.cmd == 'import' and a.list_clips):         # lab 只在需要重新匯出時拿鎖（見 cmd_lab），看模型、試玩時不擋其他工作
         return cmd(a)
-    if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup'), ('engine', 'upgrade'), ('engine', 'keep'), ('engine', 'restore'), ('plan', 'confirm'), ('plan', 'stop'), ('plan', 'resume'), ('plan', 'drop')) or (a.cmd == 'plan' and a.action == 'import' and not a.ai):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
+    if a.cmd == 'playtest' or (a.cmd, getattr(a, 'action', '')) in (('feedback', 'apply'), ('sound', 'setup'), ('engine', 'upgrade'), ('engine', 'keep'), ('engine', 'restore'), ('plan', 'confirm'), ('plan', 'stop'), ('plan', 'resume'), ('plan', 'drop'), ('plan', 'scenes')) or (a.cmd == 'plan' and a.action == 'import' and not a.ai):       # 會改你的分支和驗收標準：同時跑多個工作時也要等全部停下來
         with JobLock(f"{a.cmd} {getattr(a, 'verdict', None) or a.action}", name):
             return cmd(a)
     names = getattr(a, 'name', None) or []

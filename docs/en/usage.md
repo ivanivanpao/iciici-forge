@@ -451,16 +451,19 @@ With only one plan, you never need `--plan`.
 - Parts can't use each other's code directly, and playgrounds and stand-ins can't appear in the real game.
 - Keep agreements few. When the same one is changed for the third time, the tool points out that the two parts may be hard to separate and are better as one plan.
 
-**Combining: joining finished parts to the game.** On "③ Assemble", tick the parts to join this time and start.
+**Combining: joining finished parts to the game.** On "③ Assemble", tick the parts to join this time, check and confirm **what to test once they are combined**, and start.
 
 - You can only tick parts whose tasks are all finished, played and kept. You don't have to wait for everything: **you can join some parts first**. A part that needs another one has to be joined with it.
+- What to test is listed in plain words, such as "with 3 things on its back, the crab can still hit the shrimp". You can edit, delete and add items. **You can only start after pressing "Confirm this list"**, and any change needs confirming again. Each part and each agreement keeps at least one item. The AI then writes one test per item. It can't change the list, and the check fails if a test is missing or doesn't quote its item. Whether a test really measures the item is judged by the reviewing AI, and in the end by you playing it. The list is stored in `plan-scenes.json` in the project.
 - Models that aren't released yet are shown as boxes, and the combined version says how many there are. Exporting still needs every model released and one more combination that passes.
-- The AI only connects the parts: it can only change the main scene and add a test of each part in the game. Changes to a part's own code are restored. Only when everything passes with boxes but fails with the real models can it change the code, as in a normal assembly.
+- The AI only connects the parts: it can only change the main scene and add the tests you confirmed. Changes to a part's own code are restored. Only when everything passes with boxes but fails with the real models can it change the code, as in a normal assembly.
 - If two parts use the same key, you are told before anything starts. If that is intended, tick "They are meant to use the same key".
 - When it fails, the report says where the problem is more likely to be: if a part's own tests fail, go back to that plan; if each part passes and only the combination breaks, it is how they are connected.
 - When it passes, play it and choose to keep it, change more or reject it. For changes you can say where the problem is: choosing a plan adds a "Fix" task there, which is only done after you check and confirm it; choosing "How the parts connect" uses your notes the next time you combine.
 
 ```
+python orchestrator.py plan scenes --plan foe                                    # see what will be tested; add a .json file to replace it with yours
+python orchestrator.py plan scenes --plan foe --confirm                          # confirm the list
 python orchestrator.py run --plans stack,foe                                     # join these two; --plans main only checks the current game
 python orchestrator.py playtest change --note "Layer 4 shakes" --back stack      # keep it, and add a fix task to "stack"
 ```
