@@ -293,10 +293,11 @@ python orchestrator.py code                        # the AI keeps improving your
 - The code checks run in this order: import → startup (`BOOT_OK` must be printed) → all scripts compile → unit tests in `test/unit/` → scenario tests in `acceptance/` and `test/scenarios/` → screenshots listed in `shots.json`, plus your own checks in `extra_checks` (by default the structure check). A single Godot error message means it didn't pass.
 - `gates` uses the same rules. It runs in a temporary copy, so nothing is left in your game folder. If the game changes protected files during the checks, they are restored and it doesn't pass. The exit code is 0 only if everything passed. `gates --models real` uses the released models.
 - After it passes, play it. Keep it if you like it, then go on.
+- **Whether models or code come first depends on your game.** The tool has no rule about it. If the gameplay and sizes may still change a lot, trying things with blocks saves work. If you can only judge the fun once you see the look and the animations, or the models are simple, making models first is just as good. You can also do both at once.
 
 ### Play: only you can tell whether it's fun
 
-The checks can only confirm that nothing is broken. Play the block version as soon as it passes, so you don't make models for nothing.
+The checks can only confirm that nothing is broken. Whether it's fun is up to you. Released models show up as they are when you play; blocks stand in for the rest.
 
 Press “Play” on the “Overview” page, or use:
 
@@ -307,11 +308,12 @@ python orchestrator.py playtest change --note "jumps are too low"   # keep it, b
 python orchestrator.py playtest reject                      # discard this version
 ```
 
-- What opens is a temporary copy. Your branch isn't switched and your game folder isn't touched. You can also play versions you haven't kept yet, and other work can go on meanwhile. `--models placeholder` and `--models real` choose the block version or the one with real models.
+- What opens is a temporary copy. Your branch isn't switched and your game folder isn't touched. You can also play versions you haven't kept yet, and other work can go on meanwhile. `--models placeholder` uses blocks for everything, and `--models real` plays the assembled version with real models.
+- The code checks always use blocks. So when you see a real model while playing, nothing has checked yet whether it fits the game. “Assemble” does that. A model whose contract changed after its release is shown as a block.
 - **Keep** puts the AI's version into your game (the `auto/…` branch is added on top of your own), and everything after that builds on it. If your branch got other changes after the AI started, or there are uncommitted files, it stops and explains instead of forcing it. All other work has to be finished first.
 - **Keep, but change things** keeps it and then sorts your notes (see the next section). If you don't want them sorted, press “Don't sort, pass my words on as they are” (`--raw` in a command). Your words are added to `human-feedback.md` and go to the AI with the next “Write code”, but no program checks whether they were followed. Changes can only build on a version you kept. Otherwise the next run starts from your own branch and doesn't see this version.
 - **Discard** leaves your game as it was. The `auto/…` branch stays and isn't deleted.
-- If you make models or export without having played, you get a reminder and can go on anyway. To turn it off for one version, press “Don't remind me about this version”. For the whole project, untick “Remind me to play first” in “Settings” (`playtest_reminder` in the settings file).
+- “Overview” reminds you when there is a version you haven't played. Exporting without having played also gives a reminder, and you can go on anyway. Making models gives no reminder, and you don't have to play first. To turn it off for one version, press “Don't remind me about this version”. For the whole project, untick “Remind me to play first” in “Settings” (`playtest_reminder` in the settings file).
 - Errors printed by the game are saved in `workspace/playtest-<time>/REPORT.md`. The game is code written by an AI and runs with the same rights as you. The tool itself, the checks and the acceptance scenarios are compared before and after. You're warned about changes, but they aren't undone, because it could have been you.
 
 ### Turning your playtest notes into checks
@@ -354,7 +356,7 @@ When a game gets big and the AI does everything in one go, you often find out la
    - Write down your idea and let the AI split it into tasks (uses AI, 1–2 calls).
    - Import a `.md` or `.txt` you wrote and let the AI sort it (uses AI, 1–2 calls). The tool's own `plan.json` can be imported as it is, without AI.
    - Start from an empty one and fill it in yourself (no AI).
-2. **Check it, fix it, confirm it.** Every task needs all five of these:
+2. **Check it, fix it, confirm it.** Every code task needs all five of these (for model tasks, see [below](#putting-models-in-the-plan)):
 
    | Box | Meaning |
    |---|---|
@@ -371,7 +373,7 @@ When a game gets big and the AI does everything in one go, you often find out la
    - **Mostly fine, change what I wrote**: this version goes into your game, and the same task continues with your notes.
    - **Discard this version, start over**: your game stays as it was, and the task is redone with your notes.
    - For the last two, first write what's wrong. Neither starts until you press the button.
-5. **When everything is done**, release the models, assemble and export as usual. You can't assemble while a task is waiting for you to play it.
+5. **When everything is done**, release any models that aren't released yet, then assemble and export. You can't assemble while a task is waiting for you to play it.
 
 ```
 python orchestrator.py plan draft --idea "a crab fights sand fleas on a beach"   # the AI splits it into tasks (a draft)
@@ -383,6 +385,16 @@ python orchestrator.py plan next                            # do the next task (
 python orchestrator.py plan next --note "3 metres per second is fast enough"   # when stuck: say what to change and try again
 python orchestrator.py plan stop                            # put the plan on hold; plan resume follows it again
 ```
+
+#### Putting models in the plan
+
+You don't have to: models can be made under “① Models” at any time, whatever the plan says. To line them up with the gameplay, press “+ Add a model task” and use “Move up” and “Move down” to decide what comes first.
+
+- Fill in the model's name (such as `crab`) and what it should look like. The model doesn't have to exist yet.
+- **Later tasks wait until it's released**: when ticked, the plan stops here until the model is released. When not ticked, later tasks can go on at the same time.
+- Make the model the usual way. Once it has passed its checks, you've looked at it and released it, and the game is set to use it, the task is done automatically. Neither the AI nor the plan can declare it done.
+- If you withdraw the release or change the contract later, it's no longer done. A code task that has already started isn't affected: you can finish and keep it first.
+- List each model only once.
 
 **When it gets stuck, it stops instead of forcing its way.** It stops and says why when the rounds run out, when several rounds make no progress, or when the AI says you need to decide something. Doing it again as it is will most likely end the same way, so first write what to change, or make the task clearer or smaller. To try again with nothing changed, add `--again`. It carries on from where it stopped; add `--fresh` to start over. After a task has been sent back 3 times, it suggests that you stop and think again.
 

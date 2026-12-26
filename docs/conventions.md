@@ -427,6 +427,21 @@ func run(t) -> void:
 | `files` | 可以動的檔案，相對於遊戲資料夾。`systems/crab/` 是整個資料夾，可以用 `*`（例如 `data/*.json`），但不能寫成全部都能動。AI 本來就不能改的（`acceptance/`、`shots.json`…）不能列 |
 | `tests` | 要附的測試：`test/unit/test_名稱.gd` 或 `test/scenarios/名稱.gd`，AI 寫。也可以列你自己寫好的 `acceptance/名稱.gd` |
 
+做模型的任務多寫 `model`，不用寫 `files`、`tests`：
+
+```json
+{ "title": "螃蟹的模型", "model": "crab", "wait": true, "do": ["低面數的紅色螃蟹，大約 1 公尺寬", "動作：站著、橫著走、揮鉗子"] }
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `model` | 模型代號，也就是 `models/` 裡的資料夾名稱。還沒建立也可以先寫；同一個模型只能排一次 |
+| `wait` | `true`（沒寫也是）：排在後面的任務要等它發布才開始。`false`：可以同時做 |
+| `do` | 要做成什麼樣，不能空。建立模型時照它寫規格 |
+| `dont`、`done` | 可以不寫。`done` 是你看模型時要確認的，程式不會檢查 |
+
+它算不算完成由程式看：已經發布、發布檔沒被改過、接合規格沒再改過，而且列在 `uses_models`。
+
 改了 `do`、`dont`、`files`、`done`、`tests` 就算不同的任務，之前做到一半的不算；只改 `title` 沒關係。進度記在 `workspace/plan-progress.json`，不要手動改。
 
 ## 鏡頭清單（shots.json）

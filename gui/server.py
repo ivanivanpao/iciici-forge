@@ -274,9 +274,9 @@ def stage_state(O, kind):
 def playtest_state(O):
     """試玩：最近通過的那一版玩過沒、你決定了什麼、還沒送出的意見、該不該提醒"""
     try:
-        return {'now': O.play_state(), 'feedback': O.feedback_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_model': O.play_note(), 'before_export': O.play_note('run')}
+        return {'now': O.play_state(), 'feedback': O.feedback_state(), 'draft': O.read(O.play_draft()), 'remind': bool(O.CFG.get('playtest_reminder', True)), 'before_export': O.play_note()}
     except Exception as e:                       # 紀錄檔壞掉也不讓整頁壞掉
-        return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_model': '', 'before_export': '', 'error': str(e)}
+        return {'now': None, 'feedback': None, 'draft': '', 'remind': False, 'before_export': '', 'error': str(e)}
 
 
 def plan_state(O, alive):

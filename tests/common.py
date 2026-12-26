@@ -3,7 +3,7 @@
   - 副本在系統暫存區，不會動到你真正的專案和遊戲。全部通過就刪掉；有失敗就保留並印出位置，方便查原因
   - 用「假的 claude」（fake_claude.py）代替真的 Claude：不呼叫 AI、不消耗訂閱額度
 """
-import json, os, re, shutil, stat, subprocess, sys, tempfile, time
+import hashlib, json, os, re, shutil, stat, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
@@ -121,6 +121,25 @@ def add_model(name, spec, py=None, md='# 模型', project=None):
     (d / 'spec.json').write_text(spec, 'utf-8'); (d / 'spec.md').write_text(md, 'utf-8'); (d / 'checklist.md').write_text('# 清單', 'utf-8')
     if py:
         (d / 'build_model.py').write_text(py, 'utf-8')
+    return d
+
+
+def tiny_glb():
+    """最小的 .glb：一個三角形，Godot 讀得進去"""
+    b = struct.pack('<9f3H2x', 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 2)
+    j = json.dumps({'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': 'Tri'}], 'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'indices': 1}]}],
+                    'buffers': [{'byteLength': len(b)}], 'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 36}, {'buffer': 0, 'byteOffset': 36, 'byteLength': 6}],
+                    'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [1, 1, 0]}, {'bufferView': 1, 'componentType': 5123, 'count': 3, 'type': 'SCALAR'}]}).encode()
+    j += b' ' * (-len(j) % 4)
+    return struct.pack('<4sII', b'glTF', 2, 28 + len(j) + len(b)) + struct.pack('<I4s', len(j), b'JSON') + j + struct.pack('<I4s', len(b), b'BIN\0') + b
+
+
+def put_release(name, **info):
+    """直接放一份發布好的模型，不跑做模型的流程，所以不用 Blender、也不用 AI。測的是發布之後的事"""
+    d = PJ / 'models' / '_released' / name; d.mkdir(parents=True, exist_ok=True)
+    (d / 'model.glb').write_bytes(tiny_glb())
+    shutil.copyfile(PJ / 'models' / name / 'spec.json', d / 'spec.json')
+    (d / 'release.json').write_text(json.dumps({'version': 1, 'sha256': hashlib.sha256(tiny_glb()).hexdigest(), **info}), 'utf-8')
     return d
 
 

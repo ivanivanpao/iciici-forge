@@ -27,7 +27,7 @@ It is a tool for making games, not a game.
 - **Adds sounds**: let the tool make short sound effects, or add your own files with their source and license.
 - **Exports**: makes a Windows `.exe`, together with a list of asset sources and licenses.
 
-The code is written with blocks first. The real models take their place once they are released:
+Make the models first, write the code first, or do both at once. Blocks stand in for models that aren't ready yet:
 
 | While writing code: blocks | After assembly: real models |
 |---|---|
@@ -55,7 +55,7 @@ flowchart TD
     class A,MR,CR,P you
 ```
 
-The green steps are yours. The tool and the AI do the rest. Models and code can be made in either order.
+The green steps are yours. The tool and the AI do the rest. ① and ② are only labels: models and code can be made in either order.
 
 Three rules never change:
 

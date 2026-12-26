@@ -426,6 +426,21 @@ How to use it is in [usage.md](usage.md#the-plan-split-a-big-game-into-small-tas
 | `files` | Files it may touch, relative to the game folder. `systems/crab/` is a whole folder, and `*` works (such as `data/*.json`), but not for allowing everything. Files the AI can never change (`acceptance/`, `shots.json`…) can't be listed |
 | `tests` | Tests to include: `test/unit/test_name.gd` or `test/scenarios/name.gd`, written by the AI. You can also list an `acceptance/name.gd` you already wrote |
 
+A model task has `model` instead of `files` and `tests`:
+
+```json
+{ "title": "The crab model", "model": "crab", "wait": true, "do": ["A low-poly red crab, about 1 metre wide", "Animations: idle, walk sideways, swing a claw"] }
+```
+
+| Field | Meaning |
+|---|---|
+| `model` | The model's name, which is its folder in `models/`. It doesn't have to exist yet. Each model can be listed only once |
+| `wait` | `true` (also when left out): later tasks wait until it's released. `false`: they can go on at the same time |
+| `do` | What it should look like, can't be empty. Use it to write the model's spec |
+| `dont`, `done` | Optional. `done` is what you want to look at yourself; no program checks it |
+
+A program decides whether it's done: the model is released, the released file and the contract haven't changed since, and it's listed in `uses_models`.
+
 Changing `do`, `dont`, `files`, `done` or `tests` makes it a different task, so half-finished work on it no longer counts. Changing only `title` is fine. Progress is kept in `workspace/plan-progress.json`; don't edit it by hand.
 
 ## Screenshot list (shots.json)

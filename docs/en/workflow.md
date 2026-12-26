@@ -23,6 +23,8 @@ We also learned one thing the hard way: **an automatic check can't tell that an 
 
 ## The full flowchart
 
+Stages one and two have no fixed order. Do either first, or both at once, whatever suits your game. Only stage three needs both to be ready.
+
 **[You]** is something you do. **[Tool]** is done automatically without AI. **[AI]** is a call to Claude. All paths are inside the current project's folder, `projects/<project>/`.
 
 ```
@@ -79,7 +81,8 @@ We also learned one thing the hard way: **an automatic check can't tell that an 
 ╚══════════════════════════════════════════════════════════════════
   │
   ▼
-[You] Play the block version. If you like it, keep it (it is merged into your branch). Release all models and sounds in use
+[You] Play it (released models are real, blocks stand in for the rest). If you like it, keep it (it is merged into your branch).
+      Release all models and sounds in use
   │   Notes → [AI] turns them into draft checks → [Tool] tries them on the version you just played
   │         → [You] confirm them one by one → [Tool] adds them to the acceptance checks → stage two again
   │
@@ -124,6 +127,8 @@ For a big game, stage two can be done one small task at a time (optional, see [u
 │    ▼ Keep
 └──Do the next task if there is one. When all are done, go on to stage three
 ```
+
+Making a model can also be a task in the plan, early or late. Do it as in stage one; it's done once you release it. You choose whether later tasks wait for it.
 
 Why the AI doesn't do everything in one go: only you can tell whether it's fun. If something early on is wrong, everything built on it has to be redone. With one new thing at a time, you notice right away.
 

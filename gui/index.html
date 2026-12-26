@@ -302,7 +302,7 @@ audio{height:36px;max-width:100%}
 .task-in dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 16px;margin:12px 0 0}.task-in dt{color:var(--muted);font-size:13.5px}.task-in dd{margin:0}.task-in ul{margin:0;padding-left:18px}
 .pl-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 18px;margin-top:12px}
 .pl-f label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13.5px}.pl-f label.wide{grid-column:1/-1}.pl-f small{font-weight:400;color:var(--muted);font-size:13px}
-.pl-f :is(textarea,input),#pl-idea,#pl-note{width:100%;resize:vertical;line-height:1.6}
+.pl-f :is(textarea,input:not([type=checkbox])),#pl-idea,#pl-note{width:100%;resize:vertical;line-height:1.6}
 @media (max-width:560px){.task-in dl{grid-template-columns:minmax(0,1fr);gap:2px}.task-in dd{margin-bottom:8px}.pl-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* 報告內文（Markdown）與截圖 */
@@ -473,7 +473,7 @@ addEventListener('keydown', e => {
 <main>
   <!-- 總覽 -->
   <section id="overview" class="on">
-    <div class="page-head"><h2>總覽</h2><p>模型和程式可以分開做，誰先都可以：寫程式時模型用方塊代替。兩邊各自過關之後才組合，最後由你親自玩。</p></div>
+    <div class="page-head"><h2>總覽</h2><p>先做模型、先寫程式，或兩邊一起做都可以，看你的遊戲決定。還沒做好的模型用方塊代替。兩邊各自過關之後才組合，最後由你親自玩。</p></div>
     <div id="ov-error"></div>
     <div id="ov-body" hidden>
       <div class="map-bar" role="group" aria-label="地圖的樣子"><button id="map-flat" onclick="setMap(false)">平面</button><button id="map-3d" onclick="setMap(true)">3D 模型</button></div>
@@ -520,7 +520,7 @@ addEventListener('keydown', e => {
 
   <!-- 開發計畫 -->
   <section id="plan">
-    <div class="page-head"><h2>開發計畫</h2><p>把大遊戲拆成一個個小任務，一次只做一個：AI 寫、程式檢查，你玩過說可以，才做下一個。這樣哪裡不對，馬上就知道。</p></div>
+    <div class="page-head"><h2>開發計畫</h2><p>把大遊戲拆成一個個小任務，一次只做一個：AI 寫、程式檢查，你玩過說可以，才做下一個。這樣哪裡不對，馬上就知道。做模型也可以排進來，先做模型還是先做玩法由你決定。</p></div>
     <div id="pl-top"></div>
     <div id="pl-play"></div>
     <div id="pl-list"></div>
@@ -549,7 +549,7 @@ addEventListener('keydown', e => {
 
   <!-- 寫程式 -->
   <section id="code">
-    <div class="page-head"><h2>② 程式</h2><p>AI 改你的 Godot 遊戲，模型用照接合規格產生的粉紅色方塊代替，所以<b>不用等模型做好</b>。檢查開機、編譯、單元測試、情境測試、截圖和架構，通過再由 AI 審查。</p></div>
+    <div class="page-head"><h2>② 程式</h2><p>AI 改你的 Godot 遊戲，檢查時模型用照接合規格產生的粉紅色方塊代替，所以<b>不用等模型做好</b>；已經發布的模型，試玩時看得到真的。檢查開機、編譯、單元測試、情境測試、截圖和架構，通過再由 AI 審查。</p></div>
     <div id="c-status"></div>
     <div class="card">
       <div class="card-head"><h2>執行</h2></div>
@@ -945,7 +945,7 @@ function nextSteps(o) {
   }
   const pt = o.playtest, v = pt.now, plan = planStep(o), on = o.plan.on;             // on：照計畫做，那一行就說完了，不用再提醒試玩和寫程式
   if (plan) s.push(plan);
-  if (on) {} else if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `${T`<b>還沒試玩</b>：${v.kind === 'code' ? T('方塊版通過檢查了，先玩玩看，再做模型比較不會白做') : T('真模型版通過檢查了，玩玩看')}`} <button class="b p" onclick="cmd({cmd:'play'})">${T('試玩')}</button> <button class="b" onclick="verdict('skip')">${T('這一版不用提醒')}</button>`]);
+  if (on) {} else if (v && pt.remind && !v.played && !v.verdict) s.push(['warn', `${T`<b>還沒試玩</b>：${v.kind === 'code' ? T('有一版通過程式檢查了，玩玩看') : T('真模型版通過檢查了，玩玩看')}`} <button class="b p" onclick="cmd({cmd:'play'})">${T('試玩')}</button> <button class="b" onclick="verdict('skip')">${T('這一版不用提醒')}</button>`]);
   else if (v && v.played && !v.verdict) s.push(['', T('玩過了 → 在下面的「試玩」選擇要不要收下這一版。')]);
   const wait = (o.sounds && o.sounds.list || []).filter(x => x.state !== 'released').map(x => esc(x.name));
   if (wait.length) s.push(['', T`還沒發布的音效：${wait.join(T('、'))} → 到「音效」處理。寫程式不用等，組合之前要發布。`]);
@@ -1259,14 +1259,14 @@ async function runQueue() {
   if (!Q_ORDER.length) return alert(T('先勾選要做的模型'));
   const dry = $('q-dry').checked, set = (await api('/api/config')).model_max_rounds, max = Number($('q-rounds').value) || set;
   const rounds = Q_ORDER.reduce((a, n) => a + (OV.models.find(m => m.name === n).source === 'manual' ? 1 : max), 0);
-  if (!dry && !confirm(playHint('before_model') + T`要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
+  if (!dry && !confirm(T`要真的呼叫 Claude 排隊做 ${Q_ORDER.length} 個模型嗎？\n順序：${Q_ORDER.join(' → ')}\n最多共 ${rounds} 輪，每輪約呼叫 2 次，會花用量。`)) return;
   await cmd({cmd: 'model', names: Q_ORDER, rounds: $('q-rounds').value, dry}); loadOverview();
 }
 async function removeQueued(name) { try { await api('/api/queue/remove', {name}); } catch (e) { alert(e.message); } loadOverview(); }
 
 async function runModel() {
   const dry = $('m-dry').checked, manual = !$('m-rounds');
-  if (!dry && !confirm(playHint('before_model') + (manual ? T`要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : T`要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`))) return;
+  if (!dry && !confirm((manual ? T`要檢查 ${CUR_MODEL} 嗎？通過客觀檢查後會呼叫 Claude 一次看截圖，會花用量。` : T`要真的呼叫 Claude 做模型 ${CUR_MODEL} 嗎？每一輪約呼叫 2 次，會花用量。`))) return;
   await cmd({cmd: 'model', name: CUR_MODEL, rounds: manual ? '' : $('m-rounds').value, dry});
 }
 async function openLab() {
@@ -1493,7 +1493,7 @@ function renderPlay() {
   const pt = OV.playtest, v = pt.now, ta = $('pt-text'), key = OV.project + '/' + (v ? v.id : '');
   $('pt-card').hidden = !v;
   if (!v) return;
-  $('pt-now').innerHTML = `<span class="tag">${v.kind === 'code' ? T('方塊版') : T('真模型版')}</span> ${v.played ? `<span class="tag ok">${T('玩過了')}</span>` : `<span class="tag warn">${T('還沒試玩')}</span>`}
+  $('pt-now').innerHTML = `<span class="tag">${v.kind !== 'code' ? T('真模型版') : v.real.length ? T`真模型：${v.real.map(esc).join(T('、'))}；還沒發布的用方塊` : T('方塊版')}</span> ${v.played ? `<span class="tag ok">${T('玩過了')}</span>` : `<span class="tag warn">${T('還沒試玩')}</span>`}
     ${v.merged ? `<span class="tag ok">${T('已收下')}</span>` : ''} ${v.verdict ? esc({good: T('你選了：好玩'), change: T('你選了：收下但要改'), reject: T('你選了：不要'), skip: T('你選了：這一版不用提醒')}[v.verdict]) : ''}
     ${v.errors.length ? `<div class="notice bad">${T`上次試玩時遊戲印出錯誤：<br>${v.errors.slice(0, 5).map(esc).join('<br>')}`}</div>` : ''}`;
   if (draftFor !== key) { ta.value = pt.draft; draftFor = key; }       // 同一版就不動輸入框，免得蓋掉你正在打的字
@@ -1515,10 +1515,12 @@ function renderPlay() {
 let PL = {key: '', edit: false, dirty: false, plan: null, base: '', open: new Set(), n: 0}, ideaTimer = 0;
 const PL_FIELDS = [['do', T('要做的事'), T('一行一件事')], ['dont', T('不做什麼'), T('AI 容易順手多做的，寫在這裡')], ['done', T('怎樣算完成'), T('一行一條，寫成檢查得出來的句子，最好有數字')],
   ['files', T('可以動哪些檔案'), T('其他檔案會被程式擋下。整個資料夾寫 systems/crab/，單一檔案寫 main.gd')], ['tests', T('要附的測試'), T('AI 會寫，你只要取檔名，例如 test/unit/test_crab.gd。完成之後每次都會重跑，確認沒有被改壞')]];
-const PL_TAG = {accepted: 'ok', ready: 'warn', redo: 'warn', stuck: 'bad', broken: 'bad', running: 'live'};
+const PL_MODEL = [['do', T('要做成什麼樣'), T('一行一件事：外觀、大小、要哪些動作。建立模型時照這裡寫規格')], ['dont', T('不做什麼'), T('可以不寫')], ['done', T('你看模型時要確認的'), T('可以不寫。通過檢查、你看過並發布，這個任務就自動完成')]];      // 做模型的任務只有這幾欄
+const PL_TAG = {accepted: 'ok', model: 'warn', ready: 'warn', redo: 'warn', stuck: 'bad', broken: 'bad', running: 'live'};
 const planBusy = v => !!v.last && v.last.state === 'running';
 const planPlay = o => o.plan.on && (o.plan.play || !!o.playtest.feedback && o.playtest.feedback.state === 'draft');      // 試玩和確認條件的卡片放在「開發計畫」，不放總覽
 const planTasks = p => p.stages.flatMap(s => s.tasks);
+const isModel = t => t.model != null;
 const blankTask = () => ({id: '', _k: 'new' + ++PL.n, title: '', do: [], dont: [], files: [], done: [], tests: []});
 function planCopy(p) { const c = JSON.parse(JSON.stringify(p)); planTasks(c).forEach(t => t._k = t.id); return c; }
 function planStep(o) {            // 總覽「下一步」的那一行
@@ -1529,7 +1531,7 @@ function planStep(o) {            // 總覽「下一步」的那一行
   if (!v.current) return ['ok', T('開發計畫的任務都完成了。')];
   const t = v.tasks[v.current], name = `<b>${esc(t.title)}</b>`;
   return {todo: ['', T`輪到第 ${t.n} 個任務：${name}`], running: ['', T`AI 正在做第 ${t.n} 個任務：${name}`], broken: ['warn', T`第 ${t.n} 個任務做到一半中斷了：${name}`], ready: ['warn', T`第 ${t.n} 個任務做好了，等你試玩：${name}`],
-    redo: ['', T`你退回了第 ${t.n} 個任務，還沒重做：${name}`], stuck: ['warn', T`第 ${t.n} 個任務卡住了，要你決定怎麼辦：${name}`]}[t.state].map((x, i) => i ? x + go('', T('到「開發計畫」')) : x);
+    redo: ['', T`你退回了第 ${t.n} 個任務，還沒重做：${name}`], stuck: ['warn', T`第 ${t.n} 個任務卡住了，要你決定怎麼辦：${name}`], model: ['', T`輪到第 ${t.n} 個任務，要做模型：${name}`]}[t.state].map((x, i) => i ? x + go('', T('到「開發計畫」')) : x);
 }
 function planWays(v) {
   return `<div class="pl-ways">
@@ -1543,6 +1545,10 @@ function planWays(v) {
 function planNow(v) {
   if (!v.current) return `<div class="card"><h2>${T`${v.total} 個任務都完成了`}</h2><p class="help">${T('接下來把真的模型放進遊戲一起檢查。還想加東西的話，按下面的「改計畫」加新任務。')}</p><button class="b p" onclick="goTab('combine')">${T('到「③ 組合」')}</button></div>`;
   const t = v.tasks[v.current], full = planTasks(v.plan).find(x => x.id === v.current), s = t.state;
+  if (s === 'model') return `<div class="card"><div class="card-head"><h2>${T`現在：第 ${t.n} 個，共 ${v.total} 個`}</h2><span class="tag warn">${esc(t.text)}</span></div>
+    <h3 style="font-size:20px;margin:0 0 6px">${esc(full.title)}</h3><ul style="margin:0 0 12px;padding-left:20px">${full.do.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <p>${T`還差：${esc(t.why)}`}</p><p class="help">${T('做模型照平常的方式：在「① 模型」建立、做到通過、開檢視器看過再發布。發布了，這個任務就自動完成。')}</p>
+    <div class="row"><button class="b p" data-m="${esc(t.model)}" onclick="planModel(this.dataset.m)">${T('到「① 模型」')}</button>${t.wait && v.done < v.total - 1 ? `<button class="b" onclick="planNoWait('${v.current}')">${T('不等它，先做後面的')}</button>` : ''}</div></div>`;
   const at = {todo: ['on'], redo: ['on'], running: ['on'], broken: ['bad'], stuck: ['done', 'bad'], ready: ['done', 'done', 'warn']}[s];
   const steps = [T('AI 寫程式'), T('程式檢查'), T('你試玩'), T('你收下，完成')].map((x, i) => `<li class="${at[i] || ''}">${x}</li>`).join('');
   const rounds = `<label>${T('最多')} <input type="number" id="pl-rounds" min="1" max="50" placeholder="${T('設定值')}"> ${T('輪')}</label>`;
@@ -1562,14 +1568,16 @@ function planNow(v) {
     ${t.question && s === 'ready' ? `<div class="notice">${T`這是「${esc(t.stage)}」的最後一個任務。玩完想一想：${esc(t.question)}`}</div>` : ''}</div>`;
 }
 function planRow(t, v, editing) {
-  const x = v.tasks[t.id] || {state: 'todo', text: T('還沒做')}, lock = x.state === 'accepted', bad = editing && t.id && !PL.dirty ? v.problems.filter(p => p[0] === t.id).map(p => p[1]) : [], note = editing ? v.notes.filter(p => p[0] === t.id).map(p => p[1]) : [];
+  const x = v.tasks[t.id] || {state: 'todo', text: T('還沒做')}, model = isModel(t), F = model ? PL_MODEL : PL_FIELDS, lock = x.state === 'accepted' && !model, bad = editing && t.id && !PL.dirty ? v.problems.filter(p => p[0] === t.id).map(p => p[1]) : [], note = editing ? v.notes.filter(p => p[0] === t.id).map(p => p[1]) : [];
   const n = planTasks(PL.plan).indexOf(t) + 1, k = esc(t._k);
-  const ro = `<dl>${PL_FIELDS.map(([f, l]) => `<dt>${l}</dt><dd><ul>${t[f].map(i => `<li>${esc(i)}</li>`).join('')}</ul></dd>`).join('')}</dl>${lock && editing ? `<p class="help" style="margin:10px 0 0">${T('已經完成，不能改。想改這個功能，加一個新任務。')}</p>` : ''}`;
+  const ro = `<dl>${model ? `<dt>${T('模型代號')}</dt><dd>${esc(t.model)}</dd><dt>${T('順序')}</dt><dd>${t.wait ? T('後面的任務要等它發布才開始') : T('後面的任務不用等它，可以同時做')}</dd>` : ''}${F.filter(([f]) => !model || t[f].length).map(([f, l]) => `<dt>${l}</dt><dd><ul>${t[f].map(i => `<li>${esc(i)}</li>`).join('')}</ul></dd>`).join('')}</dl>${lock && editing ? `<p class="help" style="margin:10px 0 0">${T('已經完成，不能改。想改這個功能，加一個新任務。')}</p>` : ''}`;
   const ed = `<div class="pl-f"><label class="wide">${T('任務名稱')}<input type="text" maxlength="200" data-k="${k}" data-f="title" value="${esc(t.title)}" oninput="planType(this)"></label>
-    ${PL_FIELDS.map(([f, l, h]) => `<label>${l}<small>${h}</small><textarea rows="${Math.min(12, Math.max(3, t[f].length + 1))}" data-k="${k}" data-f="${f}" oninput="planType(this)">${esc(t[f].join('\n'))}</textarea></label>`).join('')}</div>
+    ${model ? `<label>${T('模型代號')}<small>${T('「① 模型」裡的名稱，英文，例如 crab。還沒建立也可以先寫')}</small><input type="text" maxlength="60" data-k="${k}" data-f="model" value="${esc(t.model)}" oninput="planType(this)"></label>
+      <label>${T('順序')}<small>${T('不勾的話，可以一邊做模型、一邊做後面的任務，還沒發布前用方塊代替')}</small><span class="row"><input type="checkbox" data-k="${k}" data-f="wait" ${t.wait ? 'checked' : ''} onchange="planType(this)"> ${T('後面的任務要等它發布才開始')}</span></label>` : ''}
+    ${F.map(([f, l, h]) => `<label>${l}<small>${h}</small><textarea rows="${Math.min(12, Math.max(3, t[f].length + 1))}" data-k="${k}" data-f="${f}" oninput="planType(this)">${esc(t[f].join('\n'))}</textarea></label>`).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="b" data-k="${k}" onclick="planMove(this.dataset.k, -1)">${T('往前移')}</button><button class="b" data-k="${k}" onclick="planMove(this.dataset.k, 1)">${T('往後移')}</button><button class="b d" data-k="${k}" onclick="planDrop(this.dataset.k)">${T('刪除')}</button></div>`;
   return `<details class="task ${!editing && t.id === v.current ? 'now' : ''}" data-k="${k}" ${PL.open.has(t._k) ? 'open' : ''} ontoggle="PL.open[this.open ? 'add' : 'delete'](this.dataset.k)">
-    <summary><span class="muted">${n}</span><b>${esc(t.title) || T('（還沒取名）')}</b>${bad.length ? `<span class="tag warn">${T('要處理')}</span>` : ''}${editing && !lock ? '' : `<span class="tag ${PL_TAG[x.state] || ''}">${esc(x.text)}</span>`}</summary>
+    <summary><span class="muted">${n}</span><b>${esc(t.title) || T('（還沒取名）')}</b>${model ? `<span class="tag">${T('做模型')}</span>` : ''}${bad.length ? `<span class="tag warn">${T('要處理')}</span>` : ''}${editing && !lock ? '' : `<span class="tag ${PL_TAG[x.state] || ''}">${esc(x.text)}</span>`}</summary>
     <div class="task-in">${bad.length ? `<div class="notice">${bad.map(esc).join('<br>')}</div>` : ''}${note.length ? `<div class="notice">${note.map(esc).join('<br>')}</div>` : ''}${editing && !lock ? ed : ro}</div></details>`;
 }
 function planList(v, editing) {
@@ -1579,7 +1587,7 @@ function planList(v, editing) {
   const stages = p.stages.map((s, i) => `<div class="pl-stage">${editing ? `<div class="pl-f"><label>${T('段落名稱')}<input type="text" maxlength="200" data-s="${i}" data-f="title" value="${esc(s.title)}" oninput="planType(this)"></label><label>${T('這一段玩完，要回答什麼問題')}<input type="text" maxlength="1000" data-s="${i}" data-f="question" value="${esc(s.question)}" placeholder="${T('例如：橫著走好玩嗎？')}" oninput="planType(this)"></label></div>`
     : `<h3>${esc(s.title)}</h3>${s.question ? `<div class="help" style="margin:0">${T`玩完要回答：${esc(s.question)}`}</div>` : ''}`}
     ${s.tasks.map(t => planRow(t, v, editing)).join('')}
-    ${editing ? `<div class="row" style="margin-top:8px"><button class="b" onclick="planAdd(${i})">${T('＋ 加一個任務')}</button>${s.tasks.length ? '' : `<button class="b d" onclick="planDropStage(${i})">${T('刪除這一段')}</button>`}</div>` : ''}</div>`).join('');
+    ${editing ? `<div class="row" style="margin-top:8px"><button class="b" onclick="planAdd(${i})">${T('＋ 加一個任務')}</button><button class="b" onclick="planAdd(${i}, true)">${T('＋ 加一個做模型的任務')}</button>${s.tasks.length ? '' : `<button class="b d" onclick="planDropStage(${i})">${T('刪除這一段')}</button>`}</div>` : ''}</div>`).join('');
   const head = editing ? `<div class="card-head"><h2>${T('計畫的內容')}</h2><span class="muted">${T('點任務可以打開來改')}</span></div>`
     : `<div class="card-head"><h2>${esc(p.title)}</h2><span class="tag">${T`${v.done}／${v.total} 個完成`}</span><span class="spacer"></span>${v.tasks[v.current] && v.tasks[v.current].state === 'running' ? '' : `<button class="b" onclick="planEdit()">${T('改計畫')}</button>`}<button class="b" onclick="planSwitch('stop')">${T('先不照計畫做')}</button></div>`;
   return `<div class="card">${head}${top}${stages}${editing ? `<div class="pl-stage"><button class="b" onclick="planAddStage()">${T('＋ 加一段')}</button> <button class="b" onclick="planSave()">${T('先存檔')}</button></div>` : ''}</div>`;
@@ -1592,7 +1600,7 @@ function planTop(v, editing) {
   if (!editing) return planNow(v);
   const bad = PL.dirty ? [] : v.problems, names = Object.fromEntries(planTasks(PL.plan).map((t, i) => [t.id, T`第 ${i + 1} 個「${t.title}」：`]));
   return `${failed}<div class="card"><div class="card-head"><h2>${v.confirmed && !PL.dirty ? T('改計畫') : v.was ? T('計畫改過，還沒確認') : T('這是草稿，還沒確認')}</h2><span id="pl-dirty" class="tag warn" ${PL.dirty ? '' : 'hidden'}>${T('有還沒存的修改')}</span></div>
-    <p class="help">${T('看看每個任務對不對、順序對不對，再按「確認計畫」。確認之後就一個一個照著做，AI 不能改計畫和完成標準；你隨時可以回來改，改完要再確認一次。確認之前不會開始做。')}</p>
+    <p class="help">${T('看看每個任務對不對、順序對不對，再按「確認計畫」。先做模型還是先做玩法，用「往前移」「往後移」排。確認之後就一個一個照著做，AI 不能改計畫和完成標準；你隨時可以回來改，改完要再確認一次。確認之前不會開始做。')}</p>
     ${v.last && v.last.aside ? `<div class="notice">${T`AI 整理的時候你也在改，所以沒有蓋掉你的。它整理的那一份在 ${esc(v.last.aside)}，要用的話從下面匯入。`}</div>` : ''}
     ${PL.plan.questions.length ? `<div class="notice"><b>${T('AI 有不確定的地方，先照它的猜測寫了')}</b><ul style="margin:4px 0;padding-left:20px">${PL.plan.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul>${T('不對的話，直接改下面的任務。')} <button class="b" onclick="PL.plan.questions = []; planTouch(true)">${T('都看過了')}</button></div>` : ''}
     ${bad.length ? `<div class="notice"><b>${T`還有 ${bad.length} 個地方要處理，才能確認`}</b><ul style="margin:4px 0;padding-left:20px">${bad.slice(0, 30).map(([i, x]) => `<li>${esc((names[i] || '') + x)}</li>`).join('')}</ul></div>` : ''}
@@ -1617,18 +1625,20 @@ function renderPlan(force) {
 function planTouch(redraw) { PL.dirty = true; if (redraw) renderPlan(true); else if ($('pl-dirty')) $('pl-dirty').hidden = false; }
 function planType(el) {
   const {k, s, f} = el.dataset, to = k ? planTasks(PL.plan).find(t => t._k === k) : s ? PL.plan.stages[s] : PL.plan;
-  to[f] = el.tagName === 'TEXTAREA' ? el.value.split('\n') : el.value;
+  to[f] = el.type === 'checkbox' ? el.checked : el.tagName === 'TEXTAREA' ? el.value.split('\n') : el.value;
   if (k && f === 'title') el.closest('.task').querySelector('summary b').textContent = el.value || T('（還沒取名）');
   planTouch();
 }
 function planEdit(id) { PL.edit = true; if (id) PL.open.add(id); renderPlan(true); const el = id && document.querySelector(`.task[data-k="${id}"]`); if (el) el.scrollIntoView({block: 'start'}); }
+function planModel(name) { if (OV.models.some(m => m.name === name)) pickModel(name); goTab('models'); if (!OV.models.some(m => m.name === name)) { openNewModel(); $('n-name').value = name; $('n-uses').checked = true; } }
+function planNoWait(id) { planTasks(PL.plan).find(t => t.id === id).wait = false; PL.edit = true; planTouch(true); $('pl-top').scrollIntoView({block: 'start'}); }
 function planBlank() { const t = blankTask(); PL.plan = {title: '', goal: '', questions: [], stages: [{title: T('第一段'), question: '', tasks: [t]}]}; PL.open.add(t._k); planTouch(true); }
-function planAdd(i) { const t = blankTask(); PL.plan.stages[i].tasks.push(t); PL.open.add(t._k); planTouch(true); }
+function planAdd(i, model) { const t = blankTask(); if (model) Object.assign(t, {model: '', wait: true}); PL.plan.stages[i].tasks.push(t); PL.open.add(t._k); planTouch(true); }
 function planAddStage() { PL.plan.stages.push({title: '', question: '', tasks: []}); planAdd(PL.plan.stages.length - 1); }
 function planDropStage(i) { PL.plan.stages.splice(i, 1); planTouch(true); }
 function planAt(k) { const st = PL.plan.stages; for (let s = 0; s < st.length; s++) { const i = st[s].tasks.findIndex(t => t._k === k); if (i >= 0) return [st, s, i]; } }
 function planMove(k, by) {
-  const [st, s, i] = planAt(k), to = i + by, t = st[s].tasks[i], done = x => x && (OV.plan.tasks[x.id] || {}).state === 'accepted';
+  const [st, s, i] = planAt(k), to = i + by, t = st[s].tasks[i], done = x => x && !isModel(x) && (OV.plan.tasks[x.id] || {}).state === 'accepted';
   if (to >= 0 && to < st[s].tasks.length) { if (done(st[s].tasks[to])) return alert(T('不能排到已經完成的任務前面')); st[s].tasks.splice(i, 1); st[s].tasks.splice(to, 0, t); }
   else { const next = st[s + by]; if (!next || by < 0 && done(next.tasks.at(-1))) return; st[s].tasks.splice(i, 1); by < 0 ? next.tasks.push(t) : next.tasks.unshift(t); }
   planTouch(true);
@@ -2016,7 +2026,7 @@ const FIELDS = [
   ['uses_models', T('遊戲用到的模型'), 'uses', T('勾選的模型要有填好的接合規格才能寫程式，都發布了才能組合')],
   ['extra_checks', T('自訂檢查指令'), 'list', T('一行一個指令，在遊戲資料夾執行，回傳 0 才算通過')],
   ['#', T('通知與提醒')],
-  ['playtest_reminder', T('提醒我先試玩'), 'bool', T('方塊版通過後還沒玩過，做模型前提醒一聲；只提醒，不會擋下')],
+  ['playtest_reminder', T('提醒我先試玩'), 'bool', T('有通過檢查、你還沒玩過的版本時，在總覽和匯出前提醒一聲；只提醒，不會擋下')],
   ['notify_windows', T('做完或卡住時跳 Windows 通知'), 'bool', T('模型、寫程式、組合、排隊做完時通知一次；乾跑不通知')],
   ['#', T('截圖')],
   ['viewport', T('遊戲截圖尺寸'), 'text', T('例如 1280x720')], ['model_viewport', T('模型截圖尺寸'), 'text'],
