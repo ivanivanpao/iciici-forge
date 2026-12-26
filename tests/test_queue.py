@@ -41,7 +41,7 @@ mcl = PJ / 'checks' / 'model-checklist.md'; before = mcl.read_bytes(); clear_cal
 p = start('model', 'q1', 'badq', 'q3', '--rounds', '1', scenario='queue_slow')
 hit = wait_for(lambda: mcl.read_bytes() != before, 120)
 rc2, out2 = orch('model', 'q3', '--dry-run')
-check('S4 排隊途中從終端機啟動別的工作 → 被擋', hit and rc2 == 4 and 'q1 badq q3' in out2, (hit, rc2, out2))
+check('S4 排隊途中從終端機啟動別的工作 → 被擋', hit and rc2 == 4 and 'q1、badq、q3' in out2, (hit, rc2, out2))
 kill(p); p.communicate()
 rc, out = orch('add-check', '停止之後的下一個工作')
 q, ws = queue()
