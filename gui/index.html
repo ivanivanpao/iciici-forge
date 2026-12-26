@@ -251,7 +251,7 @@ kbd{font:inherit;font-size:.9em;padding:1px 7px;border:1px solid var(--line-stro
 .mcard-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .mname{font-weight:700;font-size:16px;margin-right:auto;overflow-wrap:anywhere}
 .mrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
-.mrow .k{color:var(--muted);width:34px;flex:none;font-size:13px}
+.mrow .k{color:var(--muted);min-width:34px;flex:none;font-size:13px}:root:not(:lang(zh)) .mrow .k{min-width:50px}
 /* 模型的縮圖：最近一次製作的截圖；還沒有就畫一個線框方塊 */
 .thumb{display:grid;place-items:center;height:166px;margin-bottom:5px;border-bottom:1px solid var(--line);background:var(--code) center/cover no-repeat;color:var(--line-strong)}
 .thumb svg{width:58px;height:58px;stroke-width:.9}

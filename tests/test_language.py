@@ -136,10 +136,11 @@ idx.write_text(idx.read_text('utf-8').replace('</body>', '''<pre id="probe"></pr
 const perrs = []; addEventListener('error', e => perrs.push(e.message)); addEventListener('unhandledrejection', e => perrs.push(String(e.reason)));
 window.confirm = () => false; window.alert = t => perrs.push('alert: ' + t);
 (async () => {
-  const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); }, seen = {};
+  const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); }, seen = {}, spill = [];
   await wait(() => OV && document.querySelector('.mcard')); const intro = $('intro'); if (intro) intro.click(); await wait(() => !$('intro'));
-  for (const b of document.querySelectorAll('#nav button')) { b.click(); await new Promise(r => setTimeout(r, 600)); seen[b.dataset.tab] = document.body.innerText; }
-  $('probe').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({seen, errs: perrs, lang: document.documentElement.lang, pick: $('lang').value, langs: [...$('lang').options].map(o => o.value)}))));
+  for (const b of document.querySelectorAll('#nav button')) { b.click(); await new Promise(r => setTimeout(r, 600)); seen[b.dataset.tab] = document.body.innerText;
+    for (const x of document.querySelectorAll('section.on *')) if (!x.children.length && x.textContent.trim() && x.clientWidth && x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX === 'visible') spill.push(b.dataset.tab + '：' + x.textContent.trim().slice(0, 40)); }
+  $('probe').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({seen, spill, errs: perrs, lang: document.documentElement.lang, pick: $('lang').value, langs: [...$('lang').options].map(o => o.value)}))));
 })();
 </script></body>'''), 'utf-8')
 
@@ -160,4 +161,5 @@ r = page('en')
 own = re.compile(r'繁體中文|t／|方塊')                            # 語言選單上的名稱、測試專案自己的內容
 rest = {k: [x for x in v.splitlines() if HANZI.search(own.sub('', x))][:6] for k, v in r.get('seen', {}).items()}
 check('介面換成英文：每一頁都打得開，沒有剩下中文', r.get('lang') == 'en' and r.get('pick') == 'en' and r['langs'] == ['zh-Hant', *CODES] and not r['errs'] and len(rest) >= 6 and not any(rest.values()), (rest, {k: v for k, v in r.items() if k != 'seen'}))
+check('英文比較長，也不會超出自己的格子、疊到旁邊的字', r.get('spill') == [], r.get('spill'))
 finish()
